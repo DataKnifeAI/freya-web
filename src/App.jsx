@@ -6562,10 +6562,11 @@ export default function App() {
       const data = await postChat(chatBody(userText, extra), (status) => {
         if (activeIdRef.current === sessionId) setChatStatus(status);
       });
-      if (activeIdRef.current !== sessionId) return;
+      // Session switched after send started — still a successful send for abort semantics.
+      if (activeIdRef.current !== sessionId) return true;
       applyChatResponse(data, userText);
       const g = await api("/v1/gallery");
-      if (activeIdRef.current !== sessionId) return;
+      if (activeIdRef.current !== sessionId) return true;
       setGallery(g.items || []);
 
       // Auto/YOLO: draft-ready without generate → continue (Plan pauses with Generate CTA).
@@ -6625,10 +6626,10 @@ export default function App() {
                 if (activeIdRef.current === sessionId) setChatStatus(status);
               },
             );
-            if (activeIdRef.current !== sessionId) return;
+            if (activeIdRef.current !== sessionId) return true;
             applyChatResponse(cont, nextDraft.prompt);
             const g2 = await api("/v1/gallery");
-            if (activeIdRef.current !== sessionId) return;
+            if (activeIdRef.current !== sessionId) return true;
             setGallery(g2.items || []);
           } finally {
             draftContinueRef.current = false;
@@ -6681,6 +6682,7 @@ export default function App() {
       : normalizeDraft(session.draft);
     // Drop this page immediately so chips cannot double-fire during flushGenMeta / post.
     // If submitChat aborts before busy, restore the optimistic drop below.
+    const sessionId = activeIdRef.current;
     const questionsBefore = workspaceQuestions;
     const totalBefore = workspaceQuestionTotal;
     const remaining = withoutAnsweredQuestion(questionsBefore, {
@@ -6696,7 +6698,9 @@ export default function App() {
       _answeredTopic: topic || undefined,
       _sessionDraft: draftNext,
     });
-    if (!sent) {
+    // Only undo on a true pre-busy abort while still on the same session.
+    // Session switches after send return true; undefined must not restore into another chat.
+    if (sent === false && activeIdRef.current === sessionId) {
       setWorkspaceQuestions(questionsBefore);
       setWorkspaceQuestionTotal(totalBefore);
       setBusy(false);
