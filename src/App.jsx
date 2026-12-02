@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { api, AUTH_REQUIRED_EVENT, hasBrowserBearer, isMockMode, postChat } from "./api.js";
 import {
   BEGINNER_EXAMPLE,
-  demoCivitaiQuery,
   generateOfferForTurn,
   partitionAssistantReply,
   routeLineForMessage,
@@ -4507,7 +4506,6 @@ export default function App() {
 
   /** Featured style example from /v1/styles (styles[0]) — same text the Agent tab shows. */
   const examplePrompt = styles[0]?.examplePrompt || BEGINNER_EXAMPLE;
-  const exampleCivitaiQuery = demoCivitaiQuery(examplePrompt);
 
   const snapshotCurrent = (id = activeIdRef.current) => {
     const prev = sessionsRef.current.find((s) => s.id === id);
@@ -7273,16 +7271,6 @@ export default function App() {
 
   /** Detect Auto-mode questions (ambiguous / high-impact). */
   const detectAutoQuestion = (plan) => {
-    if (!prompt.trim() && !session.goal) {
-      return {
-        kind: "goal",
-        text: "Your goal is still vague — use the style example, or type a clearer scene before Freya generates?",
-        choices: [
-          { id: "example", label: "Use example", value: examplePrompt },
-          { id: "as-is", label: "Continue with current text", value: plan.goal },
-        ],
-      };
-    }
     // Only ask about installs when a worker can actually receive them.
     if (plan.pendingInstalls?.length > 1 && canAutoInstall()) {
       return {
@@ -8261,11 +8249,6 @@ export default function App() {
     setCivitaiQuery("");
   };
   const clearSuggestions = clearWorkspaceInteractives;
-
-  const useStyleExample = () => {
-    setPrompt(examplePrompt);
-    setTab("gallery");
-  };
 
   const conversation = session.messages || [];
 
@@ -10106,16 +10089,6 @@ export default function App() {
               <label className="compose-label" htmlFor="freya-prompt">
                 Message Freya
               </label>
-              {!prompt.trim() && (
-                <button
-                  type="button"
-                  className="linkish compose-demo-btn"
-                  onClick={useStyleExample}
-                  title={`Use the featured example — Freya may search Civitai for “${exampleCivitaiQuery}”`}
-                >
-                  Use example
-                </button>
-              )}
             </div>
             <textarea
               id="freya-prompt"
@@ -10127,7 +10100,6 @@ export default function App() {
                   if (!busy && prompt.trim()) submitChat();
                 }
               }}
-              placeholder={examplePrompt}
               rows={3}
               title="Chat with Freya — Enter to send, Shift+Enter for a new line"
               aria-describedby="freya-prompt-hint"
