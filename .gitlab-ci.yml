@@ -101,7 +101,7 @@ deploy:
   stage: deploy
   image: alpine/k8s:1.31.5
   tags:
-    - klaus
+    - kubernetes
   needs:
     - retag
   rules:
