@@ -1129,7 +1129,21 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
 .workspace-head { margin: 0 0 0.55rem; }
 .workspace-head h3 { margin: 0; font-size: 0.98rem; font-weight: 700; font-style: italic; }
 .workspace-questions { margin-bottom: 0.75rem; }
-.workspace-question + .workspace-question { margin-top: 0.65rem; padding-top: 0.55rem; border-top: 1px solid var(--line); }
+.workspace-question-page {
+  padding: 0.55rem 0.65rem 0.65rem;
+  border: 1px solid var(--line);
+  background: var(--celadon-tint);
+}
+.workspace-question-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  margin: 0 0 0.35rem;
+}
+.workspace-question-meta .t-kind { letter-spacing: 0.06em; }
+.workspace-question-more { margin: 0; font-size: 0.72rem; opacity: 0.85; }
 .workspace-question .pending-ask-text { margin: 0 0 0.4rem; }
 .session-log ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.18rem; font-size: 0.8rem; line-height: 1.4; opacity: 0.85; }
 .civitai-search-line { margin: 0; font-size: 0.82rem; line-height: 1.4; padding: 0.4rem 0.55rem; background: var(--celadon-tint-strong); border-left: 3px solid var(--mist); color: var(--paper-text); }
