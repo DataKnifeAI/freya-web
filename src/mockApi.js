@@ -1780,6 +1780,8 @@ function applyMockDraft(draft, message, flow) {
     if (freshAfterImage || !next.prompt.trim()) {
       next.prompt = msg;
       next.interview = { answered: [], pending: ["setting", "mood"], notes: null };
+      // Drop leftover gif/video/series modality from a prior turn unless this message sets one.
+      if (mediaAsk === "none") next.modality = "picture";
     } else if (
       msg.split(/\s+/).filter(Boolean).length <= 24 &&
       !messageIsChatNotMedia(msg) &&
@@ -2092,6 +2094,23 @@ async function executeMockChatAction(action, body) {
     });
     return { type: ty, status: "executed", args, result };
   }
+  if (ty === "generate_video") {
+    const prompt = (args.prompt || body.message || BEGINNER_EXAMPLE).trim();
+    const modality =
+      args.modality === "gif" || args.modality === "video"
+        ? args.modality
+        : inferModality(prompt).modality === "gif"
+          ? "gif"
+          : "video";
+    const result = mockGenerateArtifact(prompt, {
+      ...body,
+      prompt,
+      modality,
+      model: body.videoModel || body.model,
+      loras: body.loras || [],
+    });
+    return { type: ty, status: "executed", args: { ...args, modality }, result };
+  }
   if (ty === "run_session") {
     const goal = (args.goal || body.message || BEGINNER_EXAMPLE).trim();
     const { batchPrompts } = sessionBatch(goal, body.session || {});
@@ -2186,6 +2205,7 @@ async function executeMockChatAction(action, body) {
 function isSideEffectAction(ty) {
   return (
     ty === "generate_image" ||
+    ty === "generate_video" ||
     ty === "install_asset" ||
     ty === "run_session" ||
     ty === "set_base_model"
@@ -3122,7 +3142,12 @@ export async function mockApi(path, opts = {}) {
           if (Array.isArray(res[key])) listed.push(...res[key]);
         }
       }
-      if (ar.type === "generate_image" && res.artifactId) artifacts.push(res);
+      if (
+        (ar.type === "generate_image" || ar.type === "generate_video") &&
+        res.artifactId
+      ) {
+        artifacts.push(res);
+      }
       if (Array.isArray(res.results)) artifacts.push(...res.results);
     }
     const loras = sawSearch ? searchLoras : listed;
