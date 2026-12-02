@@ -6307,7 +6307,11 @@ export default function App() {
   };
 
   const chatBody = (message, extra = {}) => {
-    const { _draftContinue: _ignoredDraftContinue, ...apiExtra } = extra || {};
+    const {
+      _draftContinue: _ignoredDraftContinue,
+      _sessionDraft,
+      ...apiExtra
+    } = extra || {};
     const body = {
       message,
       automationMode,
@@ -6320,7 +6324,8 @@ export default function App() {
         goal: session.goal || message,
         pinnedLoras: session.pinnedLoras,
         recentPrompts: (session.turns || []).slice(0, 5).map((t) => t.prompt),
-        draft: session.draft || emptyDraft(),
+        // Allow callers (Auto draft-continue) to pass a just-applied draft before React state flushes.
+        draft: _sessionDraft || session.draft || emptyDraft(),
       },
       loras: pinnedPayload(),
       toolContext: priorToolContext(session),
@@ -6405,6 +6410,7 @@ export default function App() {
                 confirm: true,
                 actions: [continueAction],
                 _draftContinue: true,
+                _sessionDraft: nextDraft,
               }),
               (status) => {
                 if (activeIdRef.current === sessionId) setChatStatus(status);

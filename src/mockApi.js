@@ -1671,6 +1671,11 @@ function classifyMockFlow(message, draft) {
   return draft?.lastArtifactId ? "iterate" : "interview";
 }
 
+/** Workspace mock answer chips (generic example-* fixtures). */
+function isMockSettingChip(message) {
+  return /^example-setting-(outdoor|indoor|moody)$/i.test(String(message || "").trim());
+}
+
 function applyMockDraft(draft, message, flow) {
   const next = normalizeMockDraft(draft);
   const msg = String(message || "").trim();
@@ -1678,6 +1683,20 @@ function applyMockDraft(draft, message, flow) {
   const mediaAsk = directMediaAsk(msg);
   if (mediaAsk === "gif" || mediaAsk === "video" || mediaAsk === "series" || mediaAsk === "picture") {
     next.modality = mediaAsk === "series" ? "series" : mediaAsk;
+  }
+  // Chip answer: merge into scene, mark setting answered, become ready (mock one-step interview).
+  if (isMockSettingChip(msg)) {
+    if (next.prompt.trim()) {
+      next.prompt = `${next.prompt.replace(/\.$/, "")}, ${msg}`;
+    } else {
+      next.prompt = msg;
+    }
+    if (!next.interview.answered.includes("setting")) {
+      next.interview.answered.push("setting");
+    }
+    next.interview.pending = [];
+    next.status = "ready";
+    return next;
   }
   if (flow === "interview") {
     const afterFinishedImage =
@@ -1757,7 +1776,17 @@ function markMockGenerated(draft, prompt, artifactId) {
 function planChatActions(message, body) {
   const m = String(message || "").toLowerCase();
   const draft = normalizeMockDraft(body?.session?.draft);
-  const flow = classifyMockFlow(message, draft);
+  const settingChip = isMockSettingChip(message);
+  let flow = classifyMockFlow(message, draft);
+  // Answering a Workspace setting chip finishes the mock interview → generate.
+  if (
+    settingChip &&
+    (draft.status === "interviewing" ||
+      (draft.interview?.pending || []).includes("setting") ||
+      (draft.prompt || "").trim())
+  ) {
+    flow = "generate";
+  }
   const actions = [];
   if (m.includes("suggest") || m.includes("idea") || m.includes("brainstorm")) {
     actions.push({ type: "suggest_ideas", args: { topic: message } });
@@ -1837,7 +1866,8 @@ function planChatActions(message, body) {
       looksLikeSceneBrief(message) ||
       looksLikeTagPrompt(m) ||
       flow === "iterate" ||
-      wantsGenerateAnyway(message)
+      wantsGenerateAnyway(message) ||
+      settingChip
     ) {
       const prior = String(draft.prompt || "").trim();
       const interviewing =
@@ -1845,7 +1875,7 @@ function planChatActions(message, body) {
       let prompt = message;
       if (flow === "iterate" && prior) {
         prompt = `${prior.replace(/\.$/, "")}; ${message}`;
-      } else if (prior && interviewing && message.split(/\s+/).filter(Boolean).length <= 24) {
+      } else if (prior && (interviewing || settingChip) && message.split(/\s+/).filter(Boolean).length <= 24) {
         prompt = `${prior.replace(/\.$/, "")}, ${message}`;
       } else if (prior && wantsGenerateAnyway(message)) {
         prompt = prior;
@@ -1877,7 +1907,16 @@ function planChatActions(message, body) {
   }
   let questions = [];
   let reply;
-  if (flow === "interview" && !actions.some((a) => a.type === "generate_image" || a.type === "run_session" || a.type === "generate_video")) {
+  const stillNeedsSetting =
+    flow === "interview" &&
+    !settingChip &&
+    !(draft.interview?.answered || []).includes("setting") &&
+    ((draft.interview?.pending || []).includes("setting") ||
+      !(draft.interview?.answered || []).length);
+  if (
+    stillNeedsSetting &&
+    !actions.some((a) => a.type === "generate_image" || a.type === "run_session" || a.type === "generate_video")
+  ) {
     reply =
       "Let’s shape this into a generate draft. What setting or mood should we use — and should I pin a Civitai LoRA for the look?";
     questions = [
