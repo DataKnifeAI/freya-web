@@ -6426,13 +6426,17 @@ export default function App() {
       setGallery(g.items || []);
 
       // Auto/YOLO: draft-ready without generate → continue (Plan pauses with Generate CTA).
+      // Block on tool `question` and Workspace interview `questions[]` alike — otherwise
+      // interviewing+empty pending can auto-fire while answer chips are still active.
+      const hasWorkspaceQuestions = normalizeChatQuestions(data.questions).length > 0;
       if (
         !extra.confirm &&
         !extra._draftContinue &&
         !draftContinueRef.current &&
         (automationMode === "auto" || automationMode === "yolo") &&
         !data.pendingConfirmation &&
-        !data.question
+        !data.question &&
+        !hasWorkspaceQuestions
       ) {
         const nextDraft =
           data.draft && typeof data.draft === "object" ? normalizeDraft(data.draft) : null;
