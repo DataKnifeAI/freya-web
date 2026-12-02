@@ -1127,6 +1127,42 @@ function normalizeChatQuestions(raw) {
     .filter(Boolean);
 }
 
+/** Drop one answered Workspace question; keep unanswered siblings. */
+function withoutAnsweredQuestion(questions, answered) {
+  const list = normalizeChatQuestions(questions);
+  if (!answered) return list;
+  const id = String(answered.id || "").trim();
+  const topic = String(answered.topic || "").trim().toLowerCase();
+  return list.filter((q) => {
+    if (id && q.id === id) return false;
+    if (topic && String(q.topic || q.id || "").toLowerCase() === topic) return false;
+    return true;
+  });
+}
+
+/** Move a topic from draft.interview.pending → answered. */
+function markInterviewTopicAnswered(draft, topicRaw) {
+  const next = normalizeDraft(draft);
+  const topic = String(topicRaw || "")
+    .trim()
+    .toLowerCase();
+  if (!topic) return next;
+  const pending = (next.interview.pending || []).filter(
+    (t) => String(t || "").trim().toLowerCase() !== topic,
+  );
+  const answered = [...(next.interview.answered || [])];
+  if (!answered.some((t) => String(t || "").trim().toLowerCase() === topic)) {
+    answered.push(topic);
+  }
+  next.interview = { ...next.interview, pending, answered };
+  if (pending.length) {
+    next.status = "interviewing";
+  } else if (String(next.prompt || "").trim()) {
+    next.status = "ready";
+  }
+  return next;
+}
+
 function draftIsReadyForGenerate(draft) {
   if (!draft || typeof draft !== "object") return false;
   if (Array.isArray(draft.interview?.pending) && draft.interview.pending.length) return false;
@@ -6056,9 +6092,12 @@ export default function App() {
 
     if (ideasNext.length) setIdeas(ideasNext);
     if (questionsNext.length) {
+      // Server questions are authoritative for open topics (already filtered of answered).
       setWorkspaceQuestions(questionsNext);
     } else if (Object.prototype.hasOwnProperty.call(data, "questions")) {
-      setWorkspaceQuestions([]);
+      // Empty questions[]: keep any unanswered siblings left after a chip answer.
+      // Full composer sends still clear via clearWorkspaceInteractives before post.
+      setWorkspaceQuestions((prev) => (Array.isArray(prev) && prev.length ? prev : []));
     }
     if (lorasNext.length) {
       const fromSearch = sourceCards.some((c) => c.fromChatSearch);
@@ -6352,6 +6391,8 @@ export default function App() {
     const {
       _draftContinue: _ignoredDraftContinue,
       _sessionDraft,
+      _answeredQuestionId: _ignoredAnsweredQuestionId,
+      _answeredTopic,
       ...apiExtra
     } = extra || {};
     const body = {
@@ -6376,6 +6417,8 @@ export default function App() {
       toolContext: priorToolContext(session),
       ...apiExtra,
     };
+    // Tell the API which interview topic this chip answered (avoids double-advancing pending).
+    if (_answeredTopic) body.answeredTopic = String(_answeredTopic);
     body.videoModel = videoModel || AUTO_VIDEO.id;
     if (agentModel && agentModel !== AUTO_AGENT.id) body.model = agentModel;
     if (
@@ -6405,8 +6448,18 @@ export default function App() {
     setSavedMsg("");
     try {
       if (!extra.confirm) {
-        // Answering advances the interview — clear Workspace interactives; chat history stays.
-        clearWorkspaceInteractives();
+        // Chip answer: clear only that question. Composer send: clear all Workspace interactives.
+        // Chat history always stays.
+        if (extra._answeredQuestionId || extra._answeredTopic) {
+          setWorkspaceQuestions((prev) =>
+            withoutAnsweredQuestion(prev, {
+              id: extra._answeredQuestionId,
+              topic: extra._answeredTopic,
+            }),
+          );
+        } else {
+          clearWorkspaceInteractives();
+        }
         const at = new Date().toISOString();
         appendMessages({ role: "user", content: userText, at });
         setSession((prev) =>
@@ -6424,9 +6477,21 @@ export default function App() {
       setGallery(g.items || []);
 
       // Auto/YOLO: draft-ready without generate → continue (Plan pauses with Generate CTA).
-      // Block on tool `question` and Workspace interview `questions[]` alike — otherwise
-      // interviewing+empty pending can auto-fire while answer chips are still active.
-      const hasWorkspaceQuestions = normalizeChatQuestions(data.questions).length > 0;
+      // Block on tool `question` and Workspace interview chips alike — including sibling
+      // questions kept locally when the server returns an empty questions[].
+      const serverQuestions = normalizeChatQuestions(data.questions);
+      const siblingQuestions =
+        extra._answeredQuestionId || extra._answeredTopic
+          ? withoutAnsweredQuestion(workspaceQuestions, {
+              id: extra._answeredQuestionId,
+              topic: extra._answeredTopic,
+            })
+          : [];
+      const hasWorkspaceQuestions =
+        serverQuestions.length > 0 ||
+        (serverQuestions.length === 0 &&
+          Object.prototype.hasOwnProperty.call(data, "questions") &&
+          siblingQuestions.length > 0);
       if (
         !extra.confirm &&
         !extra._draftContinue &&
@@ -6494,7 +6559,22 @@ export default function App() {
     }
     const value = String(choice.value || choice.label || "").trim();
     if (!value) return;
-    await submitChat(value);
+    const topic = String(question?.topic || question?.id || "")
+      .trim()
+      .toLowerCase();
+    const draftNext = topic
+      ? markInterviewTopicAnswered(session.draft, topic)
+      : normalizeDraft(session.draft);
+    // Drop only this chip group; unanswered siblings stay until answered or dismissed.
+    setWorkspaceQuestions((prev) =>
+      withoutAnsweredQuestion(prev, { id: question?.id, topic }),
+    );
+    setSession((prev) => ({ ...prev, draft: draftNext }));
+    await submitChat(value, {
+      _answeredQuestionId: question?.id,
+      _answeredTopic: topic || undefined,
+      _sessionDraft: draftNext,
+    });
   };
 
   /** Same generate path as asking in chat — uses the turn's prompt, not a retype. */
@@ -10918,7 +10998,8 @@ export default function App() {
             styles.length === 0 && (
               <p className="hint">
                 Interview answers, idea chips, and Civitai matches show up here while Freya asks
-                questions. They clear when you answer; chat history stays.
+                questions. Answering clears that question only — siblings stay until you answer or
+                dismiss them. Chat history stays.
               </p>
             )}
         </section>
