@@ -4417,11 +4417,16 @@ export default function App() {
   /** When set, the next composer send answers this Workspace question (Custom…). */
   const [customAnswerFor, setCustomAnswerFor] = useState(null);
   /** Idea chip chosen while interview pages may still be open — survives Custom… clearing the prompt. */
-  const [selectedIdea, setSelectedIdea] = useState("");
-  /** Original page count for the current Workspace question set (`Question i of N`). */
-  const [workspaceQuestionTotal, setWorkspaceQuestionTotal] = useState(() =>
-    normalizeChatQuestions(bootSession.workspaceQuestions).length,
+  const [selectedIdea, setSelectedIdea] = useState(() =>
+    typeof bootSession.selectedIdea === "string" ? bootSession.selectedIdea : "",
   );
+  /** Original page count for the current Workspace question set (`Question i of N`). */
+  const [workspaceQuestionTotal, setWorkspaceQuestionTotal] = useState(() => {
+    const n = Number(bootSession.workspaceQuestionTotal);
+    const remaining = normalizeChatQuestions(bootSession.workspaceQuestions).length;
+    if (Number.isFinite(n) && n >= remaining && n > 0) return Math.floor(n);
+    return remaining;
+  });
   const draftContinueRef = useRef(false);
   const [suggestedLoras, setSuggestedLoras] = useState(() =>
     Array.isArray(bootSession.suggestedLoras) ? bootSession.suggestedLoras : [],
@@ -4578,6 +4583,8 @@ export default function App() {
       },
       ideas,
       workspaceQuestions,
+      workspaceQuestionTotal,
+      selectedIdea,
       suggestedLoras,
       suggestNote,
       civitaiQuery,
@@ -4596,9 +4603,14 @@ export default function App() {
     setIdeas(Array.isArray(entry.ideas) ? entry.ideas : []);
     const entryQuestions = normalizeChatQuestions(entry.workspaceQuestions);
     setWorkspaceQuestions(entryQuestions);
-    setWorkspaceQuestionTotal(entryQuestions.length);
+    const storedTotal = Number(entry.workspaceQuestionTotal);
+    setWorkspaceQuestionTotal(
+      Number.isFinite(storedTotal) && storedTotal >= entryQuestions.length && storedTotal > 0
+        ? Math.floor(storedTotal)
+        : entryQuestions.length,
+    );
     setCustomAnswerFor(null);
-    setSelectedIdea("");
+    setSelectedIdea(typeof entry.selectedIdea === "string" ? entry.selectedIdea : "");
     setSuggestedLoras(Array.isArray(entry.suggestedLoras) ? entry.suggestedLoras : []);
     setSuggestNote(entry.suggestNote || "");
     setCivitaiQuery(entry.civitaiQuery || "");
@@ -4822,6 +4834,8 @@ export default function App() {
     session,
     ideas,
     workspaceQuestions,
+    workspaceQuestionTotal,
+    selectedIdea,
     suggestedLoras,
     suggestNote,
     civitaiQuery,
@@ -6530,9 +6544,18 @@ export default function App() {
         setSession((prev) =>
           withSessionSubjectSummary({ ...prev, goal: prev.goal || userText }, userText),
         );
-        // Keep a previously picked idea in the composer after the last interview page.
-        if (answeringWorkspace && remainingAfterAnswer.length === 0 && selectedIdea) {
-          setPrompt(selectedIdea);
+        // After the last interview page: restore queued idea only if composer is empty
+        // or still exactly the queued text (do not clobber user edits).
+        if (answeringWorkspace && remainingAfterAnswer.length === 0) {
+          if (selectedIdea) {
+            setPrompt((prev) => {
+              const cur = String(prev || "").trim();
+              if (!cur || cur === selectedIdea) return selectedIdea;
+              return prev;
+            });
+          } else {
+            setPrompt("");
+          }
         } else if (!answeringWorkspace) {
           setPrompt("");
           setSelectedIdea("");
@@ -6550,13 +6573,10 @@ export default function App() {
       setGallery(g.items || []);
 
       // Auto/YOLO: draft-ready without generate → continue (Plan pauses with Generate CTA).
-      // Block on tool `question`, remaining Workspace pages, and open suggestions.
+      // Block on tool `question`, remaining Workspace pages, open ideas, and a queued idea.
       const serverQuestions = normalizeChatQuestions(data.questions);
       const siblingQuestions = answeringWorkspace
-        ? withoutAnsweredQuestion(workspaceQuestions, {
-            id: extra._answeredQuestionId,
-            topic: extra._answeredTopic,
-          })
+        ? remainingAfterAnswer
         : [];
       const hasWorkspaceQuestions =
         serverQuestions.length > 0 ||
@@ -6566,6 +6586,9 @@ export default function App() {
       const hasOpenIdeas =
         (Array.isArray(data.ideas) && data.ideas.length > 0) ||
         (!Array.isArray(data.ideas) && ideas.length > 0);
+      // After a page answer, a queued idea must be sent by the user — do not auto-generate.
+      const hasQueuedIdea =
+        answeringWorkspace && Boolean(String(selectedIdea || "").trim());
       if (
         !extra.confirm &&
         !extra._draftContinue &&
@@ -6574,7 +6597,8 @@ export default function App() {
         !data.pendingConfirmation &&
         !data.question &&
         !hasWorkspaceQuestions &&
-        !hasOpenIdeas
+        !hasOpenIdeas &&
+        !hasQueuedIdea
       ) {
         const nextDraft =
           data.draft && typeof data.draft === "object" ? normalizeDraft(data.draft) : null;
@@ -6653,9 +6677,17 @@ export default function App() {
     const draftNext = topic
       ? markInterviewTopicAnswered(session.draft, topic)
       : normalizeDraft(session.draft);
-    // Drop only this page; remaining questions stay until answered or the box is dismissed.
-    // submitChat also updates remaining + restores selectedIdea after the last page.
+    // Drop this page immediately so chips cannot double-fire during flushGenMeta / post.
+    // submitChat recomputes remaining from the pre-click list (idempotent) and restores
+    // selectedIdea after the last page.
+    const remaining = withoutAnsweredQuestion(workspaceQuestions, {
+      id: question?.id,
+      topic,
+    });
+    setWorkspaceQuestions(remaining);
+    if (!remaining.length) setWorkspaceQuestionTotal(0);
     setCustomAnswerFor(null);
+    setBusy(true);
     setSession((prev) => ({ ...prev, draft: draftNext }));
     await submitChat(value, {
       _answeredQuestionId: question?.id,
