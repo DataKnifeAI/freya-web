@@ -4414,6 +4414,19 @@ export default function App() {
   const [workspaceQuestions, setWorkspaceQuestions] = useState(() =>
     normalizeChatQuestions(bootSession.workspaceQuestions),
   );
+  /** When set, the next composer send answers this Workspace question (Custom…). */
+  const [customAnswerFor, setCustomAnswerFor] = useState(null);
+  /** Idea chip chosen while interview pages may still be open — survives Custom… clearing the prompt. */
+  const [selectedIdea, setSelectedIdea] = useState(() =>
+    typeof bootSession.selectedIdea === "string" ? bootSession.selectedIdea : "",
+  );
+  /** Original page count for the current Workspace question set (`Question i of N`). */
+  const [workspaceQuestionTotal, setWorkspaceQuestionTotal] = useState(() => {
+    const n = Number(bootSession.workspaceQuestionTotal);
+    const remaining = normalizeChatQuestions(bootSession.workspaceQuestions).length;
+    if (Number.isFinite(n) && n >= remaining && n > 0) return Math.floor(n);
+    return remaining;
+  });
   const draftContinueRef = useRef(false);
   const [suggestedLoras, setSuggestedLoras] = useState(() =>
     Array.isArray(bootSession.suggestedLoras) ? bootSession.suggestedLoras : [],
@@ -4570,6 +4583,8 @@ export default function App() {
       },
       ideas,
       workspaceQuestions,
+      workspaceQuestionTotal,
+      selectedIdea,
       suggestedLoras,
       suggestNote,
       civitaiQuery,
@@ -4586,7 +4601,16 @@ export default function App() {
     setPrompt(entry.prompt || "");
     setSession(normalizeSession(entry.session));
     setIdeas(Array.isArray(entry.ideas) ? entry.ideas : []);
-    setWorkspaceQuestions(normalizeChatQuestions(entry.workspaceQuestions));
+    const entryQuestions = normalizeChatQuestions(entry.workspaceQuestions);
+    setWorkspaceQuestions(entryQuestions);
+    const storedTotal = Number(entry.workspaceQuestionTotal);
+    setWorkspaceQuestionTotal(
+      Number.isFinite(storedTotal) && storedTotal >= entryQuestions.length && storedTotal > 0
+        ? Math.floor(storedTotal)
+        : entryQuestions.length,
+    );
+    setCustomAnswerFor(null);
+    setSelectedIdea(typeof entry.selectedIdea === "string" ? entry.selectedIdea : "");
     setSuggestedLoras(Array.isArray(entry.suggestedLoras) ? entry.suggestedLoras : []);
     setSuggestNote(entry.suggestNote || "");
     setCivitaiQuery(entry.civitaiQuery || "");
@@ -4810,6 +4834,8 @@ export default function App() {
     session,
     ideas,
     workspaceQuestions,
+    workspaceQuestionTotal,
+    selectedIdea,
     suggestedLoras,
     suggestNote,
     civitaiQuery,
@@ -6090,13 +6116,19 @@ export default function App() {
     const presented = presentLookup(sourceCards, installedAssets, query || "");
     const lorasNext = [...presented.existing, ...presented.fresh];
 
-    if (ideasNext.length) setIdeas(ideasNext);
+    if (Array.isArray(data.ideas)) {
+      setIdeas(ideasNext);
+      if (ideasNext.length) setSelectedIdea("");
+    }
     if (questionsNext.length) {
       // Server questions are authoritative for open topics (already filtered of answered).
       setWorkspaceQuestions(questionsNext);
+      setWorkspaceQuestionTotal(questionsNext.length);
+      setCustomAnswerFor(null);
     } else if (Object.prototype.hasOwnProperty.call(data, "questions")) {
-      // Empty questions[]: keep any unanswered siblings left after a chip answer.
-      // Full composer sends still clear via clearWorkspaceInteractives before post.
+      // Empty questions[]: keep any unanswered pages left after a chip answer.
+      // Composer sends are gated until every page is answered or Workspace is dismissed.
+      // Page total stays until the last local page is answered or Dismiss.
       setWorkspaceQuestions((prev) => (Array.isArray(prev) && prev.length ? prev : []));
     }
     if (lorasNext.length) {
@@ -6431,32 +6463,83 @@ export default function App() {
     return body;
   };
 
-  /** Primary composer action — send a chat message; tools run per Plan/Auto/YOLO. */
-  const submitChat = async (overrideText, extra = {}) => {
+  /**
+   * Primary composer action — send a chat message; tools run per Plan/Auto/YOLO.
+   * @returns {Promise<boolean>} true when the send path ran (busy cleared in finally);
+   *   false when aborted before busy (caller may need to undo optimistic UI).
+   */
+  const submitChat = async (overrideText, extraIn = {}) => {
     await flushGenMeta();
     const text = (overrideText ?? prompt).trim();
-    if (!text && !extra.confirm) return;
+    if (!text && !extraIn.confirm) return false;
     if (generateBackend === "local" && !localBackendOk) {
       setError(localBackendReason || "Local worker unavailable");
-      return;
+      return false;
     }
+
+    let extra = { ...extraIn };
+    // Custom… binds only plain composer sends — not Suggest ideas / Run session shortcuts.
+    if (
+      !extra.confirm &&
+      !extra._workspaceShortcut &&
+      !extra._answeredQuestionId &&
+      !extra._answeredTopic &&
+      customAnswerFor &&
+      text
+    ) {
+      const topic = String(customAnswerFor.topic || customAnswerFor.id || "")
+        .trim()
+        .toLowerCase();
+      const draftNext = topic
+        ? markInterviewTopicAnswered(session.draft, topic)
+        : normalizeDraft(session.draft);
+      extra = {
+        ...extra,
+        _answeredQuestionId: customAnswerFor.id,
+        _answeredTopic: topic || undefined,
+        _sessionDraft: draftNext,
+      };
+      setSession((prev) => ({ ...prev, draft: draftNext }));
+      setCustomAnswerFor(null);
+    }
+
+    const answeringWorkspace =
+      Boolean(extra._answeredQuestionId) || Boolean(extra._answeredTopic);
+    // Gate on interview pages + unresolved idea chips (picked idea is already resolved).
+    const openWorkspaceGate =
+      workspaceQuestions.length > 0 || (ideas.length > 0 && !selectedIdea);
+    // Lee: answer or dismiss all questions/suggestions before the prompt proceeds.
+    if (!extra.confirm && !answeringWorkspace && openWorkspaceGate) {
+      setTab("agent");
+      setAgentFocus("suggestions");
+      setSavedMsg(
+        workspaceQuestions.length
+          ? "Answer each Workspace question (or dismiss the box) before sending."
+          : "Dismiss Workspace suggestions, or pick an idea chip, before sending.",
+      );
+      return false;
+    }
+
     const sessionId = activeIdRef.current;
     const userText = text || session.goal || examplePrompt;
+    const remainingAfterAnswer = answeringWorkspace
+      ? withoutAnsweredQuestion(workspaceQuestions, {
+          id: extra._answeredQuestionId,
+          topic: extra._answeredTopic,
+        })
+      : workspaceQuestions;
     setBusy(true);
     setChatStatus(extra.confirm ? "Generating" : "Thinking");
     setError("");
     setSavedMsg("");
     try {
       if (!extra.confirm) {
-        // Chip answer: clear only that question. Composer send: clear all Workspace interactives.
+        // Chip / custom page answer: clear only that question. Otherwise clear Workspace.
         // Chat history always stays.
-        if (extra._answeredQuestionId || extra._answeredTopic) {
-          setWorkspaceQuestions((prev) =>
-            withoutAnsweredQuestion(prev, {
-              id: extra._answeredQuestionId,
-              topic: extra._answeredTopic,
-            }),
-          );
+        if (answeringWorkspace) {
+          setWorkspaceQuestions(remainingAfterAnswer);
+          if (!remainingAfterAnswer.length) setWorkspaceQuestionTotal(0);
+          setCustomAnswerFor(null);
         } else {
           clearWorkspaceInteractives();
         }
@@ -6465,33 +6548,44 @@ export default function App() {
         setSession((prev) =>
           withSessionSubjectSummary({ ...prev, goal: prev.goal || userText }, userText),
         );
-        setPrompt("");
+        // After the last interview page: always put a queued idea back in the composer.
+        // Custom… leaves the custom answer text in `prompt` — that must not block restore.
+        if (answeringWorkspace && remainingAfterAnswer.length === 0) {
+          setPrompt(selectedIdea || "");
+        } else if (!answeringWorkspace) {
+          setPrompt("");
+          setSelectedIdea("");
+        } else {
+          setPrompt("");
+        }
       }
       const data = await postChat(chatBody(userText, extra), (status) => {
         if (activeIdRef.current === sessionId) setChatStatus(status);
       });
-      if (activeIdRef.current !== sessionId) return;
+      // Session switched after send started — still a successful send for abort semantics.
+      if (activeIdRef.current !== sessionId) return true;
       applyChatResponse(data, userText);
       const g = await api("/v1/gallery");
-      if (activeIdRef.current !== sessionId) return;
+      if (activeIdRef.current !== sessionId) return true;
       setGallery(g.items || []);
 
       // Auto/YOLO: draft-ready without generate → continue (Plan pauses with Generate CTA).
-      // Block on tool `question` and Workspace interview chips alike — including sibling
-      // questions kept locally when the server returns an empty questions[].
+      // Block on tool `question`, remaining Workspace pages, open ideas, and a queued idea.
       const serverQuestions = normalizeChatQuestions(data.questions);
-      const siblingQuestions =
-        extra._answeredQuestionId || extra._answeredTopic
-          ? withoutAnsweredQuestion(workspaceQuestions, {
-              id: extra._answeredQuestionId,
-              topic: extra._answeredTopic,
-            })
-          : [];
+      const siblingQuestions = answeringWorkspace
+        ? remainingAfterAnswer
+        : [];
       const hasWorkspaceQuestions =
         serverQuestions.length > 0 ||
         (serverQuestions.length === 0 &&
           Object.prototype.hasOwnProperty.call(data, "questions") &&
           siblingQuestions.length > 0);
+      const hasOpenIdeas =
+        (Array.isArray(data.ideas) && data.ideas.length > 0) ||
+        (!Array.isArray(data.ideas) && ideas.length > 0);
+      // After a page answer, a queued idea must be sent by the user — do not auto-generate.
+      const hasQueuedIdea =
+        answeringWorkspace && Boolean(String(selectedIdea || "").trim());
       if (
         !extra.confirm &&
         !extra._draftContinue &&
@@ -6499,7 +6593,9 @@ export default function App() {
         (automationMode === "auto" || automationMode === "yolo") &&
         !data.pendingConfirmation &&
         !data.question &&
-        !hasWorkspaceQuestions
+        !hasWorkspaceQuestions &&
+        !hasOpenIdeas &&
+        !hasQueuedIdea
       ) {
         const nextDraft =
           data.draft && typeof data.draft === "object" ? normalizeDraft(data.draft) : null;
@@ -6530,10 +6626,10 @@ export default function App() {
                 if (activeIdRef.current === sessionId) setChatStatus(status);
               },
             );
-            if (activeIdRef.current !== sessionId) return;
+            if (activeIdRef.current !== sessionId) return true;
             applyChatResponse(cont, nextDraft.prompt);
             const g2 = await api("/v1/gallery");
-            if (activeIdRef.current !== sessionId) return;
+            if (activeIdRef.current !== sessionId) return true;
             setGallery(g2.items || []);
           } finally {
             draftContinueRef.current = false;
@@ -6546,35 +6642,69 @@ export default function App() {
       setChatStatus("");
       if (activeIdRef.current === sessionId) setBusy(false);
     }
+    return true;
   };
 
   const answerWorkspaceChoice = async (question, choice) => {
     if (!choice || busy || primaryLocked) return;
     if (choice.custom) {
+      const topic = String(question?.topic || question?.id || "")
+        .trim()
+        .toLowerCase();
+      setCustomAnswerFor({
+        id: question?.id,
+        topic: topic || undefined,
+      });
+      // Do not clear selectedIdea — Custom… only borrows the composer for this page.
       setPrompt("");
-      setSavedMsg("Type a custom answer, then send.");
+      setSavedMsg(
+        selectedIdea
+          ? "Type a custom answer for this question, then send. Your idea stays queued."
+          : "Type a custom answer for this question, then send.",
+      );
+      setTab("agent");
       const el = document.getElementById("freya-prompt");
       if (el) el.focus();
       return;
     }
     const value = String(choice.value || choice.label || "").trim();
     if (!value) return;
+    // Preflight gates that submitChat would abort before busy — keep the page visible.
+    if (generateBackend === "local" && !localBackendOk) {
+      setError(localBackendReason || "Local worker unavailable");
+      return;
+    }
     const topic = String(question?.topic || question?.id || "")
       .trim()
       .toLowerCase();
     const draftNext = topic
       ? markInterviewTopicAnswered(session.draft, topic)
       : normalizeDraft(session.draft);
-    // Drop only this chip group; unanswered siblings stay until answered or dismissed.
-    setWorkspaceQuestions((prev) =>
-      withoutAnsweredQuestion(prev, { id: question?.id, topic }),
-    );
+    // Drop this page immediately so chips cannot double-fire during flushGenMeta / post.
+    // If submitChat aborts before busy, restore the optimistic drop below.
+    const sessionId = activeIdRef.current;
+    const questionsBefore = workspaceQuestions;
+    const totalBefore = workspaceQuestionTotal;
+    const remaining = withoutAnsweredQuestion(questionsBefore, {
+      id: question?.id,
+      topic,
+    });
+    setWorkspaceQuestions(remaining);
+    if (!remaining.length) setWorkspaceQuestionTotal(0);
+    setCustomAnswerFor(null);
     setSession((prev) => ({ ...prev, draft: draftNext }));
-    await submitChat(value, {
+    const sent = await submitChat(value, {
       _answeredQuestionId: question?.id,
       _answeredTopic: topic || undefined,
       _sessionDraft: draftNext,
     });
+    // Only undo on a true pre-busy abort while still on the same session.
+    // Session switches after send return true; undefined must not restore into another chat.
+    if (sent === false && activeIdRef.current === sessionId) {
+      setWorkspaceQuestions(questionsBefore);
+      setWorkspaceQuestionTotal(totalBefore);
+      setBusy(false);
+    }
   };
 
   /** Same generate path as asking in chat — uses the turn's prompt, not a retype. */
@@ -7333,10 +7463,20 @@ export default function App() {
 
   /** Shortcut: inject a suggest request into chat (tool: suggest_ideas). */
   const suggestIdeas = async () => {
-    const topic = prompt.trim() || session.goal || examplePrompt;
+    if (workspaceQuestions.length > 0 || (ideas.length > 0 && !selectedIdea)) {
+      setTab("agent");
+      setAgentFocus("suggestions");
+      setSavedMsg(
+        workspaceQuestions.length
+          ? "Answer or dismiss Workspace questions before suggesting ideas."
+          : "Dismiss or pick a Workspace idea before suggesting more.",
+      );
+      return;
+    }
+    const topic = prompt.trim() || selectedIdea || session.goal || examplePrompt;
     const msg = `Suggest ideas for: ${topic}`;
     setPrompt(msg);
-    await submitChat(msg);
+    await submitChat(msg, { _workspaceShortcut: true });
   };
 
   const fetchSessionPlan = async () => {
@@ -7421,10 +7561,20 @@ export default function App() {
 
   /** Shortcut: inject a run-session request into chat. */
   const runSession = async () => {
-    const goal = prompt.trim() || session.goal || examplePrompt;
+    if (workspaceQuestions.length > 0 || (ideas.length > 0 && !selectedIdea)) {
+      setTab("agent");
+      setAgentFocus("suggestions");
+      setSavedMsg(
+        workspaceQuestions.length
+          ? "Answer or dismiss Workspace questions before running a session."
+          : "Dismiss or pick a Workspace idea before running a session.",
+      );
+      return;
+    }
+    const goal = prompt.trim() || selectedIdea || session.goal || examplePrompt;
     const msg = `Run session for: ${goal}`;
     setPrompt(msg);
-    await submitChat(msg);
+    await submitChat(msg, { _workspaceShortcut: true });
   };
 
   const confirmPendingActions = async () => {
@@ -8324,11 +8474,27 @@ export default function App() {
   const clearWorkspaceInteractives = () => {
     setIdeas([]);
     setWorkspaceQuestions([]);
+    setWorkspaceQuestionTotal(0);
+    setCustomAnswerFor(null);
+    setSelectedIdea("");
     setSuggestedLoras([]);
     setSuggestNote("");
     setCivitaiQuery("");
   };
   const clearSuggestions = clearWorkspaceInteractives;
+
+  const workspaceQuestionPage = workspaceQuestions[0] || null;
+  const workspaceQuestionPageNum =
+    workspaceQuestionTotal > 0
+      ? Math.max(1, workspaceQuestionTotal - workspaceQuestions.length + 1)
+      : 1;
+  const workspaceQuestionPageCount = Math.max(
+    workspaceQuestionTotal,
+    workspaceQuestions.length,
+  );
+  const workspaceGateOpen =
+    workspaceQuestions.length > 0 || (ideas.length > 0 && !selectedIdea);
+  const composerBlockedByWorkspace = workspaceGateOpen && !customAnswerFor;
 
   const conversation = session.messages || [];
 
@@ -10177,11 +10343,15 @@ export default function App() {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  if (!busy && prompt.trim()) submitChat();
+                  if (!busy && prompt.trim() && !composerBlockedByWorkspace) submitChat();
                 }
               }}
               rows={3}
-              title="Chat with Freya — Enter to send, Shift+Enter for a new line"
+              title={
+                composerBlockedByWorkspace
+                  ? "Answer or dismiss Workspace questions/suggestions before sending"
+                  : "Chat with Freya — Enter to send, Shift+Enter for a new line"
+              }
               aria-describedby="freya-prompt-hint"
             />
             <p id="freya-prompt-hint" className="sr-only">
@@ -10434,9 +10604,15 @@ export default function App() {
                 <button
                   type="button"
                   className="ghost icon-btn"
-                  disabled={primaryLocked || busy}
+                  disabled={primaryLocked || busy || workspaceGateOpen}
                   onClick={suggestIdeas}
-                  title={primaryLocked ? primaryLockReason : "Suggest ideas (sends a chat message)"}
+                  title={
+                    primaryLocked
+                      ? primaryLockReason
+                      : workspaceGateOpen
+                        ? "Answer or dismiss Workspace questions/suggestions first"
+                        : "Suggest ideas (sends a chat message)"
+                  }
                   aria-label="Suggest ideas"
                 >
                   <IconBulb />
@@ -10445,10 +10621,18 @@ export default function App() {
                 <button
                   type="button"
                   className="primary icon-btn icon-btn-primary composer-send"
-                  disabled={primaryLocked || busy || !prompt.trim()}
+                  disabled={
+                    primaryLocked || busy || !prompt.trim() || composerBlockedByWorkspace
+                  }
                   onClick={() => submitChat()}
                   title={
-                    primaryLocked ? primaryLockReason : busy ? "Working…" : "Send message"
+                    primaryLocked
+                      ? primaryLockReason
+                      : composerBlockedByWorkspace
+                        ? "Answer or dismiss Workspace questions/suggestions before sending"
+                        : busy
+                          ? "Working…"
+                          : "Send message"
                   }
                   aria-label={busy ? "Working" : "Send message"}
                 >
@@ -10458,12 +10642,19 @@ export default function App() {
                 <button
                   type="button"
                   className="ghost icon-btn"
-                  disabled={primaryLocked || busy || (!prompt.trim() && !session.goal)}
+                  disabled={
+                    primaryLocked ||
+                    busy ||
+                    workspaceGateOpen ||
+                    (!prompt.trim() && !selectedIdea && !session.goal)
+                  }
                   onClick={runSession}
                   title={
                     primaryLocked
                       ? primaryLockReason
-                      : `Ask Freya to run a session (${AUTOMATION_LABELS[automationMode]})`
+                      : workspaceGateOpen
+                        ? "Answer or dismiss Workspace questions/suggestions first"
+                        : `Ask Freya to run a session (${AUTOMATION_LABELS[automationMode]})`
                   }
                   aria-label="Run session"
                 >
@@ -10885,61 +11076,95 @@ export default function App() {
               </button>
             </div>
           )}
-          {workspaceQuestions.length > 0 && (
-            <div className="suggestions agent-suggestions workspace-questions" aria-label="Interview answers">
-              {workspaceQuestions.map((q) => (
-                <div key={q.id} className="workspace-question">
-                  <p className="pending-ask-text">{q.text}</p>
-                  <div className="pending-ask-choices idea-chips">
-                    {q.choices.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className="idea-chip"
-                        disabled={busy || primaryLocked}
-                        onClick={() => void answerWorkspaceChoice(q, c)}
-                      >
-                        {c.label}
-                      </button>
-                    ))}
-                    {q.allowCustom && !q.choices.some((c) => c.custom) ? (
-                      <button
-                        type="button"
-                        className="idea-chip ghost"
-                        disabled={busy || primaryLocked}
-                        onClick={() =>
-                          void answerWorkspaceChoice(q, {
-                            id: "custom",
-                            label: "Custom…",
-                            value: "",
-                            custom: true,
-                          })
-                        }
-                      >
-                        Custom…
-                      </button>
-                    ) : null}
-                  </div>
+          {workspaceQuestionPage && (
+            <div
+              className="suggestions agent-suggestions workspace-questions"
+              aria-label="Interview answers"
+            >
+              <div className="workspace-question workspace-question-page" key={workspaceQuestionPage.id}>
+                <div className="workspace-question-meta">
+                  <span className="t-kind">
+                    Question {workspaceQuestionPageNum} of {workspaceQuestionPageCount}
+                  </span>
+                  {workspaceQuestionPageCount > 1 ? (
+                    <span className="hint workspace-question-more">
+                      Answer to continue — or dismiss the whole box
+                    </span>
+                  ) : null}
                 </div>
-              ))}
+                <p className="pending-ask-text">{workspaceQuestionPage.text}</p>
+                <div className="pending-ask-choices idea-chips">
+                  {workspaceQuestionPage.choices.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className="idea-chip"
+                      disabled={busy || primaryLocked}
+                      onClick={() => void answerWorkspaceChoice(workspaceQuestionPage, c)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                  {workspaceQuestionPage.allowCustom &&
+                  !workspaceQuestionPage.choices.some((c) => c.custom) ? (
+                    <button
+                      type="button"
+                      className="idea-chip ghost"
+                      disabled={busy || primaryLocked}
+                      onClick={() =>
+                        void answerWorkspaceChoice(workspaceQuestionPage, {
+                          id: "custom",
+                          label: "Custom…",
+                          value: "",
+                          custom: true,
+                        })
+                      }
+                    >
+                      Custom…
+                    </button>
+                  ) : null}
+                </div>
+              </div>
             </div>
           )}
-          {(ideas.length > 0 || suggestNote) && (
+          {(ideas.length > 0 || suggestNote || selectedIdea) && (
             <div className="suggestions agent-suggestions">
               {suggestNote && <p className="hint">{suggestNote}</p>}
+              {selectedIdea && !ideas.length ? (
+                <p className="hint">
+                  Idea queued
+                  {workspaceQuestions.length
+                    ? " — finish or dismiss questions, then send"
+                    : " — send when ready"}
+                  .
+                </p>
+              ) : null}
               {ideas.length > 0 && (
                 <div className="idea-chips">
                   {ideas.map((idea) => (
                     <button
                       key={idea}
                       type="button"
-                      className="idea-chip"
+                      className={
+                        selectedIdea === idea ? "idea-chip idea-chip-selected" : "idea-chip"
+                      }
+                      aria-pressed={selectedIdea === idea}
                       onClick={() => {
+                        // Resolve suggestions without losing the pick if interview pages remain.
+                        setSelectedIdea(idea);
                         setPrompt(idea);
+                        setIdeas([]);
+                        setSuggestNote("");
+                        setCustomAnswerFor(null);
                         setSession((prev) => ({
                           ...prev,
                           goal: prev.goal || idea,
                         }));
+                        if (workspaceQuestions.length) {
+                          setSavedMsg(
+                            "Idea queued. Answer or dismiss Workspace questions, then send.",
+                          );
+                        }
                       }}
                     >
                       {idea}
@@ -10993,13 +11218,14 @@ export default function App() {
             ))}
           {!workspaceQuestions.length &&
             !ideas.length &&
+            !selectedIdea &&
             !suggestNote &&
             chatLookupCount === 0 &&
             styles.length === 0 && (
               <p className="hint">
                 Interview answers, idea chips, and Civitai matches show up here while Freya asks
-                questions. Answering clears that question only — siblings stay until you answer or
-                dismiss them. Chat history stays.
+                questions. Questions appear one page at a time — answer each or dismiss the whole
+                box before the composer proceeds. Chat history stays.
               </p>
             )}
         </section>
