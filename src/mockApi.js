@@ -1671,6 +1671,64 @@ function classifyMockFlow(message, draft) {
   return draft?.lastArtifactId ? "iterate" : "interview";
 }
 
+/** Workspace mock answer chips (generic example-* fixtures). */
+function isMockSettingChip(message) {
+  return /^example-setting-(outdoor|indoor|moody)$/i.test(String(message || "").trim());
+}
+
+/** Chip or Custom… free-text answering a pending setting while a draft prompt already exists. */
+function isAnsweringMockSetting(message, draft) {
+  if (isMockSettingChip(message)) return true;
+  const d = normalizeMockDraft(draft);
+  if ((d.interview?.answered || []).includes("setting")) return false;
+  const pending = d.interview?.pending || [];
+  const pendingSetting =
+    pending.includes("setting") ||
+    (d.status === "interviewing" && !(d.interview?.answered || []).length);
+  if (!pendingSetting) return false;
+  // First interview turn establishes the goal; only later replies answer setting.
+  if (!String(d.prompt || "").trim()) return false;
+  const msg = String(message || "").trim();
+  if (!msg) return false;
+  if (directMediaAsk(msg) !== "none") return false;
+  if (/^(go|yes|ok|okay|y|do it|generate|run it|confirm)$/i.test(msg)) return false;
+  if (messageIsChatNotMedia(msg)) return false;
+  const lower = msg.toLowerCase();
+  // Tool / brainstorm turns are not Custom… setting answers.
+  if (
+    lower.includes("civitai") ||
+    lower.includes("search for lora") ||
+    lower.includes("find a lora") ||
+    lower.includes("find loras") ||
+    lower.includes("suggest") ||
+    lower.includes("brainstorm") ||
+    lower.includes("idea")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** Match App generateActionForDraft: series → run_session, gif/video → generate_video. */
+function mockGenerateActionForPrompt(prompt, modality, extras = {}) {
+  const text = String(prompt || "").trim();
+  const mod = String(modality || "picture").toLowerCase();
+  if (mod === "gif" || mod === "video") {
+    return { type: "generate_video", args: { prompt: text, modality: mod } };
+  }
+  if (mod === "series") {
+    return { type: "run_session", args: { goal: text } };
+  }
+  return {
+    type: "generate_image",
+    args: {
+      prompt: text,
+      batch: false,
+      ...extras,
+    },
+  };
+}
+
 function applyMockDraft(draft, message, flow) {
   const next = normalizeMockDraft(draft);
   const msg = String(message || "").trim();
@@ -1678,6 +1736,20 @@ function applyMockDraft(draft, message, flow) {
   const mediaAsk = directMediaAsk(msg);
   if (mediaAsk === "gif" || mediaAsk === "video" || mediaAsk === "series" || mediaAsk === "picture") {
     next.modality = mediaAsk === "series" ? "series" : mediaAsk;
+  }
+  // Chip or Custom… answer: merge into scene, mark setting answered, become ready.
+  if (isAnsweringMockSetting(msg, next)) {
+    if (next.prompt.trim()) {
+      next.prompt = `${next.prompt.replace(/\.$/, "")}, ${msg}`;
+    } else {
+      next.prompt = msg;
+    }
+    if (!next.interview.answered.includes("setting")) {
+      next.interview.answered.push("setting");
+    }
+    next.interview.pending = [];
+    next.status = "ready";
+    return next;
   }
   if (flow === "interview") {
     const afterFinishedImage =
@@ -1708,6 +1780,8 @@ function applyMockDraft(draft, message, flow) {
     if (freshAfterImage || !next.prompt.trim()) {
       next.prompt = msg;
       next.interview = { answered: [], pending: ["setting", "mood"], notes: null };
+      // Drop leftover gif/video/series modality from a prior turn unless this message sets one.
+      if (mediaAsk === "none") next.modality = "picture";
     } else if (
       msg.split(/\s+/).filter(Boolean).length <= 24 &&
       !messageIsChatNotMedia(msg) &&
@@ -1757,7 +1831,17 @@ function markMockGenerated(draft, prompt, artifactId) {
 function planChatActions(message, body) {
   const m = String(message || "").toLowerCase();
   const draft = normalizeMockDraft(body?.session?.draft);
-  const flow = classifyMockFlow(message, draft);
+  const settingAnswer = isAnsweringMockSetting(message, draft);
+  let flow = classifyMockFlow(message, draft);
+  // Answering a Workspace setting (chip or Custom…) finishes the mock interview → generate.
+  if (
+    settingAnswer &&
+    (draft.status === "interviewing" ||
+      (draft.interview?.pending || []).includes("setting") ||
+      (draft.prompt || "").trim())
+  ) {
+    flow = "generate";
+  }
   const actions = [];
   if (m.includes("suggest") || m.includes("idea") || m.includes("brainstorm")) {
     actions.push({ type: "suggest_ideas", args: { topic: message } });
@@ -1824,7 +1908,27 @@ function planChatActions(message, body) {
     flow === "iterate" ||
     wantsGenerateAnyway(message);
   if (allowGenerate) {
-    if (
+    const prior = String(draft.prompt || "").trim();
+    const interviewing =
+      draft.status === "interviewing" || (draft.interview?.pending || []).length > 0;
+    let prompt = message;
+    if (flow === "iterate" && prior) {
+      prompt = `${prior.replace(/\.$/, "")}; ${message}`;
+    } else if (prior && (interviewing || settingAnswer) && message.split(/\s+/).filter(Boolean).length <= 24) {
+      prompt = `${prior.replace(/\.$/, "")}, ${message}`;
+    } else if (prior && wantsGenerateAnyway(message)) {
+      prompt = prior;
+    }
+    // Setting answers honor draft.modality (series → run_session) like App generateActionForDraft.
+    if (settingAnswer) {
+      const modality =
+        mediaAsk !== "none" ? mediaAsk : String(draft.modality || "picture").toLowerCase();
+      actions.push(
+        mockGenerateActionForPrompt(prompt, modality, {
+          ...(looksLikeTagPrompt(m) ? { enhance: "off" } : {}),
+        }),
+      );
+    } else if (
       mediaAsk === "series" ||
       (wantsImageIntent(message) &&
         (m.includes("run session") || m.includes("variations") || m.includes("batch")))
@@ -1839,17 +1943,6 @@ function planChatActions(message, body) {
       flow === "iterate" ||
       wantsGenerateAnyway(message)
     ) {
-      const prior = String(draft.prompt || "").trim();
-      const interviewing =
-        draft.status === "interviewing" || (draft.interview?.pending || []).length > 0;
-      let prompt = message;
-      if (flow === "iterate" && prior) {
-        prompt = `${prior.replace(/\.$/, "")}; ${message}`;
-      } else if (prior && interviewing && message.split(/\s+/).filter(Boolean).length <= 24) {
-        prompt = `${prior.replace(/\.$/, "")}, ${message}`;
-      } else if (prior && wantsGenerateAnyway(message)) {
-        prompt = prior;
-      }
       if (mediaAsk === "gif" || mediaAsk === "video") {
         actions.push({
           type: "generate_video",
@@ -1875,10 +1968,33 @@ function planChatActions(message, body) {
       actions.push({ type: "search_civitai", args: { query: q, type: "LORA" } });
     }
   }
+  let questions = [];
   let reply;
-  if (flow === "interview" && !actions.some((a) => a.type === "generate_image" || a.type === "run_session" || a.type === "generate_video")) {
+  const stillNeedsSetting =
+    flow === "interview" &&
+    !settingAnswer &&
+    !(draft.interview?.answered || []).includes("setting") &&
+    ((draft.interview?.pending || []).includes("setting") ||
+      !(draft.interview?.answered || []).length);
+  if (
+    stillNeedsSetting &&
+    !actions.some((a) => a.type === "generate_image" || a.type === "run_session" || a.type === "generate_video")
+  ) {
     reply =
       "Let’s shape this into a generate draft. What setting or mood should we use — and should I pin a Civitai LoRA for the look?";
+    questions = [
+      {
+        id: "setting",
+        topic: "setting",
+        text: "What setting or mood should we use?",
+        allowCustom: true,
+        choices: [
+          { id: "outdoor", label: "Outdoor daylight", value: "example-setting-outdoor" },
+          { id: "indoor", label: "Indoor studio", value: "example-setting-indoor" },
+          { id: "moody", label: "Moody night", value: "example-setting-moody" },
+        ],
+      },
+    ];
   } else if (!actions.length) {
     reply =
       "Happy to talk through style, mood, and framing. Say the word when you want me to generate, search Civitai, tweak the worker base, or suggest ideas.";
@@ -1907,9 +2023,10 @@ function planChatActions(message, body) {
       })),
       flow,
       draft,
+      questions: [],
     };
   }
-  return { reply, actions, flow, draft };
+  return { reply, actions, flow, draft, questions };
 }
 
 async function executeMockChatAction(action, body) {
@@ -1976,6 +2093,23 @@ async function executeMockChatAction(action, body) {
       loras: body.loras || [],
     });
     return { type: ty, status: "executed", args, result };
+  }
+  if (ty === "generate_video") {
+    const prompt = (args.prompt || body.message || BEGINNER_EXAMPLE).trim();
+    const modality =
+      args.modality === "gif" || args.modality === "video"
+        ? args.modality
+        : inferModality(prompt).modality === "gif"
+          ? "gif"
+          : "video";
+    const result = mockGenerateArtifact(prompt, {
+      ...body,
+      prompt,
+      modality,
+      model: body.videoModel || body.model,
+      loras: body.loras || [],
+    });
+    return { type: ty, status: "executed", args: { ...args, modality }, result };
   }
   if (ty === "run_session") {
     const goal = (args.goal || body.message || BEGINNER_EXAMPLE).trim();
@@ -2071,6 +2205,7 @@ async function executeMockChatAction(action, body) {
 function isSideEffectAction(ty) {
   return (
     ty === "generate_image" ||
+    ty === "generate_video" ||
     ty === "install_asset" ||
     ty === "run_session" ||
     ty === "set_base_model"
@@ -2938,6 +3073,7 @@ export async function mockApi(path, opts = {}) {
     let plannedReply = plannedChat.reply;
     let planned = plannedChat.actions;
     let flow = plannedChat.flow || "interview";
+    const plannedQuestions = Array.isArray(plannedChat.questions) ? plannedChat.questions : [];
     let draft = applyMockDraft(plannedChat.draft || body?.session?.draft, message, flow);
     if (initial) {
       planned = [...lookups, ...planned.filter((a) => a.type !== "search_civitai")];
@@ -3006,7 +3142,12 @@ export async function mockApi(path, opts = {}) {
           if (Array.isArray(res[key])) listed.push(...res[key]);
         }
       }
-      if (ar.type === "generate_image" && res.artifactId) artifacts.push(res);
+      if (
+        (ar.type === "generate_image" || ar.type === "generate_video") &&
+        res.artifactId
+      ) {
+        artifacts.push(res);
+      }
       if (Array.isArray(res.results)) artifacts.push(...res.results);
     }
     const loras = sawSearch ? searchLoras : listed;
@@ -3035,6 +3176,7 @@ export async function mockApi(path, opts = {}) {
       pendingConfirmation,
       question,
       ideas,
+      questions: artifacts.length || pendingConfirmation ? [] : plannedQuestions,
       loras,
       civitaiQuery: civitaiQuery || null,
       artifacts,
