@@ -1887,9 +1887,9 @@ function planChatActions(message, body) {
         text: "What setting or mood should we use?",
         allowCustom: true,
         choices: [
-          { id: "forest", label: "Forest clearing", value: "forest clearing, soft daylight" },
-          { id: "neon", label: "Neon night", value: "neon night city alley, magenta rim light" },
-          { id: "studio", label: "Flat studio", value: "flat studio backdrop, even lighting for a game sprite" },
+          { id: "outdoor", label: "Outdoor daylight", value: "example-setting-outdoor" },
+          { id: "indoor", label: "Indoor studio", value: "example-setting-indoor" },
+          { id: "moody", label: "Moody night", value: "example-setting-moody" },
         ],
       },
     ];
