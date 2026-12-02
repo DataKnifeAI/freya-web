@@ -1130,9 +1130,13 @@ function normalizeChatQuestions(raw) {
 
 function draftIsReadyForGenerate(draft) {
   if (!draft || typeof draft !== "object") return false;
-  if (String(draft.status || "") !== "ready") return false;
   if (Array.isArray(draft.interview?.pending) && draft.interview.pending.length) return false;
-  return Boolean(String(draft.prompt || "").trim());
+  if (!String(draft.prompt || "").trim()) return false;
+  const status = String(draft.status || "");
+  // Models sometimes leave status "interviewing" with an empty pending list once the
+  // scene is assembled — treat that as ready for Auto continue / Plan Generate CTA.
+  // Post-generate "idle" must not auto-fire again.
+  return status === "ready" || status === "interviewing";
 }
 
 function generateActionForDraft(draft) {
@@ -1208,6 +1212,27 @@ const BLANK_GEN_META = {
   enhance: "",
 };
 
+/** Recover draft scene / lastArtifact from turns when persistence stripped draft. */
+function hydrateDraftFromTurns(draft, turns, goal) {
+  const next = normalizeDraft(draft);
+  const list = Array.isArray(turns) ? turns : [];
+  const latest = list.find((t) => t && (t.prompt || t.artifactIds?.length));
+  if (!String(next.prompt || "").trim()) {
+    const fromTurn = String(latest?.prompt || "").trim();
+    const fromGoal = String(goal || "").trim();
+    if (fromTurn) next.prompt = fromTurn;
+    else if (fromGoal) next.prompt = fromGoal;
+  }
+  if (!next.lastArtifactId) {
+    const art = list.find((t) => Array.isArray(t?.artifactIds) && t.artifactIds[0]);
+    if (art?.artifactIds?.[0]) {
+      next.lastArtifactId = art.artifactIds[0];
+      if (!next.status || next.status === "idle") next.status = "idle";
+    }
+  }
+  return next;
+}
+
 /** Normalize persisted session: promote legacy turns into chat messages. */
 function normalizeSession(raw) {
   if (!raw || typeof raw !== "object") return emptySession();
@@ -1234,15 +1259,16 @@ function normalizeSession(raw) {
   }
   const subject = typeof raw.subject === "string" ? raw.subject.trim() : "";
   const summary = typeof raw.summary === "string" ? raw.summary.trim() : "";
+  const goal = raw.goal || "";
   return {
-    goal: raw.goal || "",
+    goal,
     subject,
     summary,
     pinnedLoras,
     turns,
     messages,
     sessionNote: raw.sessionNote || "",
-    draft: normalizeDraft(raw.draft),
+    draft: hydrateDraftFromTurns(raw.draft, turns, goal),
   };
 }
 
@@ -3693,6 +3719,12 @@ function priorToolContext(session) {
   const lines = [];
   const pins = (session?.pinnedLoras || []).map((l) => l?.name).filter(Boolean);
   if (pins.length) lines.push(`pinned: ${pins.join(", ")}`);
+  const draft = session?.draft;
+  if (draft?.lastArtifactId) lines.push(`lastArtifact: ${draft.lastArtifactId}`);
+  if (draft?.prompt) {
+    const brief = String(draft.prompt).trim().replace(/\s+/g, " ").slice(0, 160);
+    if (brief) lines.push(`draftPrompt: ${brief}`);
+  }
   for (const message of session?.messages || []) {
     for (const action of message.actions || []) {
       if (action?.status !== "executed") continue;
@@ -3713,9 +3745,18 @@ function priorToolContext(session) {
         const query = action.result?.query || action.args?.query || "";
         if (query) lines.push(`searched ${type}: ${query}`.trim());
       }
+      if (
+        (action.type === "generate_image" ||
+          action.type === "generate_video" ||
+          action.type === "run_session") &&
+        (action.result?.artifactId || action.args?.prompt || action.args?.goal)
+      ) {
+        const id = action.result?.artifactId;
+        if (id) lines.push(`generated: ${id}`);
+      }
     }
   }
-  return [...new Set(lines)].slice(-16).join("\n");
+  return [...new Set(lines)].slice(-24).join("\n");
 }
 
 function replyMentionsName(content, name) {
@@ -4489,6 +4530,9 @@ export default function App() {
         turns: session.turns || [],
         messages: session.messages || [],
         sessionNote: session.sessionNote || "",
+        // Must persist draft — without it, reload/workspace sync resets interview/ready
+        // state and Auto continue / classify fall back to empty-draft loops.
+        draft: normalizeDraft(session.draft),
       },
       ideas,
       workspaceQuestions,
@@ -6316,12 +6360,15 @@ export default function App() {
       message,
       automationMode,
       backend: generateBackend === "local" ? "local" : "openrouter",
-      messages: (session.messages || []).slice(-8).map((m) => ({
+      // Keep enough turns that long interviews do not drop the opening theme.
+      messages: (session.messages || []).slice(-24).map((m) => ({
         role: m.role,
         content: m.content,
       })),
       session: {
         goal: session.goal || message,
+        subject: session.subject || "",
+        summary: session.summary || "",
         pinnedLoras: session.pinnedLoras,
         recentPrompts: (session.turns || []).slice(0, 5).map((t) => t.prompt),
         // Allow callers (Auto draft-continue) to pass a just-applied draft before React state flushes.
@@ -6379,13 +6426,17 @@ export default function App() {
       setGallery(g.items || []);
 
       // Auto/YOLO: draft-ready without generate → continue (Plan pauses with Generate CTA).
+      // Block on tool `question` and Workspace interview `questions[]` alike — otherwise
+      // interviewing+empty pending can auto-fire while answer chips are still active.
+      const hasWorkspaceQuestions = normalizeChatQuestions(data.questions).length > 0;
       if (
         !extra.confirm &&
         !extra._draftContinue &&
         !draftContinueRef.current &&
         (automationMode === "auto" || automationMode === "yolo") &&
         !data.pendingConfirmation &&
-        !data.question
+        !data.question &&
+        !hasWorkspaceQuestions
       ) {
         const nextDraft =
           data.draft && typeof data.draft === "object" ? normalizeDraft(data.draft) : null;
