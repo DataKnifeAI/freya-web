@@ -643,7 +643,6 @@ button.linkish {
 .compose-label { font-size: 0.92rem; font-weight: 600; font-style: italic; }
 .hint { font-size: 0.78rem; line-height: 1.4; opacity: 0.72; margin: 0; }
 .compose .hint { color: var(--chrome-muted); opacity: 1; font-size: 0.74rem; }
-.compose-demo-btn { flex: none; font-size: 0.7rem; color: var(--apricot) !important; }
 textarea {
   width: 100%; min-height: 62px; max-height: 150px; resize: vertical; border: none; border-bottom: 1px solid var(--chrome-line);
   border-radius: 0; background: var(--chrome-field); padding: 0.5rem 0.5rem;
