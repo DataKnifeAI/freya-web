@@ -1676,6 +1676,59 @@ function isMockSettingChip(message) {
   return /^example-setting-(outdoor|indoor|moody)$/i.test(String(message || "").trim());
 }
 
+/** Chip or Custom… free-text answering a pending setting while a draft prompt already exists. */
+function isAnsweringMockSetting(message, draft) {
+  if (isMockSettingChip(message)) return true;
+  const d = normalizeMockDraft(draft);
+  if ((d.interview?.answered || []).includes("setting")) return false;
+  const pending = d.interview?.pending || [];
+  const pendingSetting =
+    pending.includes("setting") ||
+    (d.status === "interviewing" && !(d.interview?.answered || []).length);
+  if (!pendingSetting) return false;
+  // First interview turn establishes the goal; only later replies answer setting.
+  if (!String(d.prompt || "").trim()) return false;
+  const msg = String(message || "").trim();
+  if (!msg) return false;
+  if (directMediaAsk(msg) !== "none") return false;
+  if (/^(go|yes|ok|okay|y|do it|generate|run it|confirm)$/i.test(msg)) return false;
+  if (messageIsChatNotMedia(msg)) return false;
+  const lower = msg.toLowerCase();
+  // Tool / brainstorm turns are not Custom… setting answers.
+  if (
+    lower.includes("civitai") ||
+    lower.includes("search for lora") ||
+    lower.includes("find a lora") ||
+    lower.includes("find loras") ||
+    lower.includes("suggest") ||
+    lower.includes("brainstorm") ||
+    lower.includes("idea")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** Match App generateActionForDraft: series → run_session, gif/video → generate_video. */
+function mockGenerateActionForPrompt(prompt, modality, extras = {}) {
+  const text = String(prompt || "").trim();
+  const mod = String(modality || "picture").toLowerCase();
+  if (mod === "gif" || mod === "video") {
+    return { type: "generate_video", args: { prompt: text, modality: mod } };
+  }
+  if (mod === "series") {
+    return { type: "run_session", args: { goal: text } };
+  }
+  return {
+    type: "generate_image",
+    args: {
+      prompt: text,
+      batch: false,
+      ...extras,
+    },
+  };
+}
+
 function applyMockDraft(draft, message, flow) {
   const next = normalizeMockDraft(draft);
   const msg = String(message || "").trim();
@@ -1684,8 +1737,8 @@ function applyMockDraft(draft, message, flow) {
   if (mediaAsk === "gif" || mediaAsk === "video" || mediaAsk === "series" || mediaAsk === "picture") {
     next.modality = mediaAsk === "series" ? "series" : mediaAsk;
   }
-  // Chip answer: merge into scene, mark setting answered, become ready (mock one-step interview).
-  if (isMockSettingChip(msg)) {
+  // Chip or Custom… answer: merge into scene, mark setting answered, become ready.
+  if (isAnsweringMockSetting(msg, next)) {
     if (next.prompt.trim()) {
       next.prompt = `${next.prompt.replace(/\.$/, "")}, ${msg}`;
     } else {
@@ -1776,11 +1829,11 @@ function markMockGenerated(draft, prompt, artifactId) {
 function planChatActions(message, body) {
   const m = String(message || "").toLowerCase();
   const draft = normalizeMockDraft(body?.session?.draft);
-  const settingChip = isMockSettingChip(message);
+  const settingAnswer = isAnsweringMockSetting(message, draft);
   let flow = classifyMockFlow(message, draft);
-  // Answering a Workspace setting chip finishes the mock interview → generate.
+  // Answering a Workspace setting (chip or Custom…) finishes the mock interview → generate.
   if (
-    settingChip &&
+    settingAnswer &&
     (draft.status === "interviewing" ||
       (draft.interview?.pending || []).includes("setting") ||
       (draft.prompt || "").trim())
@@ -1853,7 +1906,27 @@ function planChatActions(message, body) {
     flow === "iterate" ||
     wantsGenerateAnyway(message);
   if (allowGenerate) {
-    if (
+    const prior = String(draft.prompt || "").trim();
+    const interviewing =
+      draft.status === "interviewing" || (draft.interview?.pending || []).length > 0;
+    let prompt = message;
+    if (flow === "iterate" && prior) {
+      prompt = `${prior.replace(/\.$/, "")}; ${message}`;
+    } else if (prior && (interviewing || settingAnswer) && message.split(/\s+/).filter(Boolean).length <= 24) {
+      prompt = `${prior.replace(/\.$/, "")}, ${message}`;
+    } else if (prior && wantsGenerateAnyway(message)) {
+      prompt = prior;
+    }
+    // Setting answers honor draft.modality (series → run_session) like App generateActionForDraft.
+    if (settingAnswer) {
+      const modality =
+        mediaAsk !== "none" ? mediaAsk : String(draft.modality || "picture").toLowerCase();
+      actions.push(
+        mockGenerateActionForPrompt(prompt, modality, {
+          ...(looksLikeTagPrompt(m) ? { enhance: "off" } : {}),
+        }),
+      );
+    } else if (
       mediaAsk === "series" ||
       (wantsImageIntent(message) &&
         (m.includes("run session") || m.includes("variations") || m.includes("batch")))
@@ -1866,20 +1939,8 @@ function planChatActions(message, body) {
       looksLikeSceneBrief(message) ||
       looksLikeTagPrompt(m) ||
       flow === "iterate" ||
-      wantsGenerateAnyway(message) ||
-      settingChip
+      wantsGenerateAnyway(message)
     ) {
-      const prior = String(draft.prompt || "").trim();
-      const interviewing =
-        draft.status === "interviewing" || (draft.interview?.pending || []).length > 0;
-      let prompt = message;
-      if (flow === "iterate" && prior) {
-        prompt = `${prior.replace(/\.$/, "")}; ${message}`;
-      } else if (prior && (interviewing || settingChip) && message.split(/\s+/).filter(Boolean).length <= 24) {
-        prompt = `${prior.replace(/\.$/, "")}, ${message}`;
-      } else if (prior && wantsGenerateAnyway(message)) {
-        prompt = prior;
-      }
       if (mediaAsk === "gif" || mediaAsk === "video") {
         actions.push({
           type: "generate_video",
@@ -1909,7 +1970,7 @@ function planChatActions(message, body) {
   let reply;
   const stillNeedsSetting =
     flow === "interview" &&
-    !settingChip &&
+    !settingAnswer &&
     !(draft.interview?.answered || []).includes("setting") &&
     ((draft.interview?.pending || []).includes("setting") ||
       !(draft.interview?.answered || []).length);
