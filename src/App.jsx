@@ -2462,7 +2462,7 @@ function assetModelLabel(item) {
   return String(item?.name || item?.modelName || item?.prompt || "").trim();
 }
 
-/** Filter + group-by "Model" = base model family (e.g. Illustrious XL), not LoRA name. */
+/** Filter + group-by "Model" = base model family (e.g. ExampleFamilyA), not LoRA name. */
 function assetBaseModelLabel(item) {
   const checkpointName =
     typeof item?.checkpoint === "string"
@@ -11472,8 +11472,8 @@ export default function App() {
                   </li>
                 </ul>
                 <p className="hint">
-                  SD / SDXL / Pony / Flux bases belong on the GPU worker — not on a remote text LLM
-                  endpoint.
+                  SD / SDXL / Flux (and other local base families) belong on the GPU worker — not on a
+                  remote text LLM endpoint.
                 </p>
               </div>
             </aside>

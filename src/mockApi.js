@@ -23,45 +23,44 @@ const delay = (ms = 400, signal) =>
   });
 
 /**
- * Repo image sources for mock examples (viewed on disk):
- * - freya.png — README brand art: winged warrior, eagle feathers, leather armor, canyon waterfall
- * - freya-ui.png — legacy SwarmUI chrome (not used as a prompt seed)
- * - web/public/empty-gallery.png — opaque wink/parchment empty-gallery placeholder
- *
- * Style examplePrompts below are beginner NL aimed at recreating those looks — not pack tag soup.
+ * Mock example prompts stay generic (`example-*` fixtures only).
+ * Do not paste real chat text, LoRA/model product names, or private session content.
  */
-const FREYA_BRAND_EXAMPLE =
-  "A young woman with large brown eagle wings and fantasy leather armor, standing in a green canyon with a waterfall behind her";
-const HARBOR_MOON_EXAMPLE =
+const EXAMPLE_SCENE_OUTDOOR =
+  "A figure outdoors in soft daylight, clear silhouette against distant hills";
+const EXAMPLE_SCENE_HARBOR =
   "A quiet harbor at blue hour with warm windows glowing through soft fog under a pale moon";
-const ETHEREAL_MOON_EXAMPLE =
-  "A mystical landscape under a radiant red moon — a twisted blossoming tree on rocky ground, misty mountains beyond a lake that mirrors the moonlight";
-const LOCAL_CHARACTER_EXAMPLE =
-  "A character portrait in soft studio light with a clear, detailed face — someone you’d recognize across scenes";
-const ANIME_PORTRAIT_EXAMPLE =
-  "An anime-style portrait with soft lighting, expressive eyes, and clean colorful linework";
+const EXAMPLE_SCENE_NIGHT =
+  "A landscape under a bright moon with a tree on rocky ground and misty mountains beyond a lake";
+const EXAMPLE_SCENE_PORTRAIT =
+  "A character portrait in soft studio light with a clear, detailed face";
+const EXAMPLE_SCENE_ILLUSTRATION =
+  "An illustrated portrait with soft lighting, expressive eyes, and clean colorful linework";
 
-/** Featured style[0] example — from freya.png brand art. */
-export const BEGINNER_EXAMPLE = FREYA_BRAND_EXAMPLE;
-/** Civitai search that matches freya.png vibe (wings + fantasy armor). */
-export const BEGINNER_CIVITAI_QUERY = "fantasy winged warrior lora";
+/** Featured style[0] example — generic outdoor scene. */
+export const BEGINNER_EXAMPLE = EXAMPLE_SCENE_OUTDOOR;
+/** Neutral Civitai search string for mock assist / demos. */
+export const BEGINNER_CIVITAI_QUERY = "example-subject lora";
 
-/** Mock /v1/styles. Sample brand, moon, and local-LoRA packs are not shipped. */
+/** Gone-from-Civitai version id — community missing-install UX fixture. */
+const EXAMPLE_MISSING_VERSION_ID = 2003;
+
+/** Mock /v1/styles. Packs are fake demo rows only. */
 const STYLE_PACKS = [
   {
-    id: "harbor-moon",
-    displayName: "Harbor Moon (atelier)",
-    tags: ["harbor", "fog", "night"],
-    examplePrompt: HARBOR_MOON_EXAMPLE,
+    id: "example-style-harbor",
+    displayName: "Example Harbor (atelier)",
+    tags: ["example-tag", "fog", "night"],
+    examplePrompt: EXAMPLE_SCENE_HARBOR,
     backend: "openrouter",
     openRouterModel: "black-forest-labs/flux.2-klein-4b",
     recommendedSize: "1024x768",
   },
   {
-    id: "anime-portrait",
-    displayName: "Anime Portrait (cloud)",
-    tags: ["anime", "portrait"],
-    examplePrompt: ANIME_PORTRAIT_EXAMPLE,
+    id: "example-style-portrait",
+    displayName: "Example Portrait (cloud)",
+    tags: ["example-tag", "portrait"],
+    examplePrompt: EXAMPLE_SCENE_ILLUSTRATION,
     backend: "openrouter",
     recommendedSize: "768x1024",
   },
@@ -309,83 +308,82 @@ function toPublicCard(card) {
   return card;
 }
 
-/** Mock Civitai catalog — brand demo query hits winged / fantasy warrior assets. */
+/** Mock Civitai catalog — clearly fake `example-*` assets only. */
 const CIVITAI_CATALOG = [
   mockCard({
-    id: 1471666,
-    name: "Commission Betty Grof Adventure Time Illustrious",
+    id: 1001,
+    name: "example-lora-character",
     modelType: "LORA",
-    baseModel: "Illustrious",
-    versionId: 2170362,
+    baseModel: "ExampleFamilyA",
+    versionId: 2001,
     nsfw: false,
     nsfwLevel: 1,
-    downloadUrl: "https://civitai.com/api/download/models/2170362",
-    examplePrompt: "Betty Grof from Adventure Time, portrait, soft light",
-    thumbnailUrl: svgDataUrl("Betty Grof", "LORA · Illustrious", 210),
-    triggerWord: "bettygrof",
+    downloadUrl: "https://civitai.com/api/download/models/2001",
+    examplePrompt: "example-character portrait, soft light",
+    thumbnailUrl: svgDataUrl("example-lora-character", "LORA · ExampleFamilyA", 210),
+    triggerWord: "examplechar",
     // Joined phrase exercises tag-word splitting in the library filter bar.
-    tags: ["adventure time", "character", "cartoon style"],
-    creator: "commission-artist",
+    tags: ["example style", "character", "cartoon style"],
+    creator: "example-creator",
   }),
   mockCard({
     id: 901,
-    name: "Eagle Wing Warrior",
+    name: "example-lora-a",
     modelType: "LORA",
     baseModel: "SDXL 1.0",
     downloadUrl: "https://civitai.com/api/download/models/mock-901",
-    examplePrompt: FREYA_BRAND_EXAMPLE,
-    thumbnailUrl: svgDataUrl("Eagle Wing Warrior", "LORA · fantasy", 28),
-    triggerWord: "eaglewingwar",
-    tags: ["fantasy", "winged", "warrior", "eagle", "wings", "armor", "character", "lora"],
+    examplePrompt: EXAMPLE_SCENE_OUTDOOR,
+    thumbnailUrl: svgDataUrl("example-lora-a", "LORA · outdoor", 28),
+    triggerWord: "exampleloraa",
+    tags: ["example-tag", "outdoor", "figure", "daylight", "character", "lora"],
   }),
   mockCard({
     id: 902,
-    name: "Valkyrie Feather Armor",
+    name: "example-lora-b",
     modelType: "LORA",
     baseModel: "SDXL 1.0",
     downloadUrl: "https://civitai.com/api/download/models/mock-902",
-    examplePrompt:
-      "A valkyrie in feathered wings and leather armor standing before a waterfall canyon",
-    thumbnailUrl: svgDataUrl("Valkyrie Feather", "LORA · armor", 42),
-    triggerWord: "valkfeather",
-    tags: ["fantasy", "valkyrie", "winged", "warrior", "feathers", "armor", "canyon", "lora"],
+    examplePrompt: "A figure in layered attire standing before rolling hills",
+    thumbnailUrl: svgDataUrl("example-lora-b", "LORA · attire", 42),
+    triggerWord: "examplelorab",
+    tags: ["example-tag", "figure", "attire", "hills", "outdoor", "lora"],
   }),
   mockCard({
     id: 903,
-    name: "Canyon Waterfall Scenic",
+    name: "example-lora-landscape",
     modelType: "LORA",
     baseModel: "SDXL 1.0",
     downloadUrl: "https://civitai.com/api/download/models/mock-903",
-    examplePrompt: "A lush green canyon with a multi-tier waterfall and wildflowers",
-    thumbnailUrl: svgDataUrl("Canyon Waterfall", "LORA · landscape", 145),
-    triggerWord: "canyonfall",
-    tags: ["landscape", "canyon", "waterfall", "fantasy", "nature", "warrior", "lora"],
+    examplePrompt: "A lush green valley with a multi-tier waterfall and wildflowers",
+    thumbnailUrl: svgDataUrl("example-lora-landscape", "LORA · landscape", 145),
+    triggerWord: "exampleland",
+    tags: ["landscape", "valley", "waterfall", "nature", "example-tag", "lora"],
   }),
   mockCard({
     id: 101,
-    name: "Yamer's Anime Illustrator",
+    name: "example-checkpoint-a",
     modelType: "Checkpoint",
     baseModel: "SDXL 1.0",
     downloadUrl: "https://civitai.com/api/download/models/mock-101",
-    examplePrompt: ANIME_PORTRAIT_EXAMPLE,
-    thumbnailUrl: svgDataUrl("Anime Illustrator", "Checkpoint", 310),
+    examplePrompt: EXAMPLE_SCENE_ILLUSTRATION,
+    thumbnailUrl: svgDataUrl("example-checkpoint-a", "Checkpoint", 310),
     triggerWord: null,
-    tags: ["anime", "illustration", "portrait", "soft", "checkpoint"],
+    tags: ["illustration", "portrait", "soft", "checkpoint", "example-tag"],
   }),
   mockCard({
     id: 202,
-    name: "Studio Soft Light",
+    name: "example-lora-soft-light",
     modelType: "LORA",
     baseModel: "SD 1.5",
     downloadUrl: "https://civitai.com/api/download/models/mock-202",
     examplePrompt: "A portrait with soft studio light and shallow depth of field",
-    thumbnailUrl: svgDataUrl("Studio Soft Light", "LORA · portrait", 200),
-    triggerWord: "softstudiolight",
+    thumbnailUrl: svgDataUrl("example-lora-soft-light", "LORA · portrait", 200),
+    triggerWord: "examplesoftlight",
     tags: ["portrait", "studio", "light", "soft", "lighting", "photo", "character"],
     recommendedResources: [
       {
         id: 101,
-        name: "Yamer's Anime Illustrator",
+        name: "example-checkpoint-a",
         type: "Checkpoint",
         modelVersionId: 1011,
         baseModel: "SDXL 1.0",
@@ -394,91 +392,91 @@ const CIVITAI_CATALOG = [
   }),
   mockCard({
     id: 303,
-    name: "Red Moon Landscape",
+    name: "example-lora-night",
     modelType: "LORA",
     baseModel: "SDXL 1.0",
     downloadUrl: "https://civitai.com/api/download/models/mock-303",
-    examplePrompt: ETHEREAL_MOON_EXAMPLE,
-    thumbnailUrl: svgDataUrl("Red Moon", "LORA · night", 5),
-    triggerWord: "redmoonscape",
-    tags: ["landscape", "moon", "fantasy", "night", "mist", "ethereal"],
+    examplePrompt: EXAMPLE_SCENE_NIGHT,
+    thumbnailUrl: svgDataUrl("example-lora-night", "LORA · night", 5),
+    triggerWord: "examplenight",
+    tags: ["landscape", "moon", "night", "mist", "example-tag"],
   }),
   mockCard({
     id: 404,
-    name: "Harbor Fog Atmosphere",
+    name: "example-lora-fog",
     modelType: "LORA",
     baseModel: "SDXL 1.0",
     downloadUrl: "https://civitai.com/api/download/models/mock-404",
-    examplePrompt: HARBOR_MOON_EXAMPLE,
-    thumbnailUrl: svgDataUrl("Harbor Fog", "LORA · fog", 210),
-    triggerWord: "harborfog",
+    examplePrompt: EXAMPLE_SCENE_HARBOR,
+    thumbnailUrl: svgDataUrl("example-lora-fog", "LORA · fog", 210),
+    triggerWord: "examplefog",
     tags: ["harbor", "fog", "atmospheric", "water", "night", "moon"],
   }),
   mockCard({
     id: 505,
-    name: "Ink Wash Drama",
+    name: "example-locon-ink",
     modelType: "LoCon",
     baseModel: "SDXL 1.0",
     downloadUrl: "https://civitai.com/api/download/models/mock-505",
     examplePrompt: "An ink wash painting with bold brush strokes",
-    thumbnailUrl: svgDataUrl("Ink Wash Drama", "LoCon", 250),
-    triggerWord: "inkwash",
-    tags: ["ink", "painting", "drama", "illustration", "east"],
+    thumbnailUrl: svgDataUrl("example-locon-ink", "LoCon", 250),
+    triggerWord: "exampleink",
+    tags: ["ink", "painting", "drama", "illustration", "example-tag"],
   }),
   mockCard({
     id: 606,
-    name: "Character Consistency Pack",
+    name: "example-lora-consistency",
     modelType: "LORA",
-    baseModel: "Pony",
+    baseModel: "ExampleFamilyB",
     downloadUrl: "https://civitai.com/api/download/models/mock-606",
-    examplePrompt: LOCAL_CHARACTER_EXAMPLE,
-    thumbnailUrl: svgDataUrl("Character Pack", "LORA", 180),
-    triggerWord: "charpack",
+    examplePrompt: EXAMPLE_SCENE_PORTRAIT,
+    thumbnailUrl: svgDataUrl("example-lora-consistency", "LORA", 180),
+    triggerWord: "examplepack",
     tags: ["character", "portrait", "consistency", "local", "studio"],
   }),
   mockCard({
     id: 707,
-    name: "Winged Hero Embedding",
+    name: "example-embedding-a",
     modelType: "TextualInversion",
     baseModel: "SDXL 1.0",
     downloadUrl: "https://civitai.com/api/download/models/mock-707",
-    examplePrompt: FREYA_BRAND_EXAMPLE,
-    thumbnailUrl: svgDataUrl("Winged Hero", "Embedding", 35),
-    triggerWord: "wingedhero-ti",
-    tags: ["fantasy", "winged", "warrior", "embedding", "character"],
+    examplePrompt: EXAMPLE_SCENE_OUTDOOR,
+    thumbnailUrl: svgDataUrl("example-embedding-a", "Embedding", 35),
+    triggerWord: "example-embedding-a",
+    tags: ["example-tag", "outdoor", "embedding", "character"],
   }),
   mockCard({
     id: 808,
-    name: "Soft Detail VAE",
+    name: "example-vae-a",
     modelType: "VAE",
     baseModel: "SD 1.5",
     downloadUrl: "https://civitai.com/api/download/models/mock-808",
     examplePrompt: "Clean color and soft detail reconstruction",
-    thumbnailUrl: svgDataUrl("Soft Detail VAE", "VAE", 160),
+    thumbnailUrl: svgDataUrl("example-vae-a", "VAE", 160),
     triggerWord: null,
-    tags: ["vae", "detail", "soft", "portrait", "anime"],
+    tags: ["vae", "detail", "soft", "portrait", "example-tag"],
   }),
   mockCard({
     id: 909,
-    name: "Fantasy Base XL",
+    name: "example-checkpoint-xl",
     modelType: "Checkpoint",
     baseModel: "SDXL 1.0",
     downloadUrl: "https://civitai.com/api/download/models/mock-909",
-    examplePrompt: FREYA_BRAND_EXAMPLE,
-    thumbnailUrl: svgDataUrl("Fantasy Base XL", "Checkpoint", 55),
+    examplePrompt: EXAMPLE_SCENE_OUTDOOR,
+    thumbnailUrl: svgDataUrl("example-checkpoint-xl", "Checkpoint", 55),
     triggerWord: null,
-    tags: ["fantasy", "winged", "warrior", "checkpoint", "xl", "base"],
+    tags: ["example-tag", "outdoor", "checkpoint", "xl", "base"],
   }),
   mockCard({
     id: 910,
-    name: "Pony Diffusion Mock",
+    name: "example-checkpoint-b",
     modelType: "Checkpoint",
-    baseModel: "Pony",
+    baseModel: "ExampleFamilyB",
     downloadUrl: "https://civitai.com/api/download/models/mock-910",
-    examplePrompt: LOCAL_CHARACTER_EXAMPLE,
-    thumbnailUrl: svgDataUrl("Pony Diffusion", "Checkpoint", 90),
+    examplePrompt: EXAMPLE_SCENE_PORTRAIT,
+    thumbnailUrl: svgDataUrl("example-checkpoint-b", "Checkpoint", 90),
     triggerWord: null,
-    tags: ["pony", "checkpoint", "character", "base"],
+    tags: ["example-tag", "checkpoint", "character", "base"],
   }),
 ];
 
@@ -614,13 +612,13 @@ const state = {
   gallery: [
     {
       id: "mock-seed-1",
-      prompt: HARBOR_MOON_EXAMPLE,
+      prompt: EXAMPLE_SCENE_HARBOR,
       enhancedPrompt:
         "Quiet harbor at blue hour, lantern-lit windows along the pier, soft fog over still water under a pale moon, cinematic atmosphere, cohesive cool palette with warm accents",
       backend: "openrouter",
       model: "black-forest-labs/flux.2-klein-4b",
       createdAt: new Date(Date.now() - 3600_000).toISOString(),
-      url: svgDataUrl("Quiet harbor", "blue hour · fog", 210),
+      url: svgDataUrl("example-gallery-harbor", "blue hour · fog", 210),
       loras: [],
     },
   ],
@@ -635,7 +633,7 @@ const state = {
     size: "",
     quantity: 1,
     source: "family",
-    sourceLabel: "Family default (Illustrious/Pony/SDXL) — no example image meta",
+    sourceLabel: "Family default (example-family) — no example image meta",
     locked: false,
     lastSeed: null,
     samplerApplied: null,
@@ -683,22 +681,18 @@ function matchLoras(query, limit = 6) {
   return picked.map(catalogPublic);
 }
 
-/** Map example / goal text → Civitai query. Brand freya.png path is explicit. */
+/** Map example / goal text → Civitai query (generic fixture queries only). */
 function civitaiQueryFromText(text) {
   const t = (text || "").toLowerCase();
-  // freya.png / Freya (brand art) demo — wings + armor / canyon waterfall
-  if (
-    /wing|eagle|valkyr|armor|canyon/.test(t) ||
-    (/waterfall/.test(t) && /woman|girl|warrior|character/.test(t))
-  ) {
+  if (/outdoor|daylight|hills|silhouette|figure outdoors/.test(t)) {
     return BEGINNER_CIVITAI_QUERY;
   }
-  if (/anime|manga|illustration|linework/.test(t)) return "anime illustration lora";
-  if (/moon|mist|mountain|landscape|ethereal|blossoming/.test(t)) return "fantasy landscape moon";
-  if (/harbor|fog|pier|blue hour/.test(t)) return "atmospheric fog harbor";
-  if (/portrait|face|character|studio/.test(t)) return "portrait soft light lora";
-  if (/ink|wash|brush|painting/.test(t)) return "ink wash painting";
-  return "atmospheric style lora";
+  if (/illustration|linework|illustrated/.test(t)) return "example-tag illustration lora";
+  if (/moon|mist|mountain|landscape/.test(t)) return "example-tag landscape";
+  if (/harbor|fog|pier|blue hour/.test(t)) return "example-tag fog harbor";
+  if (/portrait|face|character|studio/.test(t)) return "example-tag portrait lora";
+  if (/ink|wash|brush|painting/.test(t)) return "example-tag ink";
+  return "example-tag style lora";
 }
 
 /** Exported so the UI can preview the same Civitai query Suggest would use. */
@@ -2738,9 +2732,9 @@ export async function mockApi(path, opts = {}) {
           localOnly: true,
         },
         {
-          baseModel: "Pony",
-          family: "Pony",
-          suggestedModel: "checkpoints/pony-diffusion-v6-xl.safetensors",
+          baseModel: "ExampleFamilyB",
+          family: "ExampleFamilyB",
+          suggestedModel: "checkpoints/example-checkpoint-b.safetensors",
           note: "mock",
           localOnly: true,
         },
@@ -2804,33 +2798,33 @@ export async function mockApi(path, opts = {}) {
         size: "832x1216",
         url: "/mock-community-portrait.png",
         mediaType: "image",
-        username: "harbor-artist",
+        username: "example-creator-a",
         nsfw: false,
         nsfwLevel: "None",
         civitaiUrl: `https://civitai.com/images/11${versionQuery}`,
         resources: [
-          { name: "waiNSFWIllustrious_v100", type: "Checkpoint", hash: "7e87327f89" },
-          { name: "example-lora", type: "lora", weight: 1, modelVersionId: 1490040 },
+          { name: "example-checkpoint-a", type: "Checkpoint", hash: "aabbccddee" },
+          { name: "example-lora", type: "lora", weight: 1, modelVersionId: 2002 },
         ],
         modelVersionIds: modelVersionId ? [modelVersionId] : [],
-        checkpoint: "waiNSFWIllustrious_v100",
+        checkpoint: "example-checkpoint-a",
         checkpointInstalled: false,
         checkpointDifferent: true,
         missingResources: [
           {
-            name: "waiNSFWIllustrious_v100",
+            name: "example-checkpoint-a",
             type: "Checkpoint",
-            hash: "7e87327f89",
-            modelVersionId: 1367422,
-            modelId: 827184,
+            hash: "aabbccddee",
+            modelVersionId: 3001,
+            modelId: 1001,
             installable: true,
-            destPath: "checkpoints/waiNSFWIllustrious_v100.safetensors",
+            destPath: "checkpoints/example-checkpoint-a.safetensors",
           },
           {
             name: "example-lora",
             type: "LORA",
-            modelVersionId: 1490040,
-            modelId: 1319790,
+            modelVersionId: 2002,
+            modelId: 1002,
             installable: true,
             destPath: "loras/example-lora.safetensors",
           },
@@ -2849,12 +2843,17 @@ export async function mockApi(path, opts = {}) {
         size: "832x1216",
         url: "",
         mediaType: "image",
-        username: "archive-studio",
+        username: "example-creator-b",
         nsfw: false,
         nsfwLevel: "None",
         civitaiUrl: `https://civitai.com/images/15${versionQuery}`,
         resources: [
-          { name: "IXL 2.0", type: "lora", weight: 0.8, modelVersionId: 1514920 },
+          {
+            name: "example-lora-missing",
+            type: "lora",
+            weight: 0.8,
+            modelVersionId: EXAMPLE_MISSING_VERSION_ID,
+          },
         ],
         modelVersionIds: modelVersionId ? [modelVersionId] : [],
         checkpoint: null,
@@ -2862,11 +2861,11 @@ export async function mockApi(path, opts = {}) {
         checkpointDifferent: false,
         missingResources: [
           {
-            name: "IXL 2.0",
+            name: "example-lora-missing",
             type: "LORA",
-            modelVersionId: 1514920,
+            modelVersionId: EXAMPLE_MISSING_VERSION_ID,
             installable: true,
-            destPath: "loras/IXL_2.0.safetensors",
+            destPath: "loras/example-lora-missing.safetensors",
           },
         ],
       },
@@ -2885,13 +2884,13 @@ export async function mockApi(path, opts = {}) {
         size: "832x1216",
         url: "",
         mediaType: "image",
-        username: "night-studio",
+        username: "example-creator-c",
         nsfw: true,
         nsfwLevel: "X",
         civitaiUrl: `https://civitai.red/images/12${versionQuery}`,
-        resources: [{ name: "waiNSFWIllustrious_v100", type: "Checkpoint" }],
+        resources: [{ name: "example-checkpoint-a", type: "Checkpoint" }],
         modelVersionIds: modelVersionId ? [modelVersionId] : [],
-        checkpoint: "waiNSFWIllustrious_v100",
+        checkpoint: "example-checkpoint-a",
         checkpointInstalled: true,
         checkpointDifferent: false,
         missingResources: [],
@@ -2909,8 +2908,8 @@ export async function mockApi(path, opts = {}) {
     if (pageIndex === 1) {
       while (pageItems.length < limit) {
         const n = 100 + pageItems.length + 1;
-        const authors = ["harbor-artist", "moon-ink", "atelier-kai", "pixel-dock"];
-        const checkpoints = ["waiNSFWIllustrious_v100", "Anime Illustrator", "SDXL Base"];
+        const authors = ["example-creator-a", "example-creator-b", "example-creator-c", "example-creator-d"];
+        const checkpoints = ["example-checkpoint-a", "example-checkpoint-b", "example-checkpoint-xl"];
         pageItems.push({
           id: n,
           prompt: `community example ${n}`,
@@ -2930,7 +2929,7 @@ export async function mockApi(path, opts = {}) {
     } else if (pageIndex <= 3) {
       pageItems = Array.from({ length: limit }, (_, i) => {
         const id = pageIndex * 1000 + i + 1;
-        const authors = ["harbor-artist", "moon-ink", "atelier-kai"];
+        const authors = ["example-creator-a", "example-creator-b", "example-creator-c"];
         return {
           id,
           prompt: `page ${pageIndex} image ${i + 1}`,
@@ -2940,9 +2939,9 @@ export async function mockApi(path, opts = {}) {
           username: authors[i % authors.length],
           nsfw: false,
           civitaiUrl: `https://civitai.com/images/${id}${versionQuery}`,
-          resources: [{ name: "Anime Illustrator", type: "Checkpoint" }],
+          resources: [{ name: "example-checkpoint-a", type: "Checkpoint" }],
           modelVersionIds: modelVersionId ? [modelVersionId] : [],
-          checkpoint: "Anime Illustrator",
+          checkpoint: "example-checkpoint-a",
           checkpointDifferent: false,
           missingResources: [],
         };
@@ -2971,7 +2970,7 @@ export async function mockApi(path, opts = {}) {
       steps: 28,
       clipSkip: 2,
       source: "family",
-      sourceLabel: "Family default (Illustrious/Pony/SDXL) — no example image meta",
+      sourceLabel: "Family default (example-family) — no example image meta",
       locked: false,
       samplerApplied: null,
       samplerNote: null,
@@ -3378,7 +3377,7 @@ export async function mockApi(path, opts = {}) {
       }
       const versionId = Number(m[1]);
       // Gone-from-Civitai fixture used by missing-install UX demos.
-      if (versionId === 1514920) {
+      if (versionId === EXAMPLE_MISSING_VERSION_ID) {
         const err = new Error(
           "Model not found on Civitai — this dependency cannot be resolved",
         );
@@ -3418,13 +3417,13 @@ export async function mockApi(path, opts = {}) {
       );
     }
     const body = parseBody(opts);
-    if (Number(body.versionId) === 1514920) {
+    if (Number(body.versionId) === EXAMPLE_MISSING_VERSION_ID) {
       const err = new Error(
         "Model not found on Civitai — this dependency cannot be resolved",
       );
       err.code = "civitai_model_not_found";
       err.status = 404;
-      err.versionId = 1514920;
+      err.versionId = EXAMPLE_MISSING_VERSION_ID;
       throw err;
     }
     const dest = body.destPath || "";
