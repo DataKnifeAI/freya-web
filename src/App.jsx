@@ -6463,14 +6463,18 @@ export default function App() {
     return body;
   };
 
-  /** Primary composer action — send a chat message; tools run per Plan/Auto/YOLO. */
+  /**
+   * Primary composer action — send a chat message; tools run per Plan/Auto/YOLO.
+   * @returns {Promise<boolean>} true when the send path ran (busy cleared in finally);
+   *   false when aborted before busy (caller may need to undo optimistic UI).
+   */
   const submitChat = async (overrideText, extraIn = {}) => {
     await flushGenMeta();
     const text = (overrideText ?? prompt).trim();
-    if (!text && !extraIn.confirm) return;
+    if (!text && !extraIn.confirm) return false;
     if (generateBackend === "local" && !localBackendOk) {
       setError(localBackendReason || "Local worker unavailable");
-      return;
+      return false;
     }
 
     let extra = { ...extraIn };
@@ -6513,7 +6517,7 @@ export default function App() {
           ? "Answer each Workspace question (or dismiss the box) before sending."
           : "Dismiss Workspace suggestions, or pick an idea chip, before sending.",
       );
-      return;
+      return false;
     }
 
     const sessionId = activeIdRef.current;
@@ -6544,18 +6548,10 @@ export default function App() {
         setSession((prev) =>
           withSessionSubjectSummary({ ...prev, goal: prev.goal || userText }, userText),
         );
-        // After the last interview page: restore queued idea only if composer is empty
-        // or still exactly the queued text (do not clobber user edits).
+        // After the last interview page: always put a queued idea back in the composer.
+        // Custom… leaves the custom answer text in `prompt` — that must not block restore.
         if (answeringWorkspace && remainingAfterAnswer.length === 0) {
-          if (selectedIdea) {
-            setPrompt((prev) => {
-              const cur = String(prev || "").trim();
-              if (!cur || cur === selectedIdea) return selectedIdea;
-              return prev;
-            });
-          } else {
-            setPrompt("");
-          }
+          setPrompt(selectedIdea || "");
         } else if (!answeringWorkspace) {
           setPrompt("");
           setSelectedIdea("");
@@ -6645,6 +6641,7 @@ export default function App() {
       setChatStatus("");
       if (activeIdRef.current === sessionId) setBusy(false);
     }
+    return true;
   };
 
   const answerWorkspaceChoice = async (question, choice) => {
@@ -6671,6 +6668,11 @@ export default function App() {
     }
     const value = String(choice.value || choice.label || "").trim();
     if (!value) return;
+    // Preflight gates that submitChat would abort before busy — keep the page visible.
+    if (generateBackend === "local" && !localBackendOk) {
+      setError(localBackendReason || "Local worker unavailable");
+      return;
+    }
     const topic = String(question?.topic || question?.id || "")
       .trim()
       .toLowerCase();
@@ -6678,22 +6680,27 @@ export default function App() {
       ? markInterviewTopicAnswered(session.draft, topic)
       : normalizeDraft(session.draft);
     // Drop this page immediately so chips cannot double-fire during flushGenMeta / post.
-    // submitChat recomputes remaining from the pre-click list (idempotent) and restores
-    // selectedIdea after the last page.
-    const remaining = withoutAnsweredQuestion(workspaceQuestions, {
+    // If submitChat aborts before busy, restore the optimistic drop below.
+    const questionsBefore = workspaceQuestions;
+    const totalBefore = workspaceQuestionTotal;
+    const remaining = withoutAnsweredQuestion(questionsBefore, {
       id: question?.id,
       topic,
     });
     setWorkspaceQuestions(remaining);
     if (!remaining.length) setWorkspaceQuestionTotal(0);
     setCustomAnswerFor(null);
-    setBusy(true);
     setSession((prev) => ({ ...prev, draft: draftNext }));
-    await submitChat(value, {
+    const sent = await submitChat(value, {
       _answeredQuestionId: question?.id,
       _answeredTopic: topic || undefined,
       _sessionDraft: draftNext,
     });
+    if (!sent) {
+      setWorkspaceQuestions(questionsBefore);
+      setWorkspaceQuestionTotal(totalBefore);
+      setBusy(false);
+    }
   };
 
   /** Same generate path as asking in chat — uses the turn's prompt, not a retype. */
