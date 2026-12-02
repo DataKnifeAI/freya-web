@@ -42,6 +42,9 @@ export const BEGINNER_EXAMPLE = EXAMPLE_SCENE_OUTDOOR;
 /** Neutral Civitai search string for mock assist / demos. */
 export const BEGINNER_CIVITAI_QUERY = "example-subject lora";
 
+/** Gone-from-Civitai version id — community missing-install UX fixture. */
+const EXAMPLE_MISSING_VERSION_ID = 2003;
+
 /** Mock /v1/styles. Packs are fake demo rows only. */
 const STYLE_PACKS = [
   {
@@ -2725,7 +2728,12 @@ export async function mockApi(path, opts = {}) {
         nsfwLevel: "None",
         civitaiUrl: `https://civitai.com/images/15${versionQuery}`,
         resources: [
-          { name: "example-lora-missing", type: "lora", weight: 0.8, modelVersionId: 2003 },
+          {
+            name: "example-lora-missing",
+            type: "lora",
+            weight: 0.8,
+            modelVersionId: EXAMPLE_MISSING_VERSION_ID,
+          },
         ],
         modelVersionIds: modelVersionId ? [modelVersionId] : [],
         checkpoint: null,
@@ -2735,7 +2743,7 @@ export async function mockApi(path, opts = {}) {
           {
             name: "example-lora-missing",
             type: "LORA",
-            modelVersionId: 2003,
+            modelVersionId: EXAMPLE_MISSING_VERSION_ID,
             installable: true,
             destPath: "loras/example-lora-missing.safetensors",
           },
@@ -3244,7 +3252,7 @@ export async function mockApi(path, opts = {}) {
       }
       const versionId = Number(m[1]);
       // Gone-from-Civitai fixture used by missing-install UX demos.
-      if (versionId === 1514920) {
+      if (versionId === EXAMPLE_MISSING_VERSION_ID) {
         const err = new Error(
           "Model not found on Civitai — this dependency cannot be resolved",
         );
@@ -3284,13 +3292,13 @@ export async function mockApi(path, opts = {}) {
       );
     }
     const body = parseBody(opts);
-    if (Number(body.versionId) === 1514920) {
+    if (Number(body.versionId) === EXAMPLE_MISSING_VERSION_ID) {
       const err = new Error(
         "Model not found on Civitai — this dependency cannot be resolved",
       );
       err.code = "civitai_model_not_found";
       err.status = 404;
-      err.versionId = 1514920;
+      err.versionId = EXAMPLE_MISSING_VERSION_ID;
       throw err;
     }
     const dest = body.destPath || "";
