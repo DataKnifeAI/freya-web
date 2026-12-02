@@ -22,6 +22,10 @@ const WORKSPACE_SPLIT_MIN_LEFT_PX = 340;
 const WORKSPACE_SPLIT_MIN_RIGHT_PX = 280;
 const THEME_STORAGE_KEY = "freya.theme";
 const TAB_STORAGE_KEY = "freya.tab";
+/** Phone / narrow chrome: dedicated surface nav (chat vs studio). */
+const PHONE_MQ = "(max-width: 720px)";
+/** Primary destinations in the phone bottom bar (rest live under More). */
+const PHONE_PRIMARY_TABS = new Set(["gallery", "agent"]);
 /** Top-level Studio tabs (nav + restore must stay in sync). */
 const STUDIO_TABS = [
   "gallery",
@@ -36,6 +40,14 @@ const STUDIO_TABS = [
 ];
 /** Tabs only for admins when user auth is enabled. */
 const ADMIN_ONLY_TABS = new Set(["models", "worker", "settings", "admin"]);
+
+function readIsPhoneViewport() {
+  try {
+    return typeof window !== "undefined" && window.matchMedia(PHONE_MQ).matches;
+  } catch {
+    return false;
+  }
+}
 
 /** Empty Auto fallbacks → API uses Privacy/Alignment built-in matrix. */
 const EMPTY_AUTO_FALLBACKS = {
@@ -2397,6 +2409,20 @@ const IconGallery = () => (
     <rect x="13.5" y="13.5" width="7.5" height="7.5" />
   </Svg>
 );
+/** Phone bottom nav — conversation surface. */
+const IconChat = () => (
+  <Svg>
+    <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H10l-4 3v-3H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z" />
+  </Svg>
+);
+/** Phone bottom nav — overflow / More sheet. */
+const IconMore = () => (
+  <Svg>
+    <circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none" />
+  </Svg>
+);
 const IconClear = () => (
   <Svg>
     <path d="M5 7h14M9 7V5h6v2M8 7l1 12h6l1-12" />
@@ -4139,9 +4165,18 @@ export default function App() {
   const mockLocked = import.meta.env.VITE_FREYA_MOCK === "true";
   const [tab, setTabState] = useState(readStoredTab);
   const [helpFocus, setHelpFocus] = useState(() => readHelpHash());
+  const [isPhone, setIsPhone] = useState(readIsPhoneViewport);
+  /** Phone: show chat (left) or studio (right) — one surface at a time. Default Chat. */
+  const [phoneSurface, setPhoneSurface] = useState("chat");
+  const [phoneMoreOpen, setPhoneMoreOpen] = useState(false);
+  const isPhoneRef = useRef(isPhone);
   const setTab = (next) => {
     setTabState(next);
     persistTab(next);
+    if (isPhoneRef.current) {
+      setPhoneSurface("studio");
+      setPhoneMoreOpen(false);
+    }
     if (next !== "help") {
       setHelpFocus(null);
       try {
@@ -4158,11 +4193,24 @@ export default function App() {
     setHelpFocus(id);
     setTabState("help");
     persistTab("help");
+    if (isPhoneRef.current) {
+      setPhoneSurface("studio");
+      setPhoneMoreOpen(false);
+    }
     try {
       history.replaceState(null, "", `#${id}`);
     } catch {
       /* ignore */
     }
+  };
+  const openPhoneChat = () => {
+    setPhoneSurface("chat");
+    setPhoneMoreOpen(false);
+  };
+  const openPhoneStudioTab = (next) => {
+    setPhoneMoreOpen(false);
+    setPhoneSurface("studio");
+    setTab(next);
   };
   const [prompt, setPrompt] = useState(() => bootSession.prompt || "");
   const [busy, setBusy] = useState(false);
@@ -4459,7 +4507,9 @@ export default function App() {
   );
   const [menuOpen, setMenuOpen] = useState(null);
   const [theme, setTheme] = useState(resolveInitialTheme);
-  const [sidebarOpen, setSidebarOpen] = useState(readStoredSidebarOpen);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    readIsPhoneViewport() ? false : readStoredSidebarOpen(),
+  );
   const [workspaceSplit, setWorkspaceSplit] = useState(readStoredWorkspaceSplit);
   const [workspaceResizing, setWorkspaceResizing] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState(
@@ -4510,6 +4560,38 @@ export default function App() {
   useEffect(() => {
     activeIdRef.current = activeSessionId;
   }, [activeSessionId]);
+
+  useEffect(() => {
+    isPhoneRef.current = isPhone;
+  }, [isPhone]);
+
+  useEffect(() => {
+    let mq;
+    try {
+      mq = window.matchMedia(PHONE_MQ);
+    } catch {
+      return undefined;
+    }
+    const sync = () => {
+      const phone = mq.matches;
+      setIsPhone(phone);
+      if (phone) {
+        setSidebarOpen(false);
+        setPhoneMoreOpen(false);
+      } else {
+        // Restore desktop sidebar preference (phone drawer never persists closed).
+        setSidebarOpen(readStoredSidebarOpen());
+        setPhoneMoreOpen(false);
+      }
+    };
+    sync();
+    if (mq.addEventListener) mq.addEventListener("change", sync);
+    else mq.addListener?.(sync);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener("change", sync);
+      else mq.removeListener?.(sync);
+    };
+  }, []);
 
   useEffect(() => {
     if (!confirmDeleteId) return;
@@ -4657,7 +4739,15 @@ export default function App() {
     persistAll(blank.id, list);
     setActiveSessionId(blank.id);
     applySessionEntry(blank);
-    setTab("gallery");
+    if (isPhoneRef.current) {
+      setSidebarOpen(false);
+      setPhoneSurface("chat");
+      setPhoneMoreOpen(false);
+      setTabState("gallery");
+      persistTab("gallery");
+    } else {
+      setTab("gallery");
+    }
     setSavedMsg("Started a new session.");
   };
 
@@ -4672,6 +4762,15 @@ export default function App() {
     setActiveSessionId(id);
     applySessionEntry(target);
     if (target.archived) setArchivedOpen(true);
+    if (isPhoneRef.current) {
+      // Stay on chat after picking a session; keep Gallery as the studio restore tab.
+      setSidebarOpen(false);
+      setPhoneSurface("chat");
+      setPhoneMoreOpen(false);
+      setTabState("gallery");
+      persistTab("gallery");
+      return;
+    }
     setTab("gallery");
   };
 
@@ -4746,6 +4845,8 @@ export default function App() {
 
   const setSidebar = (open) => {
     setSidebarOpen(open);
+    // Phone drawer is ephemeral — do not overwrite the desktop sidebar preference.
+    if (isPhoneRef.current) return;
     try {
       localStorage.setItem(SIDEBAR_STORAGE_KEY, open ? "1" : "0");
     } catch {
@@ -9628,7 +9729,10 @@ export default function App() {
         : "";
 
   return (
-    <div className="shell">
+    <div
+      className={`shell${isPhone ? " is-phone" : ""}`}
+      data-phone-surface={isPhone ? phoneSurface : undefined}
+    >
       {mock && (
         <div className="mock-banner" role="status">
           <span className="mock-banner-mark">Mock</span>
@@ -9841,6 +9945,14 @@ export default function App() {
         </div>
       </header>
 
+      {isPhone && sidebarOpen && (
+        <button
+          type="button"
+          className="phone-sessions-scrim"
+          aria-label="Close sessions"
+          onClick={() => setSidebar(false)}
+        />
+      )}
       <div className={`studio${sidebarOpen ? " sidebar-open" : " sidebar-closed"}`}>
         <aside
           id="freya-sessions"
@@ -10358,6 +10470,21 @@ export default function App() {
               Chat with Freya. Ask to generate only when you want an image. Mode gates tool
               autonomy. {MODE_HINTS[automationMode]}
             </p>
+            {isPhone && composerBlockedByWorkspace && (
+              <p className="compose-status phone-workspace-gate" role="status">
+                Workspace needs an answer.{" "}
+                <button
+                  type="button"
+                  className="linkish"
+                  onClick={() => {
+                    setAgentFocus("suggestions");
+                    openPhoneStudioTab("agent");
+                  }}
+                >
+                  Open Agent
+                </button>
+              </p>
+            )}
             {error && (
               <p className="err compose-status">
                 {/zdr|zero data retention|data-policy|openrouter\.ai\/settings\/privacy/i.test(
@@ -10748,7 +10875,7 @@ export default function App() {
         </section>
       )}
 
-      <nav className="tabs" aria-label="Studio sections">
+      <nav className="tabs" aria-label="Studio sections" hidden={isPhone}>
         {visibleTabs.map((t) => (
           <button
             key={t}
@@ -13271,6 +13398,110 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {isPhone && phoneMoreOpen && (
+        <>
+          <button
+            type="button"
+            className="phone-more-scrim"
+            aria-label="Close more"
+            onClick={() => setPhoneMoreOpen(false)}
+          />
+          <div className="phone-more-sheet" role="dialog" aria-label="More studio sections">
+            <div className="phone-more-head">
+              <span className="phone-more-title">More</span>
+              <button
+                type="button"
+                className="ghost icon-btn"
+                aria-label="Close more"
+                onClick={() => setPhoneMoreOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <nav className="phone-more-list" aria-label="Additional sections">
+              {visibleTabs
+                .filter((t) => !PHONE_PRIMARY_TABS.has(t))
+                .map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className={tab === t && phoneSurface === "studio" ? "active" : ""}
+                    onClick={() => openPhoneStudioTab(t)}
+                  >
+                    {t[0].toUpperCase() + t.slice(1)}
+                  </button>
+                ))}
+            </nav>
+          </div>
+        </>
+      )}
+
+      {isPhone && (
+        <nav className="phone-nav" aria-label="Phone sections">
+          <button
+            type="button"
+            className={!phoneMoreOpen && phoneSurface === "chat" ? "active" : ""}
+            aria-current={!phoneMoreOpen && phoneSurface === "chat" ? "page" : undefined}
+            onClick={openPhoneChat}
+          >
+            <IconChat />
+            <span>Chat</span>
+          </button>
+          <button
+            type="button"
+            className={
+              !phoneMoreOpen && phoneSurface === "studio" && tab === "gallery"
+                ? "active"
+                : ""
+            }
+            aria-current={
+              !phoneMoreOpen && phoneSurface === "studio" && tab === "gallery"
+                ? "page"
+                : undefined
+            }
+            onClick={() => openPhoneStudioTab("gallery")}
+          >
+            <IconGallery />
+            <span>Gallery</span>
+          </button>
+          <button
+            type="button"
+            className={
+              !phoneMoreOpen && phoneSurface === "studio" && tab === "agent"
+                ? "active"
+                : ""
+            }
+            aria-current={
+              !phoneMoreOpen && phoneSurface === "studio" && tab === "agent"
+                ? "page"
+                : undefined
+            }
+            onClick={() => {
+              setAgentFocus("suggestions");
+              openPhoneStudioTab("agent");
+            }}
+          >
+            <IconAgent />
+            <span>Agent</span>
+          </button>
+          <button
+            type="button"
+            className={
+              phoneMoreOpen ||
+              (phoneSurface === "studio" && !PHONE_PRIMARY_TABS.has(tab))
+                ? "active"
+                : ""
+            }
+            aria-expanded={phoneMoreOpen}
+            aria-haspopup="dialog"
+            onClick={() => setPhoneMoreOpen((open) => !open)}
+          >
+            <IconMore />
+            <span>More</span>
+          </button>
+        </nav>
       )}
     </div>
   );
