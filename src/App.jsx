@@ -6392,7 +6392,7 @@ export default function App() {
       _draftContinue: _ignoredDraftContinue,
       _sessionDraft,
       _answeredQuestionId: _ignoredAnsweredQuestionId,
-      _answeredTopic: _ignoredAnsweredTopic,
+      _answeredTopic,
       ...apiExtra
     } = extra || {};
     const body = {
@@ -6417,6 +6417,8 @@ export default function App() {
       toolContext: priorToolContext(session),
       ...apiExtra,
     };
+    // Tell the API which interview topic this chip answered (avoids double-advancing pending).
+    if (_answeredTopic) body.answeredTopic = String(_answeredTopic);
     body.videoModel = videoModel || AUTO_VIDEO.id;
     if (agentModel && agentModel !== AUTO_AGENT.id) body.model = agentModel;
     if (
@@ -6475,9 +6477,21 @@ export default function App() {
       setGallery(g.items || []);
 
       // Auto/YOLO: draft-ready without generate → continue (Plan pauses with Generate CTA).
-      // Block on tool `question` and Workspace interview `questions[]` alike — otherwise
-      // interviewing+empty pending can auto-fire while answer chips are still active.
-      const hasWorkspaceQuestions = normalizeChatQuestions(data.questions).length > 0;
+      // Block on tool `question` and Workspace interview chips alike — including sibling
+      // questions kept locally when the server returns an empty questions[].
+      const serverQuestions = normalizeChatQuestions(data.questions);
+      const siblingQuestions =
+        extra._answeredQuestionId || extra._answeredTopic
+          ? withoutAnsweredQuestion(workspaceQuestions, {
+              id: extra._answeredQuestionId,
+              topic: extra._answeredTopic,
+            })
+          : [];
+      const hasWorkspaceQuestions =
+        serverQuestions.length > 0 ||
+        (serverQuestions.length === 0 &&
+          Object.prototype.hasOwnProperty.call(data, "questions") &&
+          siblingQuestions.length > 0);
       if (
         !extra.confirm &&
         !extra._draftContinue &&
