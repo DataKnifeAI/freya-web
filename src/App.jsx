@@ -1093,6 +1093,64 @@ const emptyDraft = () => ({
   interview: { answered: [], pending: [], notes: null },
 });
 
+/** Normalize chat `questions` (interview answer chips). Forward-compatible with freya-api. */
+function normalizeChatQuestions(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((q, i) => {
+      if (!q || typeof q !== "object") return null;
+      const choices = Array.isArray(q.choices)
+        ? q.choices
+            .map((c, j) => {
+              if (!c || typeof c !== "object") return null;
+              const label = String(c.label || c.value || "").trim();
+              if (!label) return null;
+              return {
+                id: String(c.id || `c${j}`),
+                label,
+                value: c.value == null ? label : String(c.value),
+                custom: Boolean(c.custom),
+              };
+            })
+            .filter(Boolean)
+        : [];
+      const text = String(q.text || q.prompt || "").trim();
+      if (!text && !choices.length) return null;
+      return {
+        id: String(q.id || q.topic || `q${i}`),
+        topic: q.topic ? String(q.topic) : null,
+        text: text || "Pick an option",
+        allowCustom: q.allowCustom !== false,
+        kind: q.kind || "interview",
+        choices,
+      };
+    })
+    .filter(Boolean);
+}
+
+function draftIsReadyForGenerate(draft) {
+  if (!draft || typeof draft !== "object") return false;
+  if (String(draft.status || "") !== "ready") return false;
+  if (Array.isArray(draft.interview?.pending) && draft.interview.pending.length) return false;
+  return Boolean(String(draft.prompt || "").trim());
+}
+
+function generateActionForDraft(draft) {
+  const prompt = String(draft?.prompt || "").trim();
+  if (!prompt) return null;
+  const modality = String(draft?.modality || "picture").toLowerCase();
+  if (modality === "gif" || modality === "video") {
+    return {
+      type: "generate_video",
+      args: { prompt, modality },
+    };
+  }
+  if (modality === "series") {
+    return { type: "run_session", args: { goal: prompt } };
+  }
+  return { type: "generate_image", args: { prompt, batch: false } };
+}
+
 const emptySession = () => ({
   goal: "",
   subject: "",
@@ -4161,7 +4219,7 @@ export default function App() {
   const [gallerySort, setGallerySort] = useState("date");
   const [galleryGroupBy, setGalleryGroupBy] = useState("none");
   const [civitaiSubview, setCivitaiSubviewState] = useState(readStoredCivitaiSubview);
-  /** Agent tab: suggestions table, Meta, or a Civitai library subview (search stays typed). */
+  /** Agent tab: Workspace (suggestions) table, Meta, or a Civitai library subview (search stays typed). */
   const [agentFocus, setAgentFocus] = useState("suggestions");
   const [genMeta, setGenMeta] = useState({
     sampler: "",
@@ -4276,6 +4334,11 @@ export default function App() {
   const [ideas, setIdeas] = useState(() =>
     Array.isArray(bootSession.ideas) ? bootSession.ideas : [],
   );
+  /** Interview / answer chips for Workspace (cleared when the user answers). */
+  const [workspaceQuestions, setWorkspaceQuestions] = useState(() =>
+    normalizeChatQuestions(bootSession.workspaceQuestions),
+  );
+  const draftContinueRef = useRef(false);
   const [suggestedLoras, setSuggestedLoras] = useState(() =>
     Array.isArray(bootSession.suggestedLoras) ? bootSession.suggestedLoras : [],
   );
@@ -4428,6 +4491,7 @@ export default function App() {
         sessionNote: session.sessionNote || "",
       },
       ideas,
+      workspaceQuestions,
       suggestedLoras,
       suggestNote,
       civitaiQuery,
@@ -4444,6 +4508,7 @@ export default function App() {
     setPrompt(entry.prompt || "");
     setSession(normalizeSession(entry.session));
     setIdeas(Array.isArray(entry.ideas) ? entry.ideas : []);
+    setWorkspaceQuestions(normalizeChatQuestions(entry.workspaceQuestions));
     setSuggestedLoras(Array.isArray(entry.suggestedLoras) ? entry.suggestedLoras : []);
     setSuggestNote(entry.suggestNote || "");
     setCivitaiQuery(entry.civitaiQuery || "");
@@ -4666,6 +4731,7 @@ export default function App() {
     prompt,
     session,
     ideas,
+    workspaceQuestions,
     suggestedLoras,
     suggestNote,
     civitaiQuery,
@@ -5940,22 +6006,31 @@ export default function App() {
       : [];
     const artifactIds = artifacts.map((a) => a.artifactId).filter(Boolean);
     const ideasNext = Array.isArray(data.ideas) ? data.ideas : [];
+    const questionsNext = normalizeChatQuestions(data.questions);
     const query = data.civitaiQuery || "";
     const sourceCards = cardsFromChatPayload(data);
     const presented = presentLookup(sourceCards, installedAssets, query || "");
     const lorasNext = [...presented.existing, ...presented.fresh];
 
     if (ideasNext.length) setIdeas(ideasNext);
+    if (questionsNext.length) {
+      setWorkspaceQuestions(questionsNext);
+    } else if (Object.prototype.hasOwnProperty.call(data, "questions")) {
+      setWorkspaceQuestions([]);
+    }
     if (lorasNext.length) {
       const fromSearch = sourceCards.some((c) => c.fromChatSearch);
       // Search payload keeps version ids so installed rows can match them.
       // A worker listing is stored only after that lookup filter.
       setSuggestedLoras(fromSearch ? sourceCards : lorasNext);
-      // Lookups render on Agent. A turn that also made images stays put.
+      // Lookups render on Workspace. A turn that also made images stays put.
       if (!artifacts.length) {
         setAgentFocus("suggestions");
         setTab("agent");
       }
+    } else if (questionsNext.length && !artifacts.length) {
+      setAgentFocus("suggestions");
+      setTab("agent");
     }
     if (settings?.civitaiConfigured) {
       const bare = presented.existing.filter(
@@ -6232,6 +6307,7 @@ export default function App() {
   };
 
   const chatBody = (message, extra = {}) => {
+    const { _draftContinue: _ignoredDraftContinue, ...apiExtra } = extra || {};
     const body = {
       message,
       automationMode,
@@ -6248,7 +6324,7 @@ export default function App() {
       },
       loras: pinnedPayload(),
       toolContext: priorToolContext(session),
-      ...extra,
+      ...apiExtra,
     };
     body.videoModel = videoModel || AUTO_VIDEO.id;
     if (agentModel && agentModel !== AUTO_AGENT.id) body.model = agentModel;
@@ -6274,11 +6350,13 @@ export default function App() {
     const sessionId = activeIdRef.current;
     const userText = text || session.goal || examplePrompt;
     setBusy(true);
-    setChatStatus("Thinking");
+    setChatStatus(extra.confirm ? "Generating" : "Thinking");
     setError("");
     setSavedMsg("");
     try {
       if (!extra.confirm) {
+        // Answering advances the interview — clear Workspace interactives; chat history stays.
+        clearWorkspaceInteractives();
         const at = new Date().toISOString();
         appendMessages({ role: "user", content: userText, at });
         setSession((prev) =>
@@ -6294,12 +6372,74 @@ export default function App() {
       const g = await api("/v1/gallery");
       if (activeIdRef.current !== sessionId) return;
       setGallery(g.items || []);
+
+      // Auto/YOLO: draft-ready without generate → continue (Plan pauses with Generate CTA).
+      if (
+        !extra.confirm &&
+        !extra._draftContinue &&
+        !draftContinueRef.current &&
+        (automationMode === "auto" || automationMode === "yolo") &&
+        !data.pendingConfirmation &&
+        !data.question
+      ) {
+        const nextDraft =
+          data.draft && typeof data.draft === "object" ? normalizeDraft(data.draft) : null;
+        const actions = Array.isArray(data.actions) ? data.actions : [];
+        const genTouched = actions.some(
+          (a) =>
+            (a.type === "generate_image" ||
+              a.type === "generate_video" ||
+              a.type === "run_session") &&
+            (a.status === "executed" || a.status === "proposed" || a.status === "error"),
+        );
+        const continueAction =
+          !genTouched && draftIsReadyForGenerate(nextDraft)
+            ? generateActionForDraft(nextDraft)
+            : null;
+        if (continueAction) {
+          draftContinueRef.current = true;
+          setChatStatus("Generating");
+          try {
+            const cont = await postChat(
+              chatBody(nextDraft.prompt, {
+                confirm: true,
+                actions: [continueAction],
+                _draftContinue: true,
+              }),
+              (status) => {
+                if (activeIdRef.current === sessionId) setChatStatus(status);
+              },
+            );
+            if (activeIdRef.current !== sessionId) return;
+            applyChatResponse(cont, nextDraft.prompt);
+            const g2 = await api("/v1/gallery");
+            if (activeIdRef.current !== sessionId) return;
+            setGallery(g2.items || []);
+          } finally {
+            draftContinueRef.current = false;
+          }
+        }
+      }
     } catch (e) {
       if (activeIdRef.current === sessionId) setError(e.message);
     } finally {
       setChatStatus("");
       if (activeIdRef.current === sessionId) setBusy(false);
     }
+  };
+
+  const answerWorkspaceChoice = async (question, choice) => {
+    if (!choice || busy || primaryLocked) return;
+    if (choice.custom) {
+      setPrompt("");
+      setSavedMsg("Type a custom answer, then send.");
+      const el = document.getElementById("freya-prompt");
+      if (el) el.focus();
+      return;
+    }
+    const value = String(choice.value || choice.label || "").trim();
+    if (!value) return;
+    await submitChat(value);
   };
 
   /** Same generate path as asking in chat — uses the turn's prompt, not a retype. */
@@ -8056,12 +8196,14 @@ export default function App() {
     localStorage.setItem("freya.mock", "1");
   };
 
-  const clearSuggestions = () => {
+  const clearWorkspaceInteractives = () => {
     setIdeas([]);
+    setWorkspaceQuestions([]);
     setSuggestedLoras([]);
     setSuggestNote("");
     setCivitaiQuery("");
   };
+  const clearSuggestions = clearWorkspaceInteractives;
 
   const useStyleExample = () => {
     setPrompt(examplePrompt);
@@ -8079,6 +8221,7 @@ export default function App() {
     conversation.length,
     sessionLog.length,
     ideas.length,
+    workspaceQuestions.length,
     pendingPlan,
     pendingQuestion,
     chatStatus,
@@ -9068,7 +9211,7 @@ export default function App() {
         aria-pressed={agentFocus === "suggestions"}
         onClick={() => setAgentFocus("suggestions")}
       >
-        Suggestions
+        Workspace
       </button>
       <button
         type="button"
@@ -9752,6 +9895,28 @@ export default function App() {
                           ? "Last image"
                           : "Idle"}
                   </span>
+                  {draftIsReadyForGenerate(session.draft) ? (
+                    <button
+                      type="button"
+                      className="primary generate-draft-refine"
+                      disabled={busy || primaryLocked}
+                      title={
+                        automationMode === "plan"
+                          ? "Draft is ready — generate with the assembled prompt"
+                          : "Generate from the ready draft"
+                      }
+                      onClick={() => {
+                        const action = generateActionForDraft(session.draft);
+                        if (!action) return;
+                        void submitChat(session.draft.prompt, {
+                          confirm: true,
+                          actions: [action],
+                        });
+                      }}
+                    >
+                      Generate
+                    </button>
+                  ) : null}
                   {session.draft?.lastArtifactId ? (
                     <button
                       type="button"
@@ -10600,6 +10765,56 @@ export default function App() {
       {tab === "agent" && agentFocus === "suggestions" && (
         <section className="panel style-rail">
           {renderAgentSubnav()}
+          {(workspaceQuestions.length > 0 ||
+            ideas.length > 0 ||
+            suggestNote ||
+            chatLookupCount > 0) && (
+            <div className="suggestions-head workspace-head">
+              <h3>Workspace</h3>
+              <button type="button" className="ghost" onClick={clearWorkspaceInteractives}>
+                Dismiss
+              </button>
+            </div>
+          )}
+          {workspaceQuestions.length > 0 && (
+            <div className="suggestions agent-suggestions workspace-questions" aria-label="Interview answers">
+              {workspaceQuestions.map((q) => (
+                <div key={q.id} className="workspace-question">
+                  <p className="pending-ask-text">{q.text}</p>
+                  <div className="pending-ask-choices idea-chips">
+                    {q.choices.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className="idea-chip"
+                        disabled={busy || primaryLocked}
+                        onClick={() => void answerWorkspaceChoice(q, c)}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                    {q.allowCustom && !q.choices.some((c) => c.custom) ? (
+                      <button
+                        type="button"
+                        className="idea-chip ghost"
+                        disabled={busy || primaryLocked}
+                        onClick={() =>
+                          void answerWorkspaceChoice(q, {
+                            id: "custom",
+                            label: "Custom…",
+                            value: "",
+                            custom: true,
+                          })
+                        }
+                      >
+                        Custom…
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           {(ideas.length > 0 || suggestNote) && (
             <div className="suggestions agent-suggestions">
               {suggestNote && <p className="hint">{suggestNote}</p>}
@@ -10638,9 +10853,6 @@ export default function App() {
                     <p className="style-matches-q">Suggested for this prompt</p>
                   )}
                 </div>
-                <button type="button" className="ghost" onClick={clearSuggestions}>
-                  Dismiss
-                </button>
               </div>
               <p className="hint">
                 Installed rows match this lookup by name, filename, or version id. Other Civitai
@@ -10670,6 +10882,16 @@ export default function App() {
                 <span className="salon-meta">{s.backend}</span>
               </article>
             ))}
+          {!workspaceQuestions.length &&
+            !ideas.length &&
+            !suggestNote &&
+            chatLookupCount === 0 &&
+            styles.length === 0 && (
+              <p className="hint">
+                Interview answers, idea chips, and Civitai matches show up here while Freya asks
+                questions. They clear when you answer; chat history stays.
+              </p>
+            )}
         </section>
       )}
 

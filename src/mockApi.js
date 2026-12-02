@@ -1875,10 +1875,24 @@ function planChatActions(message, body) {
       actions.push({ type: "search_civitai", args: { query: q, type: "LORA" } });
     }
   }
+  let questions = [];
   let reply;
   if (flow === "interview" && !actions.some((a) => a.type === "generate_image" || a.type === "run_session" || a.type === "generate_video")) {
     reply =
       "Let’s shape this into a generate draft. What setting or mood should we use — and should I pin a Civitai LoRA for the look?";
+    questions = [
+      {
+        id: "setting",
+        topic: "setting",
+        text: "What setting or mood should we use?",
+        allowCustom: true,
+        choices: [
+          { id: "forest", label: "Forest clearing", value: "forest clearing, soft daylight" },
+          { id: "neon", label: "Neon night", value: "neon night city alley, magenta rim light" },
+          { id: "studio", label: "Flat studio", value: "flat studio backdrop, even lighting for a game sprite" },
+        ],
+      },
+    ];
   } else if (!actions.length) {
     reply =
       "Happy to talk through style, mood, and framing. Say the word when you want me to generate, search Civitai, tweak the worker base, or suggest ideas.";
@@ -1907,9 +1921,10 @@ function planChatActions(message, body) {
       })),
       flow,
       draft,
+      questions: [],
     };
   }
-  return { reply, actions, flow, draft };
+  return { reply, actions, flow, draft, questions };
 }
 
 async function executeMockChatAction(action, body) {
@@ -2938,6 +2953,7 @@ export async function mockApi(path, opts = {}) {
     let plannedReply = plannedChat.reply;
     let planned = plannedChat.actions;
     let flow = plannedChat.flow || "interview";
+    const plannedQuestions = Array.isArray(plannedChat.questions) ? plannedChat.questions : [];
     let draft = applyMockDraft(plannedChat.draft || body?.session?.draft, message, flow);
     if (initial) {
       planned = [...lookups, ...planned.filter((a) => a.type !== "search_civitai")];
@@ -3035,6 +3051,7 @@ export async function mockApi(path, opts = {}) {
       pendingConfirmation,
       question,
       ideas,
+      questions: artifacts.length || pendingConfirmation ? [] : plannedQuestions,
       loras,
       civitaiQuery: civitaiQuery || null,
       artifacts,
