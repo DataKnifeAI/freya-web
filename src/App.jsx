@@ -4578,6 +4578,10 @@ export default function App() {
       if (phone) {
         setSidebarOpen(false);
         setPhoneMoreOpen(false);
+      } else {
+        // Restore desktop sidebar preference (phone drawer never persists closed).
+        setSidebarOpen(readStoredSidebarOpen());
+        setPhoneMoreOpen(false);
       }
     };
     sync();

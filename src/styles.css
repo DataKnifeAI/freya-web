@@ -2367,7 +2367,9 @@ button.help-q:hover,
     height: 100svh;
     height: 100dvh;
     overflow: hidden;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    /* Notch inset on the shell once; home-indicator lives on .phone-nav only. */
+    padding-top: env(safe-area-inset-top, 0px);
+    background: var(--chrome);
   }
   .shell.is-phone .topbar {
     min-height: 48px;
