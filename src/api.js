@@ -5,21 +5,26 @@ export { isMockMode };
 /** Fired when a live API call returns 401 — UI should show Sign in. */
 export const AUTH_REQUIRED_EVENT = "freya:auth-required";
 
-function apiAuthHeaders() {
+/** Current browser bearer (localStorage or build-time token). Empty string if none. */
+export function readBrowserBearer() {
   const token =
     (typeof import.meta !== "undefined" && import.meta.env?.VITE_FREYA_API_TOKEN) ||
     (typeof localStorage !== "undefined" && localStorage.getItem("freya.apiToken")) ||
     "";
+  return String(token || "").trim();
+}
+
+function apiAuthHeaders(bearerOverride) {
+  const token =
+    bearerOverride != null && String(bearerOverride).trim()
+      ? String(bearerOverride).trim()
+      : readBrowserBearer();
   if (!token) return {};
   return { Authorization: `Bearer ${token}` };
 }
 
 export function hasBrowserBearer() {
-  const token =
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_FREYA_API_TOKEN) ||
-    (typeof localStorage !== "undefined" && localStorage.getItem("freya.apiToken")) ||
-    "";
-  return Boolean(String(token || "").trim());
+  return Boolean(readBrowserBearer());
 }
 
 export async function api(path, opts) {
@@ -34,13 +39,15 @@ export async function api(path, opts) {
   // Pass opts.signal through so callers can AbortController-cancel (e.g. Civitai search).
   // GET lists (worker checkpoints/LoRAs, /v1/models) must not stick in the HTTP cache
   // after an install or delete. Callers can still override `cache`.
+  // opts.bearer binds Authorization to a captured credential (workspace account binding).
   const method = String(opts?.method || "GET").toUpperCase();
+  const { bearer: bearerOverride, meta: _meta, ...fetchOpts } = opts || {};
   const res = await fetch(path, {
     cache: method === "GET" || method === "HEAD" ? "no-store" : undefined,
-    ...opts,
+    ...fetchOpts,
     headers: {
       "Content-Type": "application/json",
-      ...apiAuthHeaders(),
+      ...apiAuthHeaders(bearerOverride),
       ...(opts?.headers || {}),
     },
   });

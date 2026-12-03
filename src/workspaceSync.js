@@ -56,6 +56,8 @@ export function normalizeWorkspaceSessionList(rawSessions, { makeSessionId, norm
         id: entry.id || makeSessionId(),
         title: entry.title || "Session",
         archived: Boolean(entry.archived),
+        updatedAt: entry.updatedAt,
+        createdAt: entry.createdAt,
         session: normalizeSession(entry.session),
       };
     }
@@ -63,6 +65,8 @@ export function normalizeWorkspaceSessionList(rawSessions, { makeSessionId, norm
       id: entry?.id || makeSessionId(),
       title: entry?.title || "Session",
       archived: Boolean(entry?.archived),
+      updatedAt: entry?.updatedAt,
+      createdAt: entry?.createdAt,
       session: normalizeSession(entry),
     };
   });
@@ -71,20 +75,30 @@ export function normalizeWorkspaceSessionList(rawSessions, { makeSessionId, norm
 /**
  * Ongoing sync only (after hydrate): union by session id, newer updatedAt wins.
  * Not used for first-login / hydrate conflicts (server replaces local there).
- * `excludeIds`: pending local deletions — drop those ids from both sides until PUT succeeds.
+ * `excludeIds`: pending local deletions — drop those ids until PUT succeeds.
+ * `lastSyncedIds`: ids from last successful hydrate/PUT — local ids in this set
+ * but absent from server are treated as remote deletions (not re-added).
  */
-export function mergeSessionsByUpdatedAt(localList, serverList, { excludeIds } = {}) {
+export function mergeSessionsByUpdatedAt(localList, serverList, { excludeIds, lastSyncedIds } = {}) {
   const exclude =
     excludeIds instanceof Set
       ? excludeIds
       : new Set(Array.isArray(excludeIds) ? excludeIds : []);
+  const lastSynced =
+    lastSyncedIds instanceof Set
+      ? lastSyncedIds
+      : new Set(Array.isArray(lastSyncedIds) ? lastSyncedIds : []);
+  const serverIds = new Set();
   const byId = new Map();
   for (const entry of serverList || []) {
     if (!entry?.id || exclude.has(entry.id)) continue;
+    serverIds.add(entry.id);
     byId.set(entry.id, entry);
   }
   for (const entry of localList || []) {
     if (!entry?.id || exclude.has(entry.id)) continue;
+    // Was synced before and gone remotely → remote delete; do not resurrect.
+    if (lastSynced.size && lastSynced.has(entry.id) && !serverIds.has(entry.id)) continue;
     const prev = byId.get(entry.id);
     if (!prev || sessionUpdatedAtMs(entry) >= sessionUpdatedAtMs(prev)) {
       byId.set(entry.id, entry);
@@ -94,6 +108,7 @@ export function mergeSessionsByUpdatedAt(localList, serverList, { excludeIds } =
   const seen = new Set();
   for (const entry of localList || []) {
     if (!entry?.id || seen.has(entry.id) || exclude.has(entry.id)) continue;
+    if (lastSynced.size && lastSynced.has(entry.id) && !serverIds.has(entry.id)) continue;
     const picked = byId.get(entry.id);
     if (picked) {
       out.push(picked);
