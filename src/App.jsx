@@ -5100,6 +5100,7 @@ export default function App() {
   };
 
   const refresh = async () => {
+    const epochAtStart = sessionEpochRef.current;
     const authSt = await refreshAuthStatus();
     // Without a browser bearer, skip protected calls so the UI stays honest (locked).
     if (!mock && authSt?.authRequired && !hasBrowserBearer()) {
@@ -5150,7 +5151,8 @@ export default function App() {
       setGallery(g.items || []);
       setError("");
       setAuthCta("");
-      setShowLogin(false);
+      // Do not dismiss login if a confirm-401 cleared the session mid-flight.
+      if (epochAtStart === sessionEpochRef.current) setShowLogin(false);
       // Clear prior-account generation meta before hydrate/save can embed it.
       genMetaDirtyRef.current = false;
       genMetaBearerRef.current = "";
