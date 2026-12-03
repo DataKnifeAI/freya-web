@@ -5854,15 +5854,31 @@ export default function App() {
   // AUTH_REQUIRED confirm success: hydrate with current loadWorkspaceFromServer.
   resumeWorkspaceAfterAuthRef.current = async () => {
     if (mock || !hasBrowserBearer()) return false;
+    const epochAtResume = sessionEpochRef.current;
+    const bearerAtResume = readBrowserBearer();
+    if (!bearerAtResume) return false;
+    // Already hydrated for this bearer — do not cancel pending saves / replace sessions.
+    if (
+      workspaceHydratedRef.current &&
+      hydratedBearerRef.current === bearerAtResume
+    ) {
+      return true;
+    }
+    const stillSameResume = () =>
+      hasBrowserBearer() &&
+      epochAtResume === sessionEpochRef.current &&
+      readBrowserBearer() === bearerAtResume;
     let hydrated = await loadWorkspaceFromServer({ authRequired: true });
-    if (hasBrowserBearer() && !hydrated) {
+    if (stillSameResume() && !hydrated) {
       for (let attempt = 0; attempt < 3 && !hydrated; attempt += 1) {
         await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
-        if (!hasBrowserBearer()) return false;
+        // Stop retries if session/bearer changed — loadWorkspaceFromServer cancels
+        // pending saves before its own staleness check.
+        if (!stillSameResume()) return false;
         hydrated = await loadWorkspaceFromServer({ authRequired: true });
       }
     }
-    return hydrated;
+    return stillSameResume() ? hydrated : false;
   };
 
   const scheduleWorkspaceSave = () => {
