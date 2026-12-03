@@ -1,0 +1,24 @@
+name: Push to GitLab
+
+# Own workflow so pull_request CI suites stay ripknife-style (build + docker
+# only). Mirrors after CI succeeds on main; never registers a skipped job on PRs.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types:
+      - completed
+
+permissions:
+  contents: read
+
+jobs:
+  push-to-gitlab:
+    name: Push to GitLab
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    uses: DataKnifeAI/github-workflows/.github/workflows/reusable-gitlab-mirror-push.yml@main
+    secrets: inherit
+    with:
+      gitlab_mirror_path: dk-raas/dkai/tools/freya-web

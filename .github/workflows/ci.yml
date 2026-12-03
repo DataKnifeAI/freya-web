@@ -35,16 +35,3 @@ jobs:
 
       - name: Build image
         run: docker build -t freya-web:ci .
-
-  push-to-gitlab:
-    name: Push to GitLab
-    uses: DataKnifeAI/github-workflows/.github/workflows/reusable-gitlab-mirror-push.yml@main
-    needs: [build, docker]
-    if: >-
-      always() &&
-      needs.build.result == 'success' &&
-      needs.docker.result == 'success' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main'
-    secrets: inherit
-    with:
-      gitlab_mirror_path: dk-raas/dkai/tools/freya-web
