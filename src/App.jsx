@@ -6,6 +6,11 @@ import {
   partitionAssistantReply,
   routeLineForMessage,
 } from "./mockApi.js";
+import {
+  mergeSessionsByUpdatedAt,
+  normalizeWorkspaceSessionList,
+  pickActiveSessionId,
+} from "./workspaceSync.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -4450,6 +4455,8 @@ export default function App() {
   const [adminUsersBusy, setAdminUsersBusy] = useState(false);
   const [adminUsersErr, setAdminUsersErr] = useState("");
   const workspaceSaveTimerRef = useRef(null);
+  /** Auth-on: block workspace PUT until GET /v1/me/workspace hydrate finishes. */
+  const workspaceHydratedRef = useRef(false);
   const [guidelinesAcked, setGuidelinesAcked] = useState(readGuidelinesAck);
   const [savedMsg, setSavedMsg] = useState("");
   /** Brief UI flash after Settings / Worker save — drives button checkmark + toast. */
@@ -5040,9 +5047,9 @@ export default function App() {
   };
 
   const refresh = async () => {
-    const st = await refreshAuthStatus();
+    const authSt = await refreshAuthStatus();
     // Without a browser bearer, skip protected calls so the UI stays honest (locked).
-    if (!mock && st?.authRequired && !hasBrowserBearer()) {
+    if (!mock && authSt?.authRequired && !hasBrowserBearer()) {
       setModelsCatalogReady(false);
       setAgentModels(PLACEHOLDER_AGENT_MODELS);
       setImageModels(PLACEHOLDER_IMAGE_MODELS);
@@ -5091,9 +5098,9 @@ export default function App() {
       setError("");
       setAuthCta("");
       void refreshGenMeta();
-      void loadWorkspaceFromServer();
+      await loadWorkspaceFromServer(authSt);
       // API keys live on the server when user auth is enabled — never keep them in the tab.
-      if (authStatus?.authRequired) {
+      if (authSt?.authRequired) {
         setOpenrouterKey("");
         setCivitaiKey("");
       }
@@ -5244,8 +5251,11 @@ export default function App() {
       setAuthCta("");
       setSavedMsg(res.note || "Signed in.");
       if (!readGuidelinesAck()) setGuidelinesAcked(false);
+      workspaceHydratedRef.current = false;
       await refresh();
-      await loadWorkspaceFromServer();
+      // refresh() hydrates when auth is on; call again so login still hydrates if
+      // the styles/settings batch failed after the bearer was stored.
+      await loadWorkspaceFromServer({ authRequired: true });
     } catch (err) {
       setLoginError(err.message || "Sign-in failed");
     } finally {
@@ -5284,6 +5294,11 @@ export default function App() {
     localStorage.removeItem("freya.displayName");
     localStorage.removeItem("freya.role");
     localStorage.removeItem("freya.authMethod");
+    workspaceHydratedRef.current = false;
+    if (workspaceSaveTimerRef.current) {
+      clearTimeout(workspaceSaveTimerRef.current);
+      workspaceSaveTimerRef.current = null;
+    }
     setStudioToken("");
     setSessionUser("");
     setSessionRole("");
@@ -5324,8 +5339,26 @@ export default function App() {
     return !ADMIN_ONLY_TABS.has(t);
   });
 
-  const loadWorkspaceFromServer = async () => {
-    if (mock || !hasBrowserBearer()) return;
+  /**
+   * Auth-on hydrate: server workspace replaces local session list (incl. empty).
+   * Never PUT until this succeeds. Auth-off leaves device-local sessions alone.
+   */
+  const loadWorkspaceFromServer = async (authSt = authStatus) => {
+    if (mock || !hasBrowserBearer()) return false;
+    const authOn = Boolean(authSt?.authRequired);
+    // Auth-off (or unknown until status returns): do not overwrite local sessions.
+    if (authSt && !authOn) {
+      workspaceHydratedRef.current = true;
+      return false;
+    }
+    if (!authOn) return false;
+
+    if (workspaceSaveTimerRef.current) {
+      clearTimeout(workspaceSaveTimerRef.current);
+      workspaceSaveTimerRef.current = null;
+    }
+    workspaceHydratedRef.current = false;
+
     try {
       const me = await api("/v1/auth/me");
       if (me?.username) {
@@ -5352,51 +5385,81 @@ export default function App() {
       if (ws?.generateBackend === "local" || ws?.generateBackend === "cloud") {
         setGenerateBackend(ws.generateBackend);
       }
-      if (ws?.sessions && Array.isArray(ws.sessions) && ws.sessions.length) {
-        const list = ws.sessions.map((entry) => {
-          if (entry?.session) {
-            return {
-              ...entry,
-              id: entry.id || makeSessionId(),
-              title: entry.title || "Session",
-              archived: Boolean(entry.archived),
-              session: normalizeSession(entry.session),
-            };
-          }
-          return {
-            id: entry?.id || makeSessionId(),
-            title: entry?.title || "Session",
-            archived: Boolean(entry?.archived),
-            session: normalizeSession(entry),
-          };
-        });
-        const activeId =
-          ws.activeSessionId && list.some((s) => s.id === ws.activeSessionId)
-            ? ws.activeSessionId
-            : list[0].id;
-        setSessions(list);
-        setActiveSessionId(activeId);
-        persistSessionsStore(activeId, list);
+
+      // Server wins on hydrate — including empty (no silent claim of pre-login locals).
+      if (Array.isArray(ws?.sessions)) {
+        if (ws.sessions.length) {
+          const list = normalizeWorkspaceSessionList(ws.sessions, {
+            makeSessionId,
+            normalizeSession,
+          });
+          const activeId = pickActiveSessionId(ws.activeSessionId, list);
+          sessionsRef.current = list;
+          activeIdRef.current = activeId;
+          setSessions(list);
+          setActiveSessionId(activeId);
+          persistSessionsStore(activeId, list);
+          const active = list.find((s) => s.id === activeId) || list[0];
+          if (active) applySessionEntry(active);
+        } else {
+          // Empty server: clear stale freya.sessions and start fresh under the user.
+          const blank = blankSessionEntry();
+          sessionsRef.current = [blank];
+          activeIdRef.current = blank.id;
+          setSessions([blank]);
+          setActiveSessionId(blank.id);
+          persistSessionsStore(blank.id, [blank]);
+          applySessionEntry(blank);
+        }
       }
+
       if (ws?.studio) {
         applyStudioFromSettings({ studio: ws.studio });
       }
+      workspaceHydratedRef.current = true;
+      return true;
     } catch {
-      /* first login / older API */
+      /* first login / older API — leave PUT gated until a successful hydrate */
+      return false;
     }
   };
 
   const scheduleWorkspaceSave = () => {
     if (mock || !userAuthEnabled || !hasBrowserBearer()) return;
+    // Never push boot/pre-login local over the server before hydrate.
+    if (!workspaceHydratedRef.current) return;
     if (workspaceSaveTimerRef.current) clearTimeout(workspaceSaveTimerRef.current);
     workspaceSaveTimerRef.current = setTimeout(async () => {
       workspaceSaveTimerRef.current = null;
+      if (!workspaceHydratedRef.current || !hasBrowserBearer()) return;
       try {
+        let sessionsPayload = sessionsRef.current;
+        let activeId = activeIdRef.current;
+        // Ongoing sync (post-hydrate): merge-by-id with updatedAt so concurrent
+        // devices do not clobber distinct session rows. Not used on first login.
+        try {
+          const remote = await api("/v1/me/workspace");
+          if (Array.isArray(remote?.sessions) && remote.sessions.length) {
+            const serverList = normalizeWorkspaceSessionList(remote.sessions, {
+              makeSessionId,
+              normalizeSession,
+            });
+            sessionsPayload = mergeSessionsByUpdatedAt(sessionsPayload, serverList);
+            if (!sessionsPayload.some((s) => s.id === activeId)) {
+              activeId =
+                pickActiveSessionId(remote.activeSessionId, sessionsPayload) ||
+                sessionsPayload[0]?.id ||
+                activeId;
+            }
+          }
+        } catch {
+          /* PUT local snapshot if GET fails */
+        }
         await api("/v1/me/workspace", {
           method: "PUT",
           body: JSON.stringify({
-            activeSessionId,
-            sessions,
+            activeSessionId: activeId,
+            sessions: sessionsPayload,
             favorites,
             imageFavorites,
             studio: {
