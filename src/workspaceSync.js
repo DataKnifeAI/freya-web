@@ -71,15 +71,20 @@ export function normalizeWorkspaceSessionList(rawSessions, { makeSessionId, norm
 /**
  * Ongoing sync only (after hydrate): union by session id, newer updatedAt wins.
  * Not used for first-login / hydrate conflicts (server replaces local there).
+ * `excludeIds`: pending local deletions — drop those ids from both sides until PUT succeeds.
  */
-export function mergeSessionsByUpdatedAt(localList, serverList) {
+export function mergeSessionsByUpdatedAt(localList, serverList, { excludeIds } = {}) {
+  const exclude =
+    excludeIds instanceof Set
+      ? excludeIds
+      : new Set(Array.isArray(excludeIds) ? excludeIds : []);
   const byId = new Map();
   for (const entry of serverList || []) {
-    if (!entry?.id) continue;
+    if (!entry?.id || exclude.has(entry.id)) continue;
     byId.set(entry.id, entry);
   }
   for (const entry of localList || []) {
-    if (!entry?.id) continue;
+    if (!entry?.id || exclude.has(entry.id)) continue;
     const prev = byId.get(entry.id);
     if (!prev || sessionUpdatedAtMs(entry) >= sessionUpdatedAtMs(prev)) {
       byId.set(entry.id, entry);
@@ -88,7 +93,7 @@ export function mergeSessionsByUpdatedAt(localList, serverList) {
   const out = [];
   const seen = new Set();
   for (const entry of localList || []) {
-    if (!entry?.id || seen.has(entry.id)) continue;
+    if (!entry?.id || seen.has(entry.id) || exclude.has(entry.id)) continue;
     const picked = byId.get(entry.id);
     if (picked) {
       out.push(picked);
@@ -96,7 +101,7 @@ export function mergeSessionsByUpdatedAt(localList, serverList) {
     }
   }
   for (const entry of serverList || []) {
-    if (!entry?.id || seen.has(entry.id)) continue;
+    if (!entry?.id || seen.has(entry.id) || exclude.has(entry.id)) continue;
     const picked = byId.get(entry.id);
     if (picked) {
       out.push(picked);

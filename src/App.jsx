@@ -4461,6 +4461,13 @@ export default function App() {
   const workspaceHydratedRef = useRef(false);
   /** Last known workspace revision from GET/PUT ETag or body (`null` = omit If-Match). */
   const workspaceRevisionRef = useRef(null);
+  /** Bumped on sign-in/out so an in-flight save cannot PUT under another account. */
+  const sessionEpochRef = useRef(0);
+  /** Session ids deleted locally; excluded from merge until a PUT succeeds. */
+  const pendingDeletedSessionIdsRef = useRef(new Set());
+  /** Serialize workspace PUT: one in flight; queue one follow-up with latest refs. */
+  const workspaceSaveInFlightRef = useRef(false);
+  const workspaceSaveAgainRef = useRef(false);
   const [guidelinesAcked, setGuidelinesAcked] = useState(readGuidelinesAck);
   const [savedMsg, setSavedMsg] = useState("");
   /** Brief UI flash after Settings / Worker save — drives button checkmark + toast. */
@@ -4825,6 +4832,7 @@ export default function App() {
   const deleteSession = (id) => {
     if (!id) return;
     setConfirmDeleteId(null);
+    pendingDeletedSessionIdsRef.current.add(id);
     const currentId = activeIdRef.current;
     let list = sessionsRef.current.filter((s) => s.id !== id);
     if (id !== currentId) {
@@ -5257,6 +5265,8 @@ export default function App() {
       if (!readGuidelinesAck()) setGuidelinesAcked(false);
       workspaceHydratedRef.current = false;
       workspaceRevisionRef.current = null;
+      sessionEpochRef.current += 1;
+      pendingDeletedSessionIdsRef.current = new Set();
       await refresh();
       // refresh() hydrates when auth is on; call again so login still hydrates if
       // the styles/settings batch failed after the bearer was stored.
@@ -5301,6 +5311,9 @@ export default function App() {
     localStorage.removeItem("freya.authMethod");
     workspaceHydratedRef.current = false;
     workspaceRevisionRef.current = null;
+    sessionEpochRef.current += 1;
+    pendingDeletedSessionIdsRef.current = new Set();
+    workspaceSaveAgainRef.current = false;
     if (workspaceSaveTimerRef.current) {
       clearTimeout(workspaceSaveTimerRef.current);
       workspaceSaveTimerRef.current = null;
@@ -5365,6 +5378,8 @@ export default function App() {
     }
     workspaceHydratedRef.current = false;
     workspaceRevisionRef.current = null;
+    // Server-wins hydrate supersedes any pending local deletions.
+    pendingDeletedSessionIdsRef.current = new Set();
 
     try {
       const me = await api("/v1/auth/me");
@@ -5435,87 +5450,129 @@ export default function App() {
     }
   };
 
+  const flushWorkspaceSave = async () => {
+    if (mock || !userAuthEnabled || !hasBrowserBearer()) return;
+    if (!workspaceHydratedRef.current) return;
+    if (workspaceSaveInFlightRef.current) {
+      workspaceSaveAgainRef.current = true;
+      return;
+    }
+    workspaceSaveInFlightRef.current = true;
+    workspaceSaveAgainRef.current = false;
+    const epochAtStart = sessionEpochRef.current;
+    try {
+      let sessionsPayload = sessionsRef.current;
+      let activeId = activeIdRef.current;
+      let ifMatchRev = workspaceRevisionRef.current;
+      const excludeIds = pendingDeletedSessionIdsRef.current;
+      // Ongoing sync (post-hydrate): merge-by-id with updatedAt so concurrent
+      // devices do not clobber distinct session rows. Not used on first login.
+      try {
+        const remoteMeta = await api("/v1/me/workspace", { meta: true });
+        if (epochAtStart !== sessionEpochRef.current) return;
+        const remote = remoteMeta.data;
+        const remoteRev = revisionFromWorkspaceResponse(remote, remoteMeta.etag);
+        if (remoteRev != null) {
+          workspaceRevisionRef.current = remoteRev;
+          ifMatchRev = remoteRev;
+        }
+        if (Array.isArray(remote?.sessions) && remote.sessions.length) {
+          const serverList = normalizeWorkspaceSessionList(remote.sessions, {
+            makeSessionId,
+            normalizeSession,
+          });
+          sessionsPayload = mergeSessionsByUpdatedAt(sessionsPayload, serverList, {
+            excludeIds,
+          });
+          if (!sessionsPayload.some((s) => s.id === activeId)) {
+            activeId =
+              pickActiveSessionId(remote.activeSessionId, sessionsPayload) ||
+              sessionsPayload[0]?.id ||
+              activeId;
+          }
+        } else if (excludeIds.size) {
+          sessionsPayload = sessionsPayload.filter((s) => s?.id && !excludeIds.has(s.id));
+        }
+      } catch {
+        /* PUT local snapshot if GET fails; keep last known If-Match revision */
+        if (excludeIds.size) {
+          sessionsPayload = sessionsPayload.filter((s) => s?.id && !excludeIds.has(s.id));
+        }
+      }
+
+      if (epochAtStart !== sessionEpochRef.current || !workspaceHydratedRef.current) return;
+
+      const headers = {};
+      const ifMatch = workspaceIfMatchValue(ifMatchRev);
+      // Omit If-Match only when no revision is known yet (legacy LWW / older API).
+      if (ifMatch) headers["If-Match"] = ifMatch;
+
+      const putMeta = await api("/v1/me/workspace", {
+        method: "PUT",
+        meta: true,
+        headers,
+        body: JSON.stringify({
+          activeSessionId: activeId,
+          sessions: sessionsPayload,
+          favorites,
+          imageFavorites,
+          studio: {
+            generateBackend,
+            videoModel,
+            automationMode,
+            favorites,
+            pinnedLoras: session?.pinnedLoras || [],
+            generation: genMetaRef.current || {},
+          },
+          guidelinesAck: guidelinesAcked,
+          automationMode,
+          generateBackend,
+        }),
+      });
+      if (epochAtStart !== sessionEpochRef.current) return;
+      const nextRev = revisionFromWorkspaceResponse(putMeta.data, putMeta.etag);
+      if (nextRev != null) workspaceRevisionRef.current = nextRev;
+      // Deletions landed on the server with this PUT.
+      pendingDeletedSessionIdsRef.current = new Set();
+    } catch (err) {
+      if (epochAtStart !== sessionEpochRef.current) return;
+      // 412/409 from another writer: re-hydrate server wins — never force-overwrite.
+      // Serialized local saves avoid self-conflict; overlapping edits queue instead.
+      if (
+        err?.status === 412 ||
+        err?.status === 409 ||
+        err?.code === "workspace_revision_conflict" ||
+        err?.code === "workspace_conflict"
+      ) {
+        await loadWorkspaceFromServer({ authRequired: true });
+        return;
+      }
+      /* other errors non-fatal */
+    } finally {
+      workspaceSaveInFlightRef.current = false;
+      if (
+        workspaceSaveAgainRef.current &&
+        epochAtStart === sessionEpochRef.current &&
+        workspaceHydratedRef.current
+      ) {
+        workspaceSaveAgainRef.current = false;
+        void flushWorkspaceSave();
+      }
+    }
+  };
+
   const scheduleWorkspaceSave = () => {
     if (mock || !userAuthEnabled || !hasBrowserBearer()) return;
     // Never push boot/pre-login local over the server before hydrate.
     if (!workspaceHydratedRef.current) return;
+    if (workspaceSaveInFlightRef.current) {
+      workspaceSaveAgainRef.current = true;
+      return;
+    }
     if (workspaceSaveTimerRef.current) clearTimeout(workspaceSaveTimerRef.current);
-    workspaceSaveTimerRef.current = setTimeout(async () => {
+    workspaceSaveTimerRef.current = setTimeout(() => {
       workspaceSaveTimerRef.current = null;
-      if (!workspaceHydratedRef.current || !hasBrowserBearer()) return;
-      try {
-        let sessionsPayload = sessionsRef.current;
-        let activeId = activeIdRef.current;
-        let ifMatchRev = workspaceRevisionRef.current;
-        // Ongoing sync (post-hydrate): merge-by-id with updatedAt so concurrent
-        // devices do not clobber distinct session rows. Not used on first login.
-        try {
-          const remoteMeta = await api("/v1/me/workspace", { meta: true });
-          const remote = remoteMeta.data;
-          const remoteRev = revisionFromWorkspaceResponse(remote, remoteMeta.etag);
-          if (remoteRev != null) {
-            workspaceRevisionRef.current = remoteRev;
-            ifMatchRev = remoteRev;
-          }
-          if (Array.isArray(remote?.sessions) && remote.sessions.length) {
-            const serverList = normalizeWorkspaceSessionList(remote.sessions, {
-              makeSessionId,
-              normalizeSession,
-            });
-            sessionsPayload = mergeSessionsByUpdatedAt(sessionsPayload, serverList);
-            if (!sessionsPayload.some((s) => s.id === activeId)) {
-              activeId =
-                pickActiveSessionId(remote.activeSessionId, sessionsPayload) ||
-                sessionsPayload[0]?.id ||
-                activeId;
-            }
-          }
-        } catch {
-          /* PUT local snapshot if GET fails; keep last known If-Match revision */
-        }
-
-        const headers = {};
-        const ifMatch = workspaceIfMatchValue(ifMatchRev);
-        // Omit If-Match only when no revision is known yet (legacy LWW / older API).
-        if (ifMatch) headers["If-Match"] = ifMatch;
-
-        const putMeta = await api("/v1/me/workspace", {
-          method: "PUT",
-          meta: true,
-          headers,
-          body: JSON.stringify({
-            activeSessionId: activeId,
-            sessions: sessionsPayload,
-            favorites,
-            imageFavorites,
-            studio: {
-              generateBackend,
-              videoModel,
-              automationMode,
-              favorites,
-              pinnedLoras: session?.pinnedLoras || [],
-              generation: genMetaRef.current || {},
-            },
-            guidelinesAck: guidelinesAcked,
-            automationMode,
-            generateBackend,
-          }),
-        });
-        const nextRev = revisionFromWorkspaceResponse(putMeta.data, putMeta.etag);
-        if (nextRev != null) workspaceRevisionRef.current = nextRev;
-      } catch (err) {
-        // 412 workspace_revision_conflict / 409: re-hydrate server wins — never force-overwrite.
-        if (
-          err?.status === 412 ||
-          err?.status === 409 ||
-          err?.code === "workspace_revision_conflict" ||
-          err?.code === "workspace_conflict"
-        ) {
-          await loadWorkspaceFromServer({ authRequired: true });
-          return;
-        }
-        /* other errors non-fatal */
-      }
+      void flushWorkspaceSave();
     }, 800);
   };
 
