@@ -5653,21 +5653,40 @@ export default function App() {
       const nextRev = revisionFromWorkspaceResponse(putMeta.data, putMeta.etag);
       if (nextRev != null) workspaceRevisionRef.current = nextRev;
       for (const id of excludeIds) pendingDeletedSessionIdsRef.current.delete(id);
-      // Drop remotely deleted ids from the live local list so later merges
-      // do not treat them as brand-new local sessions.
+      // Reconcile deletions against the *latest* working list — do not replace
+      // with the older PUT payload (would drop sessions created mid-flight).
       const payloadIds = new Set(sessionsPayload.map((s) => s?.id).filter(Boolean));
-      if (
-        sessionsRef.current.length !== sessionsPayload.length ||
-        sessionsRef.current.some((s) => s?.id && !payloadIds.has(s.id))
-      ) {
-        sessionsRef.current = sessionsPayload;
-        setSessions(sessionsPayload);
-        persistSessionsStore(activeId, sessionsPayload);
-        if (!payloadIds.has(activeIdRef.current) && sessionsPayload[0]) {
-          activeIdRef.current = sessionsPayload[0].id;
-          setActiveSessionId(sessionsPayload[0].id);
-          applySessionEntry(sessionsPayload[0]);
+      const dropIds = new Set(excludeIds);
+      for (const id of lastSynced) {
+        if (!payloadIds.has(id)) dropIds.add(id);
+      }
+      let nextList = sessionsRef.current.filter((s) => s?.id && !dropIds.has(s.id));
+      for (const s of sessionsPayload) {
+        if (s?.id && !dropIds.has(s.id) && !nextList.some((x) => x.id === s.id)) {
+          nextList.push(s);
         }
+      }
+      if (!nextList.length) {
+        const blank = blankSessionEntry();
+        nextList = [blank];
+        sessionsRef.current = nextList;
+        activeIdRef.current = blank.id;
+        setSessions(nextList);
+        setActiveSessionId(blank.id);
+        persistSessionsStore(blank.id, nextList);
+        applySessionEntry(blank);
+        // Blank is local-only until a later PUT — keep lastSynced = payloadIds only.
+      } else {
+        const activeStill = nextList.some((s) => s.id === activeIdRef.current);
+        sessionsRef.current = nextList;
+        setSessions(nextList);
+        const persistId = activeStill ? activeIdRef.current : nextList[0].id;
+        if (!activeStill) {
+          activeIdRef.current = persistId;
+          setActiveSessionId(persistId);
+          applySessionEntry(nextList[0]);
+        }
+        persistSessionsStore(persistId, nextList);
       }
       lastSyncedSessionIdsRef.current = payloadIds;
       workspaceSaveGenRef.current += 1;
