@@ -924,6 +924,8 @@ const EMPTY_VIDEO_CATALOG = PLACEHOLDER_VIDEO_MODELS;
 const PLACEHOLDER_ROUTER_MODELS = [AUTO_ROUTER];
 const MODELS_API_HINT = "LLM API access needed to list models";
 const AUTH_SIGN_IN_HINT = "Sign in required";
+const WORKSPACE_UNSYNCED_HINT =
+  "Workspace not synced yet — when reconnect succeeds, the server workspace replaces this browser’s list.";
 const OPENROUTER_HINT = "OpenRouter key required";
 /** Debounce before auto-saving privacy/alignment so `/v1/models` pickers can refresh. */
 const PREFS_MODELS_DEBOUNCE_MS = 400;
@@ -4496,6 +4498,8 @@ export default function App() {
   const workspaceSaveAgainRef = useRef(false);
   /** Latest flush fn + non-session workspace fields (avoids stale queued closures). */
   const flushWorkspaceSaveRef = useRef(null);
+  /** AUTH_REQUIRED probe success → hydrate (listener has [] deps; must not call refresh). */
+  const resumeWorkspaceAfterAuthRef = useRef(null);
   const workspacePayloadRef = useRef({
     favorites: [],
     imageFavorites: [],
@@ -5080,6 +5084,7 @@ export default function App() {
       setAuthStatus(st);
       return st;
     }
+    const epochAtStart = sessionEpochRef.current;
     try {
       const st = await api("/v1/auth/status");
       setAuthStatus(st);
@@ -5087,8 +5092,10 @@ export default function App() {
       if (st.authRequired && !hasBrowserBearer()) {
         setShowLogin(true);
         setAuthCta(AUTH_SIGN_IN_HINT);
-      } else if (hasBrowserBearer()) {
+      } else if (hasBrowserBearer() && epochAtStart === sessionEpochRef.current) {
         // SSO bootstrap / refresh with a bearer — dismiss a stale login overlay.
+        // Epoch guard: a mid-flight confirmed 401 (+ VITE fallback still "bearing")
+        // must not hide sign-in after the probe opened it.
         setShowLogin(false);
         setAuthCta("");
       }
@@ -5113,13 +5120,17 @@ export default function App() {
       return;
     }
     // Studio payload and OpenRouter catalogs are independent: a 401/failure on
-    // styles/gallery must not skip model discovery once a bearer is present.
+    // styles/gallery must not skip model discovery / workspace hydrate once a
+    // bearer is present (AUTH_REQUIRED probe may recover the session).
+    let batchOk = false;
     try {
       const [s, st, g] = await Promise.all([
         api("/v1/styles"),
         api("/v1/settings"),
         api("/v1/gallery"),
       ]);
+      // Stale flight after sign-in/out or confirmed 401 — do not apply prior account.
+      if (epochAtStart !== sessionEpochRef.current) return;
       const items = s.items || [];
       setStyles(items);
       setSettings(st);
@@ -5162,19 +5173,7 @@ export default function App() {
         setGenMeta(cleared);
       }
       await refreshGenMeta();
-      let hydrated = await loadWorkspaceFromServer(authSt);
-      // Retry a failed first hydrate so a transient blip does not leave saves gated forever.
-      if (authSt?.authRequired && hasBrowserBearer() && !hydrated) {
-        for (let attempt = 0; attempt < 3 && !hydrated; attempt += 1) {
-          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
-          hydrated = await loadWorkspaceFromServer(authSt);
-        }
-        if (!hydrated) {
-          setAuthCta(
-            "Workspace not synced yet — when reconnect succeeds, the server workspace replaces this browser’s list.",
-          );
-        }
-      }
+      batchOk = true;
       // API keys live on the server when user auth is enabled — never keep them in the tab.
       if (authSt?.authRequired) {
         setOpenrouterKey("");
@@ -5183,7 +5182,29 @@ export default function App() {
     } catch (e) {
       setError(e.message);
     }
-    await refreshModels();
+    // Hydrate even when styles/settings/gallery 401'd — probe may reconfirm the bearer.
+    if (epochAtStart === sessionEpochRef.current) {
+      let hydrated = await loadWorkspaceFromServer(authSt);
+      if (authSt?.authRequired && hasBrowserBearer() && !hydrated) {
+        for (let attempt = 0; attempt < 3 && !hydrated; attempt += 1) {
+          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+          if (epochAtStart !== sessionEpochRef.current) break;
+          hydrated = await loadWorkspaceFromServer(authSt);
+        }
+        if (
+          epochAtStart === sessionEpochRef.current &&
+          !hydrated &&
+          hasBrowserBearer()
+        ) {
+          setAuthCta(WORKSPACE_UNSYNCED_HINT);
+        } else if (hydrated && batchOk) {
+          setAuthCta("");
+        }
+      }
+    }
+    if (epochAtStart === sessionEpochRef.current) {
+      await refreshModels();
+    }
   };
 
   const applyGenMeta = (data, bearer = readBrowserBearer()) => {
@@ -5830,6 +5851,20 @@ export default function App() {
 
   flushWorkspaceSaveRef.current = flushWorkspaceSave;
 
+  // AUTH_REQUIRED confirm success: hydrate with current loadWorkspaceFromServer.
+  resumeWorkspaceAfterAuthRef.current = async () => {
+    if (mock || !hasBrowserBearer()) return false;
+    let hydrated = await loadWorkspaceFromServer({ authRequired: true });
+    if (hasBrowserBearer() && !hydrated) {
+      for (let attempt = 0; attempt < 3 && !hydrated; attempt += 1) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        if (!hasBrowserBearer()) return false;
+        hydrated = await loadWorkspaceFromServer({ authRequired: true });
+      }
+    }
+    return hydrated;
+  };
+
   const scheduleWorkspaceSave = () => {
     if (mock || !userAuthEnabled || !hasBrowserBearer()) return;
     if (workspaceSuppressSaveRef.current) {
@@ -6180,7 +6215,18 @@ export default function App() {
               setSessionRole(me.role || "");
             }
             setShowLogin(false);
-            setAuthCta("");
+            // Resume hydrate via ref (this listener has [] deps — do not call refresh()).
+            // Clear the unsynced notice only after hydrate succeeds.
+            void (async () => {
+              const ok = await resumeWorkspaceAfterAuthRef.current?.();
+              if (cancelled || epochAtProbe !== sessionEpochRef.current) return;
+              if (readBrowserBearer() !== bearer) return;
+              if (ok) {
+                setAuthCta("");
+              } else if (hasBrowserBearer()) {
+                setAuthCta(WORKSPACE_UNSYNCED_HINT);
+              }
+            })();
           })
           .catch((err) => {
             if (cancelled || epochAtProbe !== sessionEpochRef.current) return;
