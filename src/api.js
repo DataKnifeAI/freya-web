@@ -93,12 +93,17 @@ export async function api(path, opts) {
     suppressAuthEvent,
     ...fetchOpts
   } = opts || {};
+  // Capture once so a mid-flight localStorage change cannot swap credentials on retry.
+  const requestBearer =
+    bearerOverride != null && String(bearerOverride).trim()
+      ? String(bearerOverride).trim()
+      : readBrowserBearer();
   const res = await fetch(path, {
     cache: method === "GET" || method === "HEAD" ? "no-store" : undefined,
     ...fetchOpts,
     headers: {
       "Content-Type": "application/json",
-      ...apiAuthHeaders(bearerOverride),
+      ...apiAuthHeaders(requestBearer),
       ...(opts?.headers || {}),
     },
   });
@@ -116,17 +121,18 @@ export async function api(path, opts) {
     if (res.status === 401) {
       // Fresh Authentik SSO can mint on one API pod while the next request hits
       // another before sessions.json is visible — retry once before surfacing login.
-      const hadBearer = Boolean(
-        (bearerOverride != null && String(bearerOverride).trim()) || readBrowserBearer(),
-      );
-      if (hadBearer && !_authRetry) {
+      if (requestBearer && !_authRetry) {
         await sleep(280);
-        return api(path, { ...(opts || {}), _authRetry: true });
+        return api(path, { ...(opts || {}), bearer: requestBearer, _authRetry: true });
       }
       if (!suppressAuthEvent) {
         dispatchAuthRequired(path, data.error || "Unauthorized");
       }
-      throw new Error("Unauthorized (401) — Sign in with admin username and password.");
+      const err = new Error(
+        "Unauthorized (401) — Sign in with admin username and password.",
+      );
+      err.status = 401;
+      throw err;
     }
     const err = new Error(data.error || res.statusText || `HTTP ${res.status}`);
     if (data.code) err.code = data.code;
@@ -153,26 +159,27 @@ export async function postChat(body, onStatus) {
     return mockApi("/v1/chat", { method: "POST", body: JSON.stringify(body) });
   }
 
+  const requestBearer = readBrowserBearer();
   const res = await fetch("/v1/chat", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/x-ndjson",
-      ...apiAuthHeaders(),
+      ...apiAuthHeaders(requestBearer),
     },
     body: JSON.stringify({ ...body, stream: true }),
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) {
-      if (readBrowserBearer()) {
+      if (requestBearer) {
         await sleep(280);
         const retry = await fetch("/v1/chat", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Accept: "application/x-ndjson",
-            ...apiAuthHeaders(),
+            ...apiAuthHeaders(requestBearer),
           },
           body: JSON.stringify({ ...body, stream: true }),
         });
@@ -182,14 +189,28 @@ export async function postChat(body, onStatus) {
         const retryData = await retry.json().catch(() => ({}));
         if (retry.status === 401) {
           dispatchAuthRequired("/v1/chat", retryData.error || data.error || "Unauthorized");
-          throw new Error("Unauthorized (401) — Sign in with admin username and password.");
+          const err = new Error(
+            "Unauthorized (401) — Sign in with admin username and password.",
+          );
+          err.status = 401;
+          throw err;
         }
-        throw new Error(retryData.error || retry.statusText || `HTTP ${retry.status}`);
+        const err = new Error(
+          retryData.error || retry.statusText || `HTTP ${retry.status}`,
+        );
+        err.status = retry.status;
+        throw err;
       }
       dispatchAuthRequired("/v1/chat", data.error || "Unauthorized");
-      throw new Error("Unauthorized (401) — Sign in with admin username and password.");
+      const err = new Error(
+        "Unauthorized (401) — Sign in with admin username and password.",
+      );
+      err.status = 401;
+      throw err;
     }
-    throw new Error(data.error || res.statusText || `HTTP ${res.status}`);
+    const err = new Error(data.error || res.statusText || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
   }
   return readChatStream(res, onStatus);
 }

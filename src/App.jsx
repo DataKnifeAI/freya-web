@@ -6161,13 +6161,14 @@ export default function App() {
           setShowLogin(true);
           return;
         }
+        const epochAtProbe = sessionEpochRef.current;
         void api("/v1/auth/me", {
           bearer,
           _authRetry: true,
           suppressAuthEvent: true,
         })
           .then((me) => {
-            if (cancelled) return;
+            if (cancelled || epochAtProbe !== sessionEpochRef.current) return;
             if (me?.username) {
               setSessionUser(me.displayName || me.username);
               setSessionRole(me.role || "");
@@ -6175,8 +6176,16 @@ export default function App() {
             setShowLogin(false);
             setAuthCta("");
           })
-          .catch(() => {
-            if (cancelled) return;
+          .catch((err) => {
+            if (cancelled || epochAtProbe !== sessionEpochRef.current) return;
+            // Only wipe on explicit unauth. 502/503/transport leave the bearer so
+            // a later probe (or refresh) can recover after replica lag.
+            if (err?.status !== 401) {
+              setAuthCta(
+                "Sign-in check failed — reconnecting may restore your session.",
+              );
+              return;
+            }
             clearBrowserAuthSession();
             setStudioToken("");
             setSessionUser("");
