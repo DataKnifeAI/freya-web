@@ -18,6 +18,7 @@ import {
   normalizeWorkspaceSessionList,
   pickActiveSessionId,
   revisionFromWorkspaceResponse,
+  sessionUpdatedAtMs,
   workspaceIfMatchValue,
 } from "./workspaceSync.js";
 
@@ -4480,6 +4481,8 @@ export default function App() {
   const workspaceHydrateFlightRef = useRef(null);
   /** Bumped on successful PUT; hydrate must not apply if a save landed mid-flight. */
   const workspaceSaveGenRef = useRef(0);
+  /** Skip one autosave schedule after PUT reconcile (avoids idle GET/PUT loops). */
+  const workspaceSuppressSaveRef = useRef(false);
   /** Session ids deleted locally; excluded from merge until a PUT succeeds. */
   const pendingDeletedSessionIdsRef = useRef(new Set());
   /** Ids present after last successful hydrate/PUT — used to honor remote deletes. */
@@ -5569,7 +5572,8 @@ export default function App() {
 
     try {
       if (!stillSameAccount()) return;
-      let sessionsPayload = sessionsRef.current;
+      const snapshotAtStart = sessionsRef.current;
+      let sessionsPayload = snapshotAtStart;
       let activeId = activeIdRef.current;
       let ifMatchRev = workspaceRevisionRef.current;
       // Snapshot deletions for THIS PUT only (deletes after build stay pending).
@@ -5653,40 +5657,84 @@ export default function App() {
       const nextRev = revisionFromWorkspaceResponse(putMeta.data, putMeta.etag);
       if (nextRev != null) workspaceRevisionRef.current = nextRev;
       for (const id of excludeIds) pendingDeletedSessionIdsRef.current.delete(id);
-      // Reconcile deletions against the *latest* working list — do not replace
-      // with the older PUT payload (would drop sessions created mid-flight).
+      // Reconcile against the *latest* working list. Preserve mid-flight creates
+      // and edits; apply merged payload when the local row did not change during
+      // the request; never revive ids still in pendingDeletedSessionIdsRef.
       const payloadIds = new Set(sessionsPayload.map((s) => s?.id).filter(Boolean));
+      const pendingNow = pendingDeletedSessionIdsRef.current;
       const dropIds = new Set(excludeIds);
       for (const id of lastSynced) {
         if (!payloadIds.has(id)) dropIds.add(id);
       }
-      let nextList = sessionsRef.current.filter((s) => s?.id && !dropIds.has(s.id));
-      for (const s of sessionsPayload) {
-        if (s?.id && !dropIds.has(s.id) && !nextList.some((x) => x.id === s.id)) {
-          nextList.push(s);
+      for (const id of pendingNow) dropIds.add(id);
+      const snapshotById = new Map(
+        snapshotAtStart.map((s) => [s?.id, s]).filter(([id]) => id),
+      );
+      const payloadById = new Map(
+        sessionsPayload.map((s) => [s?.id, s]).filter(([id]) => id),
+      );
+      let nextList = [];
+      const seen = new Set();
+      let activeContentReplaced = null;
+      for (const live of sessionsRef.current) {
+        if (!live?.id || dropIds.has(live.id)) continue;
+        const start = snapshotById.get(live.id);
+        const merged = payloadById.get(live.id);
+        let entry = live;
+        if (
+          merged &&
+          start &&
+          sessionUpdatedAtMs(live) === sessionUpdatedAtMs(start)
+        ) {
+          // Unchanged during the flight — take the merged (possibly newer) row.
+          entry = merged;
+          if (live.id === activeIdRef.current && merged !== live) {
+            activeContentReplaced = merged;
+          }
         }
+        nextList.push(entry);
+        seen.add(live.id);
       }
+      for (const s of sessionsPayload) {
+        if (!s?.id || seen.has(s.id) || dropIds.has(s.id) || pendingNow.has(s.id)) {
+          continue;
+        }
+        nextList.push(s);
+        seen.add(s.id);
+      }
+
+      const idsUnchanged =
+        nextList.length === sessionsRef.current.length &&
+        nextList.every((s, i) => s.id === sessionsRef.current[i]?.id);
+      const refsUnchanged = nextList.every((s, i) => s === sessionsRef.current[i]);
+
       if (!nextList.length) {
         const blank = blankSessionEntry();
         nextList = [blank];
         sessionsRef.current = nextList;
         activeIdRef.current = blank.id;
+        workspaceSuppressSaveRef.current = true;
         setSessions(nextList);
         setActiveSessionId(blank.id);
         persistSessionsStore(blank.id, nextList);
         applySessionEntry(blank);
-        // Blank is local-only until a later PUT — keep lastSynced = payloadIds only.
-      } else {
+      } else if (!idsUnchanged || !refsUnchanged) {
         const activeStill = nextList.some((s) => s.id === activeIdRef.current);
         sessionsRef.current = nextList;
+        workspaceSuppressSaveRef.current = true;
         setSessions(nextList);
         const persistId = activeStill ? activeIdRef.current : nextList[0].id;
         if (!activeStill) {
           activeIdRef.current = persistId;
           setActiveSessionId(persistId);
           applySessionEntry(nextList[0]);
+        } else if (activeContentReplaced) {
+          applySessionEntry(activeContentReplaced);
         }
         persistSessionsStore(persistId, nextList);
+      } else {
+        sessionsRef.current = nextList;
+        persistSessionsStore(activeIdRef.current, nextList);
       }
       lastSyncedSessionIdsRef.current = payloadIds;
       workspaceSaveGenRef.current += 1;
@@ -5715,6 +5763,10 @@ export default function App() {
 
   const scheduleWorkspaceSave = () => {
     if (mock || !userAuthEnabled || !hasBrowserBearer()) return;
+    if (workspaceSuppressSaveRef.current) {
+      workspaceSuppressSaveRef.current = false;
+      return;
+    }
     if (!workspaceHydratedRef.current) {
       void loadWorkspaceFromServer({ authRequired: true }).then((ok) => {
         if (ok) scheduleWorkspaceSave();
