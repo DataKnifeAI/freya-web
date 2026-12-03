@@ -5376,10 +5376,10 @@ export default function App() {
       clearTimeout(workspaceSaveTimerRef.current);
       workspaceSaveTimerRef.current = null;
     }
+    // Remember prior gate so a failed conflict re-GET can restore writes.
+    const prevHydrated = workspaceHydratedRef.current;
+    const prevRevision = workspaceRevisionRef.current;
     workspaceHydratedRef.current = false;
-    workspaceRevisionRef.current = null;
-    // Server-wins hydrate supersedes any pending local deletions.
-    pendingDeletedSessionIdsRef.current = new Set();
 
     try {
       const me = await api("/v1/auth/me");
@@ -5393,7 +5393,6 @@ export default function App() {
       const wsMeta = await api("/v1/me/workspace", { meta: true });
       const ws = wsMeta.data;
       const rev = revisionFromWorkspaceResponse(ws, wsMeta.etag);
-      if (rev != null) workspaceRevisionRef.current = rev;
 
       if (ws?.guidelinesAck) {
         persistGuidelinesAck();
@@ -5412,40 +5411,46 @@ export default function App() {
         setGenerateBackend(ws.generateBackend);
       }
 
-      // Server wins on hydrate — including empty (no silent claim of pre-login locals).
-      if (Array.isArray(ws?.sessions)) {
-        if (ws.sessions.length) {
-          const list = normalizeWorkspaceSessionList(ws.sessions, {
-            makeSessionId,
-            normalizeSession,
-          });
-          const activeId = pickActiveSessionId(ws.activeSessionId, list);
-          sessionsRef.current = list;
-          activeIdRef.current = activeId;
-          setSessions(list);
-          setActiveSessionId(activeId);
-          persistSessionsStore(activeId, list);
-          const active = list.find((s) => s.id === activeId) || list[0];
-          if (active) applySessionEntry(active);
-        } else {
-          // Empty server: clear stale freya.sessions and start fresh under the user.
-          const blank = blankSessionEntry();
-          sessionsRef.current = [blank];
-          activeIdRef.current = blank.id;
-          setSessions([blank]);
-          setActiveSessionId(blank.id);
-          persistSessionsStore(blank.id, [blank]);
-          applySessionEntry(blank);
-        }
+      // Server wins on hydrate. Missing/non-array sessions ≡ empty — never keep
+      // pre-login locals just because the payload omitted the field.
+      const serverSessions = Array.isArray(ws?.sessions) ? ws.sessions : [];
+      if (serverSessions.length) {
+        const list = normalizeWorkspaceSessionList(serverSessions, {
+          makeSessionId,
+          normalizeSession,
+        });
+        const activeId = pickActiveSessionId(ws.activeSessionId, list);
+        sessionsRef.current = list;
+        activeIdRef.current = activeId;
+        setSessions(list);
+        setActiveSessionId(activeId);
+        persistSessionsStore(activeId, list);
+        const active = list.find((s) => s.id === activeId) || list[0];
+        if (active) applySessionEntry(active);
+      } else {
+        // Empty / missing sessions: clear stale freya.sessions; start fresh under user.
+        const blank = blankSessionEntry();
+        sessionsRef.current = [blank];
+        activeIdRef.current = blank.id;
+        setSessions([blank]);
+        setActiveSessionId(blank.id);
+        persistSessionsStore(blank.id, [blank]);
+        applySessionEntry(blank);
       }
 
       if (ws?.studio) {
         applyStudioFromSettings({ studio: ws.studio });
       }
+      workspaceRevisionRef.current = rev != null ? rev : null;
+      // Server-wins hydrate supersedes any pending local deletions.
+      pendingDeletedSessionIdsRef.current = new Set();
       workspaceHydratedRef.current = true;
       return true;
     } catch {
-      /* first login / older API — leave PUT gated until a successful hydrate */
+      // First hydrate: stay gated. Conflict re-GET failure: restore prior write gate
+      // so later edits can sync again once the network recovers.
+      workspaceHydratedRef.current = prevHydrated;
+      workspaceRevisionRef.current = prevRevision;
       return false;
     }
   };
