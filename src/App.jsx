@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   api,
   AUTH_REQUIRED_EVENT,
+  clearBrowserAuthSession,
   hasBrowserBearer,
   isMockMode,
   postChat,
@@ -5086,6 +5087,10 @@ export default function App() {
       if (st.authRequired && !hasBrowserBearer()) {
         setShowLogin(true);
         setAuthCta(AUTH_SIGN_IN_HINT);
+      } else if (hasBrowserBearer()) {
+        // SSO bootstrap / refresh with a bearer — dismiss a stale login overlay.
+        setShowLogin(false);
+        setAuthCta("");
       }
       return st;
     } catch {
@@ -5145,6 +5150,7 @@ export default function App() {
       setGallery(g.items || []);
       setError("");
       setAuthCta("");
+      setShowLogin(false);
       // Clear prior-account generation meta before hydrate/save can embed it.
       genMetaDirtyRef.current = false;
       genMetaBearerRef.current = "";
@@ -5373,11 +5379,7 @@ export default function App() {
     } catch {
       /* still clear local session */
     }
-    localStorage.removeItem("freya.apiToken");
-    localStorage.removeItem("freya.username");
-    localStorage.removeItem("freya.displayName");
-    localStorage.removeItem("freya.role");
-    localStorage.removeItem("freya.authMethod");
+    clearBrowserAuthSession();
     workspaceHydratedRef.current = false;
     workspaceRevisionRef.current = null;
     hydratedBearerRef.current = "";
@@ -6143,12 +6145,57 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    let confirmTimer = null;
     const onAuthRequired = () => {
-      setAuthCta(AUTH_SIGN_IN_HINT);
-      setShowLogin(true);
+      // api.js already retried once. Confirm /v1/auth/me before wiping the
+      // session so a single replica-lag 401 after Authentik SSO does not bounce
+      // the user straight back to the login overlay.
+      if (confirmTimer) clearTimeout(confirmTimer);
+      confirmTimer = setTimeout(() => {
+        confirmTimer = null;
+        if (cancelled) return;
+        const bearer = readBrowserBearer();
+        if (!bearer) {
+          setAuthCta(AUTH_SIGN_IN_HINT);
+          setShowLogin(true);
+          return;
+        }
+        void api("/v1/auth/me", {
+          bearer,
+          _authRetry: true,
+          suppressAuthEvent: true,
+        })
+          .then((me) => {
+            if (cancelled) return;
+            if (me?.username) {
+              setSessionUser(me.displayName || me.username);
+              setSessionRole(me.role || "");
+            }
+            setShowLogin(false);
+            setAuthCta("");
+          })
+          .catch(() => {
+            if (cancelled) return;
+            clearBrowserAuthSession();
+            setStudioToken("");
+            setSessionUser("");
+            setSessionRole("");
+            workspaceHydratedRef.current = false;
+            workspaceRevisionRef.current = null;
+            hydratedBearerRef.current = "";
+            sessionEpochRef.current += 1;
+            setAuthCta(AUTH_SIGN_IN_HINT);
+            setShowLogin(true);
+          });
+      }, 200);
     };
     window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
-    return () => window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+    return () => {
+      cancelled = true;
+      if (confirmTimer) clearTimeout(confirmTimer);
+      window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+    };
   }, []);
 
   useEffect(() => {
