@@ -6162,6 +6162,9 @@ export default function App() {
           return;
         }
         const epochAtProbe = sessionEpochRef.current;
+        // Machine-token save/rotation does not advance the epoch. Ignore a probe
+        // whose bearer is no longer the browser session so it cannot clear or
+        // relabel the replacement.
         void api("/v1/auth/me", {
           bearer,
           _authRetry: true,
@@ -6169,6 +6172,7 @@ export default function App() {
         })
           .then((me) => {
             if (cancelled || epochAtProbe !== sessionEpochRef.current) return;
+            if (readBrowserBearer() !== bearer) return;
             if (me?.username) {
               setSessionUser(me.displayName || me.username);
               setSessionRole(me.role || "");
@@ -6178,6 +6182,7 @@ export default function App() {
           })
           .catch((err) => {
             if (cancelled || epochAtProbe !== sessionEpochRef.current) return;
+            if (readBrowserBearer() !== bearer) return;
             // Only wipe on explicit unauth. 502/503/transport leave the bearer so
             // a later probe (or refresh) can recover after replica lag.
             if (err?.status !== 401) {
@@ -6186,6 +6191,9 @@ export default function App() {
               );
               return;
             }
+            // A debounced prefs or API-key write still closes over the rejected
+            // token and would put it back in localStorage after this clear.
+            cancelPrefsAutosave();
             clearBrowserAuthSession();
             setStudioToken("");
             setSessionUser("");
