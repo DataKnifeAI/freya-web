@@ -1,11 +1,26 @@
 import { useEffect, useRef, useState } from "react";
-import { api, AUTH_REQUIRED_EVENT, hasBrowserBearer, isMockMode, postChat } from "./api.js";
+import {
+  api,
+  AUTH_REQUIRED_EVENT,
+  hasBrowserBearer,
+  isMockMode,
+  postChat,
+  readBrowserBearer,
+} from "./api.js";
 import {
   BEGINNER_EXAMPLE,
   generateOfferForTurn,
   partitionAssistantReply,
   routeLineForMessage,
 } from "./mockApi.js";
+import {
+  mergeSessionsByUpdatedAt,
+  normalizeWorkspaceSessionList,
+  pickActiveSessionId,
+  revisionFromWorkspaceResponse,
+  sessionUpdatedAtMs,
+  workspaceIfMatchValue,
+} from "./workspaceSync.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -4345,7 +4360,7 @@ export default function App() {
   const [civitaiSubview, setCivitaiSubviewState] = useState(readStoredCivitaiSubview);
   /** Agent tab: Workspace (suggestions) table, Meta, or a Civitai library subview (search stays typed). */
   const [agentFocus, setAgentFocus] = useState("suggestions");
-  const [genMeta, setGenMeta] = useState({
+  const emptyGenMeta = () => ({
     sampler: "",
     cfg: "",
     steps: "",
@@ -4363,9 +4378,12 @@ export default function App() {
     clipSkipApplied: null,
     enhance: "",
   });
+  const [genMeta, setGenMeta] = useState(emptyGenMeta);
   const genMetaRef = useRef(genMeta);
   genMetaRef.current = genMeta;
   const genMetaDirtyRef = useRef(false);
+  /** Bearer that last successfully loaded generation-meta (omit from PUT until set). */
+  const genMetaBearerRef = useRef("");
   const setCivitaiSubview = (next) => {
     setCivitaiSubviewState(next);
     persistCivitaiSubview(next);
@@ -4450,6 +4468,42 @@ export default function App() {
   const [adminUsersBusy, setAdminUsersBusy] = useState(false);
   const [adminUsersErr, setAdminUsersErr] = useState("");
   const workspaceSaveTimerRef = useRef(null);
+  /** Auth-on: block workspace PUT until GET /v1/me/workspace hydrate finishes. */
+  const workspaceHydratedRef = useRef(false);
+  /** Last known workspace revision from GET/PUT ETag or body (`null` = omit If-Match). */
+  const workspaceRevisionRef = useRef(null);
+  /** Bumped on sign-in/out / cross-tab token change so stale flights abort. */
+  const sessionEpochRef = useRef(0);
+  /** Bearer that owns the current hydrated workspace snapshot. */
+  const hydratedBearerRef = useRef("");
+  /** Successful hydrate count — failed hydrates must not clobber a newer success. */
+  const workspaceHydrateSuccessCountRef = useRef(0);
+  /** Avoid spamming GET /v1/me/workspace while a hydrate is already in flight. */
+  const workspaceHydrateInFlightRef = useRef(false);
+  /** Resolves when the current hydrate flight ends (so a new account can retry). */
+  const workspaceHydrateFlightRef = useRef(null);
+  /** Bumped on successful PUT; hydrate must not apply if a save landed mid-flight. */
+  const workspaceSaveGenRef = useRef(0);
+  /** Skip one autosave schedule after PUT reconcile (avoids idle GET/PUT loops). */
+  const workspaceSuppressSaveRef = useRef(false);
+  /** Session ids deleted locally; excluded from merge until a PUT succeeds. */
+  const pendingDeletedSessionIdsRef = useRef(new Set());
+  /** Ids present after last successful hydrate/PUT — used to honor remote deletes. */
+  const lastSyncedSessionIdsRef = useRef(new Set());
+  /** Serialize workspace PUT: one in flight; queue one follow-up with latest refs. */
+  const workspaceSaveInFlightRef = useRef(false);
+  const workspaceSaveAgainRef = useRef(false);
+  /** Latest flush fn + non-session workspace fields (avoids stale queued closures). */
+  const flushWorkspaceSaveRef = useRef(null);
+  const workspacePayloadRef = useRef({
+    favorites: [],
+    imageFavorites: [],
+    generateBackend: "cloud",
+    videoModel: "",
+    automationMode: "auto",
+    guidelinesAcked: false,
+    pinnedLoras: [],
+  });
   const [guidelinesAcked, setGuidelinesAcked] = useState(readGuidelinesAck);
   const [savedMsg, setSavedMsg] = useState("");
   /** Brief UI flash after Settings / Worker save — drives button checkmark + toast. */
@@ -4814,6 +4868,7 @@ export default function App() {
   const deleteSession = (id) => {
     if (!id) return;
     setConfirmDeleteId(null);
+    pendingDeletedSessionIdsRef.current.add(id);
     const currentId = activeIdRef.current;
     let list = sessionsRef.current.filter((s) => s.id !== id);
     if (id !== currentId) {
@@ -5040,9 +5095,9 @@ export default function App() {
   };
 
   const refresh = async () => {
-    const st = await refreshAuthStatus();
+    const authSt = await refreshAuthStatus();
     // Without a browser bearer, skip protected calls so the UI stays honest (locked).
-    if (!mock && st?.authRequired && !hasBrowserBearer()) {
+    if (!mock && authSt?.authRequired && !hasBrowserBearer()) {
       setModelsCatalogReady(false);
       setAgentModels(PLACEHOLDER_AGENT_MODELS);
       setImageModels(PLACEHOLDER_IMAGE_MODELS);
@@ -5090,10 +5145,30 @@ export default function App() {
       setGallery(g.items || []);
       setError("");
       setAuthCta("");
-      void refreshGenMeta();
-      void loadWorkspaceFromServer();
+      // Clear prior-account generation meta before hydrate/save can embed it.
+      genMetaDirtyRef.current = false;
+      genMetaBearerRef.current = "";
+      {
+        const cleared = emptyGenMeta();
+        genMetaRef.current = cleared;
+        setGenMeta(cleared);
+      }
+      await refreshGenMeta();
+      let hydrated = await loadWorkspaceFromServer(authSt);
+      // Retry a failed first hydrate so a transient blip does not leave saves gated forever.
+      if (authSt?.authRequired && hasBrowserBearer() && !hydrated) {
+        for (let attempt = 0; attempt < 3 && !hydrated; attempt += 1) {
+          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+          hydrated = await loadWorkspaceFromServer(authSt);
+        }
+        if (!hydrated) {
+          setAuthCta(
+            "Workspace not synced yet — when reconnect succeeds, the server workspace replaces this browser’s list.",
+          );
+        }
+      }
       // API keys live on the server when user auth is enabled — never keep them in the tab.
-      if (authStatus?.authRequired) {
+      if (authSt?.authRequired) {
         setOpenrouterKey("");
         setCivitaiKey("");
       }
@@ -5103,7 +5178,7 @@ export default function App() {
     await refreshModels();
   };
 
-  const applyGenMeta = (data) => {
+  const applyGenMeta = (data, bearer = readBrowserBearer()) => {
     const s = data?.settings || data || {};
     const next = {
       sampler: s.sampler || "",
@@ -5125,14 +5200,16 @@ export default function App() {
     };
     genMetaDirtyRef.current = false;
     genMetaRef.current = next;
+    genMetaBearerRef.current = bearer || "";
     setGenMeta(next);
   };
 
   const refreshGenMeta = async () => {
+    const bearer = readBrowserBearer();
     try {
-      applyGenMeta(await api("/v1/generation-meta"));
+      applyGenMeta(await api("/v1/generation-meta", { bearer }), bearer);
     } catch {
-      /* panel keeps the last values */
+      /* panel keeps last values only when same bearer already loaded */
     }
   };
 
@@ -5244,8 +5321,25 @@ export default function App() {
       setAuthCta("");
       setSavedMsg(res.note || "Signed in.");
       if (!readGuidelinesAck()) setGuidelinesAcked(false);
+      workspaceHydratedRef.current = false;
+      workspaceRevisionRef.current = null;
+      hydratedBearerRef.current = "";
+      genMetaBearerRef.current = "";
+      genMetaDirtyRef.current = false;
+      {
+        const cleared = emptyGenMeta();
+        genMetaRef.current = cleared;
+        setGenMeta(cleared);
+      }
+      sessionEpochRef.current += 1;
+      pendingDeletedSessionIdsRef.current = new Set();
+      lastSyncedSessionIdsRef.current = new Set();
+      workspaceSaveAgainRef.current = false;
       await refresh();
-      await loadWorkspaceFromServer();
+      // Only re-hydrate if refresh's styles/settings path never opened the write gate.
+      if (!workspaceHydratedRef.current) {
+        await loadWorkspaceFromServer({ authRequired: true });
+      }
     } catch (err) {
       setLoginError(err.message || "Sign-in failed");
     } finally {
@@ -5284,6 +5378,24 @@ export default function App() {
     localStorage.removeItem("freya.displayName");
     localStorage.removeItem("freya.role");
     localStorage.removeItem("freya.authMethod");
+    workspaceHydratedRef.current = false;
+    workspaceRevisionRef.current = null;
+    hydratedBearerRef.current = "";
+    genMetaBearerRef.current = "";
+    genMetaDirtyRef.current = false;
+    {
+      const cleared = emptyGenMeta();
+      genMetaRef.current = cleared;
+      setGenMeta(cleared);
+    }
+    sessionEpochRef.current += 1;
+    pendingDeletedSessionIdsRef.current = new Set();
+    lastSyncedSessionIdsRef.current = new Set();
+    workspaceSaveAgainRef.current = false;
+    if (workspaceSaveTimerRef.current) {
+      clearTimeout(workspaceSaveTimerRef.current);
+      workspaceSaveTimerRef.current = null;
+    }
     setStudioToken("");
     setSessionUser("");
     setSessionRole("");
@@ -5324,10 +5436,60 @@ export default function App() {
     return !ADMIN_ONLY_TABS.has(t);
   });
 
-  const loadWorkspaceFromServer = async () => {
-    if (mock || !hasBrowserBearer()) return;
+  /**
+   * Auth-on hydrate: server workspace replaces local session list (incl. empty).
+   * Never PUT until this succeeds. Auth-off leaves device-local sessions alone.
+   */
+  const loadWorkspaceFromServer = async (authSt = authStatus, opts = {}) => {
+    if (mock || !hasBrowserBearer()) return false;
+    const authOn = Boolean(authSt?.authRequired);
+    const conflictRecovery = Boolean(opts?.conflictRecovery);
+    // Auth-off (or unknown until status returns): do not overwrite local sessions.
+    if (authSt && !authOn) {
+      workspaceHydratedRef.current = true;
+      return false;
+    }
+    if (!authOn) return false;
+
+    if (workspaceSaveTimerRef.current) {
+      clearTimeout(workspaceSaveTimerRef.current);
+      workspaceSaveTimerRef.current = null;
+    }
+    const prevHydrated = workspaceHydratedRef.current;
+    const prevRevision = workspaceRevisionRef.current;
+    const prevBearer = hydratedBearerRef.current;
+    const successCountAtStart = workspaceHydrateSuccessCountRef.current;
+    const epochAtStart = sessionEpochRef.current;
+    const bearerAtStart = readBrowserBearer();
+    if (!bearerAtStart) return false;
+    // Wait out another account's flight, then hydrate for the current bearer.
+    if (workspaceHydrateInFlightRef.current && workspaceHydrateFlightRef.current) {
+      await workspaceHydrateFlightRef.current;
+      if (
+        workspaceHydratedRef.current &&
+        hydratedBearerRef.current === readBrowserBearer()
+      ) {
+        return true;
+      }
+      return loadWorkspaceFromServer(authSt, opts);
+    }
+
+    let releaseFlight = () => {};
+    workspaceHydrateFlightRef.current = new Promise((resolve) => {
+      releaseFlight = resolve;
+    });
+    workspaceHydrateInFlightRef.current = true;
+    workspaceHydratedRef.current = false;
+    const saveGenAtStart = workspaceSaveGenRef.current;
+
+    const stale = () =>
+      epochAtStart !== sessionEpochRef.current ||
+      bearerAtStart !== readBrowserBearer() ||
+      saveGenAtStart !== workspaceSaveGenRef.current;
+
     try {
-      const me = await api("/v1/auth/me");
+      const me = await api("/v1/auth/me", { bearer: bearerAtStart });
+      if (stale()) return false;
       if (me?.username) {
         setSessionUser(me.displayName || me.username);
         setSessionRole(me.role || "");
@@ -5335,86 +5497,355 @@ export default function App() {
         localStorage.setItem("freya.displayName", me.displayName || me.username);
         localStorage.setItem("freya.role", me.role || "");
       }
-      const ws = await api("/v1/me/workspace");
+      const wsMeta = await api("/v1/me/workspace", { meta: true, bearer: bearerAtStart });
+      if (stale()) return false;
+      const ws = wsMeta.data;
+      const rev = revisionFromWorkspaceResponse(ws, wsMeta.etag);
+
       if (ws?.guidelinesAck) {
         persistGuidelinesAck();
         setGuidelinesAcked(true);
       }
-      if (Array.isArray(ws?.favorites) && ws.favorites.length) {
-        setFavorites(dedupeFavoriteAssets(ws.favorites));
-      }
-      if (Array.isArray(ws?.imageFavorites) && ws.imageFavorites.length) {
-        setImageFavorites(ws.imageFavorites);
-      }
+      // Server wins for favorites too — empty/absent clears prior account leftovers.
+      setFavorites(
+        Array.isArray(ws?.favorites) ? dedupeFavoriteAssets(ws.favorites) : [],
+      );
+      setImageFavorites(Array.isArray(ws?.imageFavorites) ? ws.imageFavorites : []);
       if (ws?.automationMode && AUTOMATION_MODES.includes(ws.automationMode)) {
         setAutomationMode(ws.automationMode);
       }
       if (ws?.generateBackend === "local" || ws?.generateBackend === "cloud") {
         setGenerateBackend(ws.generateBackend);
       }
-      if (ws?.sessions && Array.isArray(ws.sessions) && ws.sessions.length) {
-        const list = ws.sessions.map((entry) => {
-          if (entry?.session) {
-            return {
-              ...entry,
-              id: entry.id || makeSessionId(),
-              title: entry.title || "Session",
-              archived: Boolean(entry.archived),
-              session: normalizeSession(entry.session),
-            };
-          }
-          return {
-            id: entry?.id || makeSessionId(),
-            title: entry?.title || "Session",
-            archived: Boolean(entry?.archived),
-            session: normalizeSession(entry),
-          };
+
+      // Missing/null sessions ≡ empty (Lee: empty server → fresh blank).
+      // Present-but-non-array is unreadable — fail hydrate; do not open the write gate.
+      if (ws != null && "sessions" in ws && ws.sessions != null && !Array.isArray(ws.sessions)) {
+        throw new Error("workspace_sessions_invalid");
+      }
+      const serverSessions = Array.isArray(ws?.sessions) ? ws.sessions : [];
+      let syncedFromServer = [];
+      if (serverSessions.length) {
+        const list = normalizeWorkspaceSessionList(serverSessions, {
+          makeSessionId,
+          normalizeSession,
         });
-        const activeId =
-          ws.activeSessionId && list.some((s) => s.id === ws.activeSessionId)
-            ? ws.activeSessionId
-            : list[0].id;
+        const activeId = pickActiveSessionId(ws.activeSessionId, list);
+        sessionsRef.current = list;
+        activeIdRef.current = activeId;
         setSessions(list);
         setActiveSessionId(activeId);
         persistSessionsStore(activeId, list);
+        const active = list.find((s) => s.id === activeId) || list[0];
+        if (active) applySessionEntry(active);
+        syncedFromServer = list;
+      } else {
+        // Fresh blank is local-only until the first successful PUT — not "synced".
+        const blank = blankSessionEntry();
+        sessionsRef.current = [blank];
+        activeIdRef.current = blank.id;
+        setSessions([blank]);
+        setActiveSessionId(blank.id);
+        persistSessionsStore(blank.id, [blank]);
+        applySessionEntry(blank);
+        syncedFromServer = [];
       }
+
+      if (stale()) return false;
+
       if (ws?.studio) {
         applyStudioFromSettings({ studio: ws.studio });
       }
+      workspaceRevisionRef.current = rev != null ? rev : null;
+      hydratedBearerRef.current = bearerAtStart;
+      pendingDeletedSessionIdsRef.current = new Set();
+      lastSyncedSessionIdsRef.current = new Set(
+        syncedFromServer.map((s) => s?.id).filter(Boolean),
+      );
+      workspaceHydratedRef.current = true;
+      workspaceHydrateSuccessCountRef.current += 1;
+      return true;
     } catch {
-      /* first login / older API */
+      // Do not clobber a hydrate that succeeded while this flight was in progress.
+      if (workspaceHydrateSuccessCountRef.current !== successCountAtStart) return false;
+      if (epochAtStart !== sessionEpochRef.current) return false;
+      if (conflictRecovery) {
+        // 409/412 recovery failed — keep gate closed so the next save re-hydrates
+        // server-wins instead of merging local under a restored revision.
+        workspaceHydratedRef.current = false;
+        workspaceRevisionRef.current = null;
+        hydratedBearerRef.current = "";
+        workspaceSaveAgainRef.current = false;
+      } else {
+        workspaceHydratedRef.current = prevHydrated;
+        workspaceRevisionRef.current = prevRevision;
+        hydratedBearerRef.current = prevBearer;
+      }
+      return false;
+    } finally {
+      workspaceHydrateInFlightRef.current = false;
+      workspaceHydrateFlightRef.current = null;
+      releaseFlight();
     }
   };
 
+  const flushWorkspaceSave = async () => {
+    if (mock || !userAuthEnabled || !hasBrowserBearer()) return;
+    if (!workspaceHydratedRef.current) {
+      // Recover from a failed first hydrate when the user edits again.
+      void loadWorkspaceFromServer({ authRequired: true }).then((ok) => {
+        if (ok) scheduleWorkspaceSave();
+      });
+      return;
+    }
+    if (workspaceSaveInFlightRef.current) {
+      workspaceSaveAgainRef.current = true;
+      return;
+    }
+    workspaceSaveInFlightRef.current = true;
+    workspaceSaveAgainRef.current = false;
+    const epochAtStart = sessionEpochRef.current;
+    const bearerAtStart = hydratedBearerRef.current || readBrowserBearer();
+    const stillSameAccount = () =>
+      epochAtStart === sessionEpochRef.current &&
+      bearerAtStart &&
+      bearerAtStart === readBrowserBearer() &&
+      bearerAtStart === hydratedBearerRef.current;
+
+    try {
+      if (!stillSameAccount()) return;
+      const snapshotAtStart = sessionsRef.current;
+      let sessionsPayload = snapshotAtStart;
+      let activeId = activeIdRef.current;
+      let ifMatchRev = workspaceRevisionRef.current;
+      // Snapshot deletions for THIS PUT only (deletes after build stay pending).
+      const excludeIds = new Set(pendingDeletedSessionIdsRef.current);
+      const lastSynced = lastSyncedSessionIdsRef.current;
+      const payload = workspacePayloadRef.current;
+
+      let mergeOk = true;
+      try {
+        const remoteMeta = await api("/v1/me/workspace", {
+          meta: true,
+          bearer: bearerAtStart,
+        });
+        if (!stillSameAccount()) return;
+        const remote = remoteMeta.data;
+        const remoteRev = revisionFromWorkspaceResponse(remote, remoteMeta.etag);
+        // Present-but-non-array sessions: unreadable — abort this PUT and do not
+        // install that revision for a later failed-GET fallback.
+        if (
+          remote != null &&
+          "sessions" in remote &&
+          remote.sessions != null &&
+          !Array.isArray(remote.sessions)
+        ) {
+          mergeOk = false;
+        } else if (Array.isArray(remote?.sessions)) {
+          try {
+            const serverList = normalizeWorkspaceSessionList(remote.sessions, {
+              makeSessionId,
+              normalizeSession,
+            });
+            sessionsPayload = mergeSessionsByUpdatedAt(sessionsPayload, serverList, {
+              excludeIds,
+              lastSyncedIds: lastSynced,
+            });
+            if (!sessionsPayload.some((s) => s.id === activeId)) {
+              activeId =
+                pickActiveSessionId(remote.activeSessionId, sessionsPayload) ||
+                sessionsPayload[0]?.id ||
+                activeId;
+            }
+            // Only adopt revision after a usable session list is in hand.
+            if (remoteRev != null) {
+              workspaceRevisionRef.current = remoteRev;
+              ifMatchRev = remoteRev;
+            }
+          } catch {
+            // Normalization failed — do not PUT a local-only replacement under this revision.
+            mergeOk = false;
+          }
+        } else {
+          // sessions absent/null ≡ empty workspace; revision is safe to adopt.
+          if (remoteRev != null) {
+            workspaceRevisionRef.current = remoteRev;
+            ifMatchRev = remoteRev;
+          }
+          if (excludeIds.size) {
+            sessionsPayload = sessionsPayload.filter((s) => s?.id && !excludeIds.has(s.id));
+          }
+        }
+      } catch {
+        /* GET failed: PUT local snapshot with last known If-Match */
+        if (excludeIds.size) {
+          sessionsPayload = sessionsPayload.filter((s) => s?.id && !excludeIds.has(s.id));
+        }
+      }
+      if (!mergeOk) return;
+      if (!stillSameAccount() || !workspaceHydratedRef.current) return;
+
+      const headers = {};
+      const ifMatch = workspaceIfMatchValue(ifMatchRev);
+      if (ifMatch) headers["If-Match"] = ifMatch;
+
+      const generationForPut =
+        genMetaBearerRef.current === bearerAtStart ? genMetaRef.current || {} : {};
+
+      const putMeta = await api("/v1/me/workspace", {
+        method: "PUT",
+        meta: true,
+        bearer: bearerAtStart,
+        headers,
+        body: JSON.stringify({
+          activeSessionId: activeId,
+          sessions: sessionsPayload,
+          favorites: payload.favorites,
+          imageFavorites: payload.imageFavorites,
+          studio: {
+            generateBackend: payload.generateBackend,
+            videoModel: payload.videoModel,
+            automationMode: payload.automationMode,
+            favorites: payload.favorites,
+            pinnedLoras: payload.pinnedLoras || [],
+            generation: generationForPut,
+          },
+          guidelinesAck: payload.guidelinesAcked,
+          automationMode: payload.automationMode,
+          generateBackend: payload.generateBackend,
+        }),
+      });
+      if (!stillSameAccount()) return;
+      const nextRev = revisionFromWorkspaceResponse(putMeta.data, putMeta.etag);
+      if (nextRev != null) workspaceRevisionRef.current = nextRev;
+      for (const id of excludeIds) pendingDeletedSessionIdsRef.current.delete(id);
+      // Reconcile against the *latest* working list. Preserve mid-flight creates
+      // and edits; apply merged payload when the local row did not change during
+      // the request; never revive ids still in pendingDeletedSessionIdsRef.
+      const payloadIds = new Set(sessionsPayload.map((s) => s?.id).filter(Boolean));
+      const pendingNow = pendingDeletedSessionIdsRef.current;
+      const dropIds = new Set(excludeIds);
+      for (const id of lastSynced) {
+        if (!payloadIds.has(id)) dropIds.add(id);
+      }
+      for (const id of pendingNow) dropIds.add(id);
+      const snapshotById = new Map(
+        snapshotAtStart.map((s) => [s?.id, s]).filter(([id]) => id),
+      );
+      const payloadById = new Map(
+        sessionsPayload.map((s) => [s?.id, s]).filter(([id]) => id),
+      );
+      let nextList = [];
+      const seen = new Set();
+      let activeContentReplaced = null;
+      for (const live of sessionsRef.current) {
+        if (!live?.id || dropIds.has(live.id)) continue;
+        const start = snapshotById.get(live.id);
+        const merged = payloadById.get(live.id);
+        let entry = live;
+        if (
+          merged &&
+          start &&
+          sessionUpdatedAtMs(live) === sessionUpdatedAtMs(start)
+        ) {
+          // Unchanged during the flight — take the merged (possibly newer) row.
+          entry = merged;
+          if (live.id === activeIdRef.current && merged !== live) {
+            activeContentReplaced = merged;
+          }
+        }
+        nextList.push(entry);
+        seen.add(live.id);
+      }
+      for (const s of sessionsPayload) {
+        if (!s?.id || seen.has(s.id) || dropIds.has(s.id) || pendingNow.has(s.id)) {
+          continue;
+        }
+        nextList.push(s);
+        seen.add(s.id);
+      }
+
+      const idsUnchanged =
+        nextList.length === sessionsRef.current.length &&
+        nextList.every((s, i) => s.id === sessionsRef.current[i]?.id);
+      const refsUnchanged = nextList.every((s, i) => s === sessionsRef.current[i]);
+
+      if (!nextList.length) {
+        const blank = blankSessionEntry();
+        nextList = [blank];
+        sessionsRef.current = nextList;
+        activeIdRef.current = blank.id;
+        workspaceSuppressSaveRef.current = true;
+        setSessions(nextList);
+        setActiveSessionId(blank.id);
+        persistSessionsStore(blank.id, nextList);
+        applySessionEntry(blank);
+      } else if (!idsUnchanged || !refsUnchanged) {
+        const activeStill = nextList.some((s) => s.id === activeIdRef.current);
+        sessionsRef.current = nextList;
+        workspaceSuppressSaveRef.current = true;
+        setSessions(nextList);
+        const persistId = activeStill ? activeIdRef.current : nextList[0].id;
+        if (!activeStill) {
+          activeIdRef.current = persistId;
+          setActiveSessionId(persistId);
+          applySessionEntry(nextList[0]);
+        } else if (activeContentReplaced) {
+          applySessionEntry(activeContentReplaced);
+        }
+        persistSessionsStore(persistId, nextList);
+      } else {
+        sessionsRef.current = nextList;
+        persistSessionsStore(activeIdRef.current, nextList);
+      }
+      lastSyncedSessionIdsRef.current = payloadIds;
+      workspaceSaveGenRef.current += 1;
+    } catch (err) {
+      if (!stillSameAccount()) return;
+      if (
+        err?.status === 412 ||
+        err?.status === 409 ||
+        err?.code === "workspace_revision_conflict" ||
+        err?.code === "workspace_conflict"
+      ) {
+        await loadWorkspaceFromServer(
+          { authRequired: true },
+          { conflictRecovery: true },
+        );
+        return;
+      }
+    } finally {
+      workspaceSaveInFlightRef.current = false;
+      if (workspaceSaveAgainRef.current && workspaceHydratedRef.current) {
+        workspaceSaveAgainRef.current = false;
+        // Latest flush (new account / latest fields) — not this closure.
+        void flushWorkspaceSaveRef.current?.();
+      }
+    }
+  };
+
+  flushWorkspaceSaveRef.current = flushWorkspaceSave;
+
   const scheduleWorkspaceSave = () => {
     if (mock || !userAuthEnabled || !hasBrowserBearer()) return;
+    if (workspaceSuppressSaveRef.current) {
+      workspaceSuppressSaveRef.current = false;
+      return;
+    }
+    if (!workspaceHydratedRef.current) {
+      void loadWorkspaceFromServer({ authRequired: true }).then((ok) => {
+        if (ok) scheduleWorkspaceSave();
+      });
+      return;
+    }
+    if (workspaceSaveInFlightRef.current) {
+      workspaceSaveAgainRef.current = true;
+      return;
+    }
     if (workspaceSaveTimerRef.current) clearTimeout(workspaceSaveTimerRef.current);
-    workspaceSaveTimerRef.current = setTimeout(async () => {
+    workspaceSaveTimerRef.current = setTimeout(() => {
       workspaceSaveTimerRef.current = null;
-      try {
-        await api("/v1/me/workspace", {
-          method: "PUT",
-          body: JSON.stringify({
-            activeSessionId,
-            sessions,
-            favorites,
-            imageFavorites,
-            studio: {
-              generateBackend,
-              videoModel,
-              automationMode,
-              favorites,
-              pinnedLoras: session?.pinnedLoras || [],
-              generation: genMetaRef.current || {},
-            },
-            guidelinesAck: guidelinesAcked,
-            automationMode,
-            generateBackend,
-          }),
-        });
-      } catch {
-        /* non-fatal */
-      }
+      void flushWorkspaceSaveRef.current?.();
     }, 800);
   };
 
@@ -5423,6 +5854,44 @@ export default function App() {
       setTab("agent");
     }
   }, [userAuthEnabled, isAdmin, tab]);
+
+  // Keep save payload fields current for queued follow-up flushes.
+  useEffect(() => {
+    workspacePayloadRef.current = {
+      favorites,
+      imageFavorites,
+      generateBackend,
+      videoModel,
+      automationMode,
+      guidelinesAcked,
+      pinnedLoras: session?.pinnedLoras || [],
+    };
+  }, [
+    favorites,
+    imageFavorites,
+    generateBackend,
+    videoModel,
+    automationMode,
+    guidelinesAcked,
+    session?.pinnedLoras,
+  ]);
+
+  // Cross-tab bearer change: invalidate hydrate (storage events fire in other tabs only).
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key !== "freya.apiToken") return;
+      sessionEpochRef.current += 1;
+      workspaceHydratedRef.current = false;
+      workspaceRevisionRef.current = null;
+      hydratedBearerRef.current = "";
+      genMetaBearerRef.current = "";
+      workspaceSaveAgainRef.current = false;
+      pendingDeletedSessionIdsRef.current = new Set();
+      lastSyncedSessionIdsRef.current = new Set();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   useEffect(() => {
     scheduleWorkspaceSave();
