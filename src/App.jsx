@@ -4476,6 +4476,10 @@ export default function App() {
   const workspaceHydrateSuccessCountRef = useRef(0);
   /** Avoid spamming GET /v1/me/workspace while a hydrate is already in flight. */
   const workspaceHydrateInFlightRef = useRef(false);
+  /** Resolves when the current hydrate flight ends (so a new account can retry). */
+  const workspaceHydrateFlightRef = useRef(null);
+  /** Bumped on successful PUT; hydrate must not apply if a save landed mid-flight. */
+  const workspaceSaveGenRef = useRef(0);
   /** Session ids deleted locally; excluded from merge until a PUT succeeds. */
   const pendingDeletedSessionIdsRef = useRef(new Set());
   /** Ids present after last successful hydrate/PUT — used to honor remote deletes. */
@@ -5425,12 +5429,30 @@ export default function App() {
     const epochAtStart = sessionEpochRef.current;
     const bearerAtStart = readBrowserBearer();
     if (!bearerAtStart) return false;
-    if (workspaceHydrateInFlightRef.current) return false;
+    // Wait out another account's flight, then hydrate for the current bearer.
+    if (workspaceHydrateInFlightRef.current && workspaceHydrateFlightRef.current) {
+      await workspaceHydrateFlightRef.current;
+      if (
+        workspaceHydratedRef.current &&
+        hydratedBearerRef.current === readBrowserBearer()
+      ) {
+        return true;
+      }
+      return loadWorkspaceFromServer(authSt);
+    }
+
+    let releaseFlight = () => {};
+    workspaceHydrateFlightRef.current = new Promise((resolve) => {
+      releaseFlight = resolve;
+    });
     workspaceHydrateInFlightRef.current = true;
     workspaceHydratedRef.current = false;
+    const saveGenAtStart = workspaceSaveGenRef.current;
 
     const stale = () =>
-      epochAtStart !== sessionEpochRef.current || bearerAtStart !== readBrowserBearer();
+      epochAtStart !== sessionEpochRef.current ||
+      bearerAtStart !== readBrowserBearer() ||
+      saveGenAtStart !== workspaceSaveGenRef.current;
 
     try {
       const me = await api("/v1/auth/me", { bearer: bearerAtStart });
@@ -5451,12 +5473,11 @@ export default function App() {
         persistGuidelinesAck();
         setGuidelinesAcked(true);
       }
-      if (Array.isArray(ws?.favorites) && ws.favorites.length) {
-        setFavorites(dedupeFavoriteAssets(ws.favorites));
-      }
-      if (Array.isArray(ws?.imageFavorites) && ws.imageFavorites.length) {
-        setImageFavorites(ws.imageFavorites);
-      }
+      // Server wins for favorites too — empty/absent clears prior account leftovers.
+      setFavorites(
+        Array.isArray(ws?.favorites) ? dedupeFavoriteAssets(ws.favorites) : [],
+      );
+      setImageFavorites(Array.isArray(ws?.imageFavorites) ? ws.imageFavorites : []);
       if (ws?.automationMode && AUTOMATION_MODES.includes(ws.automationMode)) {
         setAutomationMode(ws.automationMode);
       }
@@ -5467,7 +5488,7 @@ export default function App() {
       // Server wins on hydrate. Missing/non-array sessions ≡ empty — never keep
       // pre-login locals just because the payload omitted the field.
       const serverSessions = Array.isArray(ws?.sessions) ? ws.sessions : [];
-      let appliedList;
+      let syncedFromServer = [];
       if (serverSessions.length) {
         const list = normalizeWorkspaceSessionList(serverSessions, {
           makeSessionId,
@@ -5481,8 +5502,9 @@ export default function App() {
         persistSessionsStore(activeId, list);
         const active = list.find((s) => s.id === activeId) || list[0];
         if (active) applySessionEntry(active);
-        appliedList = list;
+        syncedFromServer = list;
       } else {
+        // Fresh blank is local-only until the first successful PUT — not "synced".
         const blank = blankSessionEntry();
         sessionsRef.current = [blank];
         activeIdRef.current = blank.id;
@@ -5490,7 +5512,7 @@ export default function App() {
         setActiveSessionId(blank.id);
         persistSessionsStore(blank.id, [blank]);
         applySessionEntry(blank);
-        appliedList = [blank];
+        syncedFromServer = [];
       }
 
       if (stale()) return false;
@@ -5502,7 +5524,7 @@ export default function App() {
       hydratedBearerRef.current = bearerAtStart;
       pendingDeletedSessionIdsRef.current = new Set();
       lastSyncedSessionIdsRef.current = new Set(
-        appliedList.map((s) => s?.id).filter(Boolean),
+        syncedFromServer.map((s) => s?.id).filter(Boolean),
       );
       workspaceHydratedRef.current = true;
       workspaceHydrateSuccessCountRef.current += 1;
@@ -5510,12 +5532,15 @@ export default function App() {
     } catch {
       // Do not clobber a hydrate that succeeded while this flight was in progress.
       if (workspaceHydrateSuccessCountRef.current !== successCountAtStart) return false;
+      if (epochAtStart !== sessionEpochRef.current) return false;
       workspaceHydratedRef.current = prevHydrated;
       workspaceRevisionRef.current = prevRevision;
       hydratedBearerRef.current = prevBearer;
       return false;
     } finally {
       workspaceHydrateInFlightRef.current = false;
+      workspaceHydrateFlightRef.current = null;
+      releaseFlight();
     }
   };
 
@@ -5628,9 +5653,24 @@ export default function App() {
       const nextRev = revisionFromWorkspaceResponse(putMeta.data, putMeta.etag);
       if (nextRev != null) workspaceRevisionRef.current = nextRev;
       for (const id of excludeIds) pendingDeletedSessionIdsRef.current.delete(id);
-      lastSyncedSessionIdsRef.current = new Set(
-        sessionsPayload.map((s) => s?.id).filter(Boolean),
-      );
+      // Drop remotely deleted ids from the live local list so later merges
+      // do not treat them as brand-new local sessions.
+      const payloadIds = new Set(sessionsPayload.map((s) => s?.id).filter(Boolean));
+      if (
+        sessionsRef.current.length !== sessionsPayload.length ||
+        sessionsRef.current.some((s) => s?.id && !payloadIds.has(s.id))
+      ) {
+        sessionsRef.current = sessionsPayload;
+        setSessions(sessionsPayload);
+        persistSessionsStore(activeId, sessionsPayload);
+        if (!payloadIds.has(activeIdRef.current) && sessionsPayload[0]) {
+          activeIdRef.current = sessionsPayload[0].id;
+          setActiveSessionId(sessionsPayload[0].id);
+          applySessionEntry(sessionsPayload[0]);
+        }
+      }
+      lastSyncedSessionIdsRef.current = payloadIds;
+      workspaceSaveGenRef.current += 1;
     } catch (err) {
       if (!stillSameAccount()) return;
       if (
