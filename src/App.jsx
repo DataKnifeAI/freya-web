@@ -10,6 +10,8 @@ import {
   mergeSessionsByUpdatedAt,
   normalizeWorkspaceSessionList,
   pickActiveSessionId,
+  revisionFromWorkspaceResponse,
+  workspaceIfMatchValue,
 } from "./workspaceSync.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
@@ -4457,6 +4459,8 @@ export default function App() {
   const workspaceSaveTimerRef = useRef(null);
   /** Auth-on: block workspace PUT until GET /v1/me/workspace hydrate finishes. */
   const workspaceHydratedRef = useRef(false);
+  /** Last known workspace revision from GET/PUT ETag or body (`null` = omit If-Match). */
+  const workspaceRevisionRef = useRef(null);
   const [guidelinesAcked, setGuidelinesAcked] = useState(readGuidelinesAck);
   const [savedMsg, setSavedMsg] = useState("");
   /** Brief UI flash after Settings / Worker save — drives button checkmark + toast. */
@@ -5252,6 +5256,7 @@ export default function App() {
       setSavedMsg(res.note || "Signed in.");
       if (!readGuidelinesAck()) setGuidelinesAcked(false);
       workspaceHydratedRef.current = false;
+      workspaceRevisionRef.current = null;
       await refresh();
       // refresh() hydrates when auth is on; call again so login still hydrates if
       // the styles/settings batch failed after the bearer was stored.
@@ -5295,6 +5300,7 @@ export default function App() {
     localStorage.removeItem("freya.role");
     localStorage.removeItem("freya.authMethod");
     workspaceHydratedRef.current = false;
+    workspaceRevisionRef.current = null;
     if (workspaceSaveTimerRef.current) {
       clearTimeout(workspaceSaveTimerRef.current);
       workspaceSaveTimerRef.current = null;
@@ -5358,6 +5364,7 @@ export default function App() {
       workspaceSaveTimerRef.current = null;
     }
     workspaceHydratedRef.current = false;
+    workspaceRevisionRef.current = null;
 
     try {
       const me = await api("/v1/auth/me");
@@ -5368,7 +5375,11 @@ export default function App() {
         localStorage.setItem("freya.displayName", me.displayName || me.username);
         localStorage.setItem("freya.role", me.role || "");
       }
-      const ws = await api("/v1/me/workspace");
+      const wsMeta = await api("/v1/me/workspace", { meta: true });
+      const ws = wsMeta.data;
+      const rev = revisionFromWorkspaceResponse(ws, wsMeta.etag);
+      if (rev != null) workspaceRevisionRef.current = rev;
+
       if (ws?.guidelinesAck) {
         persistGuidelinesAck();
         setGuidelinesAcked(true);
@@ -5435,10 +5446,17 @@ export default function App() {
       try {
         let sessionsPayload = sessionsRef.current;
         let activeId = activeIdRef.current;
+        let ifMatchRev = workspaceRevisionRef.current;
         // Ongoing sync (post-hydrate): merge-by-id with updatedAt so concurrent
         // devices do not clobber distinct session rows. Not used on first login.
         try {
-          const remote = await api("/v1/me/workspace");
+          const remoteMeta = await api("/v1/me/workspace", { meta: true });
+          const remote = remoteMeta.data;
+          const remoteRev = revisionFromWorkspaceResponse(remote, remoteMeta.etag);
+          if (remoteRev != null) {
+            workspaceRevisionRef.current = remoteRev;
+            ifMatchRev = remoteRev;
+          }
           if (Array.isArray(remote?.sessions) && remote.sessions.length) {
             const serverList = normalizeWorkspaceSessionList(remote.sessions, {
               makeSessionId,
@@ -5453,10 +5471,18 @@ export default function App() {
             }
           }
         } catch {
-          /* PUT local snapshot if GET fails */
+          /* PUT local snapshot if GET fails; keep last known If-Match revision */
         }
-        await api("/v1/me/workspace", {
+
+        const headers = {};
+        const ifMatch = workspaceIfMatchValue(ifMatchRev);
+        // Omit If-Match only when no revision is known yet (legacy LWW / older API).
+        if (ifMatch) headers["If-Match"] = ifMatch;
+
+        const putMeta = await api("/v1/me/workspace", {
           method: "PUT",
+          meta: true,
+          headers,
           body: JSON.stringify({
             activeSessionId: activeId,
             sessions: sessionsPayload,
@@ -5475,8 +5501,20 @@ export default function App() {
             generateBackend,
           }),
         });
-      } catch {
-        /* non-fatal */
+        const nextRev = revisionFromWorkspaceResponse(putMeta.data, putMeta.etag);
+        if (nextRev != null) workspaceRevisionRef.current = nextRev;
+      } catch (err) {
+        // 412 workspace_revision_conflict / 409: re-hydrate server wins — never force-overwrite.
+        if (
+          err?.status === 412 ||
+          err?.status === 409 ||
+          err?.code === "workspace_revision_conflict" ||
+          err?.code === "workspace_conflict"
+        ) {
+          await loadWorkspaceFromServer({ authRequired: true });
+          return;
+        }
+        /* other errors non-fatal */
       }
     }, 800);
   };

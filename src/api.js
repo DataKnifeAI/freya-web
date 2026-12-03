@@ -53,6 +53,7 @@ export async function api(path, opts) {
   }
 
   const data = await res.json().catch(() => ({}));
+  const etag = res.headers.get("etag");
   if (!res.ok) {
     if (res.status === 401) {
       if (typeof window !== "undefined") {
@@ -68,8 +69,14 @@ export async function api(path, opts) {
     if (data.code) err.code = data.code;
     if (data.versionId != null) err.versionId = data.versionId;
     if (data.modelId != null) err.modelId = data.modelId;
+    if (data.revision != null) err.revision = data.revision;
     err.status = res.status;
+    err.etag = etag || null;
     throw err;
+  }
+  // Workspace (and similar) callers need ETag / status without changing default callers.
+  if (opts?.meta) {
+    return { data, etag, status: res.status };
   }
   return data;
 }

@@ -12,6 +12,38 @@ export function sessionUpdatedAtMs(entry) {
 }
 
 /**
+ * Parse workspace ETag / If-Match tokens (`"12"`, `W/"12"`, bare `12`).
+ * Returns null when missing/invalid (caller omits If-Match — legacy LWW).
+ */
+export function parseWorkspaceRevision(raw) {
+  if (raw == null) return null;
+  const token = String(raw).split(",")[0].trim();
+  if (!token || token === "*") return null;
+  const trimmed = token.replace(/^[Ww]\//, "").trim();
+  const inner = trimmed.replace(/^"/, "").replace(/"$/, "").trim();
+  if (!/^\d+$/.test(inner)) return null;
+  const n = Number(inner);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Prefer body.revision, then ETag header. */
+export function revisionFromWorkspaceResponse(data, etag) {
+  if (data != null && data.revision != null) {
+    const n = Number(data.revision);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return parseWorkspaceRevision(etag);
+}
+
+/** Strong ETag / If-Match value as freya-api expects (`"12"`). */
+export function workspaceIfMatchValue(revision) {
+  if (revision == null) return null;
+  const n = Number(revision);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return `"${n}"`;
+}
+
+/**
  * Normalize workspace `sessions` array entries into sidebar shape.
  * `makeSessionId` / `normalizeSession` are injected so App owns those helpers.
  */
