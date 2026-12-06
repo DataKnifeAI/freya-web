@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-05",
+  "channels": ["stable", "latest", "experimental"],
+  "components": {
+    "web": {
+      "repo": "DataKnifeAI/freya-web",
+      "image": "harbor.dataknife.net/library/freya-web",
+      "tags": {
+        "stable": "v0.1.15",
+        "latest": "v0.1.15",
+        "experimental": "v0.1.15"
+      }
+    },
+    "api": {
+      "repo": "DataKnifeAI/freya-api",
+      "image": "harbor.dataknife.net/library/freya-api",
+      "tags": {
+        "stable": "v0.1.12",
+        "latest": "v0.1.12",
+        "experimental": "v0.1.12"
+      }
+    },
+    "mcp": {
+      "repo": "DataKnifeAI/freya-mcp",
+      "image": "harbor.dataknife.net/library/freya-mcp",
+      "tags": {
+        "stable": "v0.1.5",
+        "latest": "v0.1.5",
+        "experimental": "v0.1.5"
+      }
+    },
+    "operator": {
+      "repo": "DataKnifeAI/freya-operator",
+      "image": "harbor.dataknife.net/library/freya-operator",
+      "tags": {
+        "stable": "v0.1.7",
+        "latest": "v0.1.7",
+        "experimental": "v0.1.7"
+      }
+    },
+    "worker": {
+      "repo": "DataKnifeAI/freya-worker",
+      "image": "harbor.dataknife.net/library/freya-diffusion-worker",
+      "tags": {
+        "stable": "v0.1.5",
+        "latest": "v0.1.5",
+        "experimental": "v0.1.5"
+      }
+    }
+  },
+  "compat": [
+    {
+      "left": "web",
+      "right": "api",
+      "rule": "semver-caret",
+      "leftRange": "^0.1",
+      "rightRange": "^0.1",
+      "onFail": "refuse"
+    },
+    {
+      "left": "mcp",
+      "right": "api",
+      "rule": "semver-caret",
+      "leftRange": "^0.1",
+      "rightRange": "^0.1",
+      "onFail": "refuse"
+    },
+    {
+      "left": "api",
+      "right": "worker",
+      "rule": "semver-caret",
+      "leftRange": "^0.1",
+      "rightRange": "^0.1",
+      "onFail": "refuse",
+      "note": "Hard incompat (outside caret window) must refuse."
+    },
+    {
+      "left": "api",
+      "right": "worker",
+      "rule": "additive-lag",
+      "leftRange": "^0.1",
+      "rightRange": "^0.1",
+      "onFail": "warn",
+      "note": "Same major.minor window but worker behind api on patch/features — warn only."
+    }
+  ],
+  "blessed": {
+    "channel": "stable",
+    "components": {
+      "web": "v0.1.15",
+      "api": "v0.1.12",
+      "mcp": "v0.1.5",
+      "operator": "v0.1.7",
+      "worker": "v0.1.5"
+    }
+  }
+}

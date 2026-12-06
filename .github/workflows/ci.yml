@@ -36,14 +36,36 @@ jobs:
       - name: Build image
         run: docker build -t freya-web:ci .
 
+  meta:
+    name: Compose + docs meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate channel manifest JSON
+        run: python3 -m json.tool channels/manifest.json >/dev/null
+
+      - name: Docs relative link check
+        run: bash scripts/check-docs-links.sh
+
+      - name: Compose config validate
+        run: |
+          set -euo pipefail
+          cp deploy/compose/.env.example deploy/compose/.env
+          docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env config >/dev/null
+          docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.gpu.yaml --env-file deploy/compose/.env config >/dev/null
+          COMPOSE_PROFILES=mcp docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env config >/dev/null
+          echo "compose config OK"
+
   push-to-gitlab:
     name: Push to GitLab
     uses: DataKnifeAI/github-workflows/.github/workflows/reusable-gitlab-mirror-push.yml@main
-    needs: [build, docker]
+    needs: [build, docker, meta]
     if: >-
       always() &&
       needs.build.result == 'success' &&
       needs.docker.result == 'success' &&
+      needs.meta.result == 'success' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main'
     secrets: inherit
     with:
