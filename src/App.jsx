@@ -15,8 +15,12 @@ import {
   routeLineForMessage,
 } from "./mockApi.js";
 import {
+  applyPendingFavoriteRemovals,
+  applyPendingSessionArchives,
+  defaultWorkspaceUiPrefs,
   mergeSessionsByUpdatedAt,
   normalizeWorkspaceSessionList,
+  normalizeWorkspaceUiPrefs,
   pickActiveSessionId,
   revisionFromWorkspaceResponse,
   sessionUpdatedAtMs,
@@ -246,6 +250,8 @@ function GuidelinesBody({ compact = false }) {
   );
 }
 const CIVITAI_SUBVIEW_STORAGE_KEY = "freya.civitaiSubview";
+/** Auth-on cache for per-user gallery/agent UI prefs (workspace `ui` when API supports it). */
+const WORKSPACE_UI_STORAGE_KEY = "freya.workspaceUi";
 /** Left cluster then Downloads (rightmost in subnav). */
 const CIVITAI_SUBVIEWS = ["search", "favorites", "installed", "downloads"];
 /** Debounce for Civitai search-as-you-type (ms). */
@@ -740,6 +746,27 @@ function persistCivitaiSubview(subview) {
     if (CIVITAI_SUBVIEWS.includes(subview)) {
       localStorage.setItem(CIVITAI_SUBVIEW_STORAGE_KEY, subview);
     }
+  } catch {
+    /* ignore */
+  }
+}
+
+function readStoredWorkspaceUi() {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_UI_STORAGE_KEY);
+    if (!raw) return defaultWorkspaceUiPrefs();
+    return normalizeWorkspaceUiPrefs(JSON.parse(raw));
+  } catch {
+    return defaultWorkspaceUiPrefs();
+  }
+}
+
+function persistWorkspaceUi(ui) {
+  try {
+    localStorage.setItem(
+      WORKSPACE_UI_STORAGE_KEY,
+      JSON.stringify(normalizeWorkspaceUiPrefs(ui)),
+    );
   } catch {
     /* ignore */
   }
@@ -4318,7 +4345,8 @@ export default function App() {
   const [useWorkerUrlOverride, setUseWorkerUrlOverride] = useState(false);
   const [workerStats, setWorkerStats] = useState(null);
   const [workerCtlBusy, setWorkerCtlBusy] = useState(false);
-  const [civitaiQ, setCivitaiQ] = useState("");
+  const [bootUiPrefs] = useState(readStoredWorkspaceUi);
+  const [civitaiQ, setCivitaiQ] = useState(() => bootUiPrefs.search.query || "");
   const [civitaiSearchLimit, setCivitaiSearchLimit] = useState(readCivitaiSearchLimit);
   const [civitaiSearchMore, setCivitaiSearchMore] = useState(false);
   const civitaiSearchSentinelRef = useRef(null);
@@ -4333,20 +4361,25 @@ export default function App() {
   const enrichTimerRef = useRef(null);
   const lastSucceededJobIdsRef = useRef(new Set());
   const [civitaiItems, setCivitaiItems] = useState([]);
-  const [searchQueryLocal, setSearchQueryLocal] = useState("");
-  const [searchAuthors, setSearchAuthors] = useState([]);
-  const [searchTags, setSearchTags] = useState([]);
-  const [searchTypesFilter, setSearchTypesFilter] = useState([]);
-  const [searchModels, setSearchModels] = useState([]);
-  const [searchSortLocal, setSearchSortLocal] = useState("downloads");
-  const [searchGroupBy, setSearchGroupBy] = useState("none");
-  const [favoritesQuery, setFavoritesQuery] = useState("");
-  const [favoritesAuthors, setFavoritesAuthors] = useState([]);
-  const [favoritesTags, setFavoritesTags] = useState([]);
-  const [favoritesTypesFilter, setFavoritesTypesFilter] = useState([]);
-  const [favoritesModels, setFavoritesModels] = useState([]);
-  const [favoritesSort, setFavoritesSort] = useState("date");
-  const [favoritesGroupBy, setFavoritesGroupBy] = useState("none");
+  const [searchQueryLocal, setSearchQueryLocal] = useState(
+    () => bootUiPrefs.search.query || "",
+  );
+  const [searchAuthors, setSearchAuthors] = useState(() => bootUiPrefs.search.authors);
+  const [searchTags, setSearchTags] = useState(() => bootUiPrefs.search.tags);
+  const [searchTypesFilter, setSearchTypesFilter] = useState(() => bootUiPrefs.search.types);
+  const [searchModels, setSearchModels] = useState(() => bootUiPrefs.search.models);
+  const [searchSortLocal, setSearchSortLocal] = useState(() => bootUiPrefs.search.sort);
+  const [searchGroupBy, setSearchGroupBy] = useState(() => bootUiPrefs.search.groupBy);
+  const [favoritesQuery, setFavoritesQuery] = useState(() => bootUiPrefs.favorites.query || "");
+  const [favoritesAuthors, setFavoritesAuthors] = useState(() => bootUiPrefs.favorites.authors);
+  const [favoritesTags, setFavoritesTags] = useState(() => bootUiPrefs.favorites.tags);
+  const [favoritesTypesFilter, setFavoritesTypesFilter] = useState(
+    () => bootUiPrefs.favorites.types,
+  );
+  const [favoritesModels, setFavoritesModels] = useState(() => bootUiPrefs.favorites.models);
+  const [favoritesSort, setFavoritesSort] = useState(() => bootUiPrefs.favorites.sort);
+  const [favoritesGroupBy, setFavoritesGroupBy] = useState(() => bootUiPrefs.favorites.groupBy);
+  // Installed filters stay device-local / per-worker — not part of per-user workspace ui.
   const [installedQuery, setInstalledQuery] = useState("");
   const [installedAuthors, setInstalledAuthors] = useState([]);
   const [installedTags, setInstalledTags] = useState([]);
@@ -4354,16 +4387,20 @@ export default function App() {
   const [installedModels, setInstalledModels] = useState([]);
   const [installedSort, setInstalledSort] = useState("date");
   const [installedGroupBy, setInstalledGroupBy] = useState("type");
-  const [galleryQuery, setGalleryQuery] = useState("");
-  const [galleryAuthors, setGalleryAuthors] = useState([]);
-  const [galleryTags, setGalleryTags] = useState([]);
-  const [galleryTypesFilter, setGalleryTypesFilter] = useState([]);
-  const [galleryModels, setGalleryModels] = useState([]);
-  const [gallerySort, setGallerySort] = useState("date");
-  const [galleryGroupBy, setGalleryGroupBy] = useState("none");
-  const [civitaiSubview, setCivitaiSubviewState] = useState(readStoredCivitaiSubview);
+  const [galleryQuery, setGalleryQuery] = useState(() => bootUiPrefs.gallery.query || "");
+  const [galleryAuthors, setGalleryAuthors] = useState(() => bootUiPrefs.gallery.authors);
+  const [galleryTags, setGalleryTags] = useState(() => bootUiPrefs.gallery.tags);
+  const [galleryTypesFilter, setGalleryTypesFilter] = useState(() => bootUiPrefs.gallery.types);
+  const [galleryModels, setGalleryModels] = useState(() => bootUiPrefs.gallery.models);
+  const [gallerySort, setGallerySort] = useState(() => bootUiPrefs.gallery.sort);
+  const [galleryGroupBy, setGalleryGroupBy] = useState(() => bootUiPrefs.gallery.groupBy);
+  const [civitaiSubview, setCivitaiSubviewState] = useState(() => {
+    const fromUi = bootUiPrefs.civitaiSubview;
+    if (CIVITAI_SUBVIEWS.includes(fromUi)) return fromUi;
+    return readStoredCivitaiSubview();
+  });
   /** Agent tab: Workspace (suggestions) table, Meta, or a Civitai library subview (search stays typed). */
-  const [agentFocus, setAgentFocus] = useState("suggestions");
+  const [agentFocus, setAgentFocus] = useState(() => bootUiPrefs.agentFocus || "suggestions");
   const emptyGenMeta = () => ({
     sampler: "",
     cfg: "",
@@ -4497,6 +4534,12 @@ export default function App() {
    * Map sessionId → clear generation so a later Clear is not ack'd by an earlier PUT.
    */
   const pendingClearedSessionIdsRef = useRef(new Map());
+  /** Session archive flags pending until workspace PUT (id → archived). */
+  const pendingArchivedSessionIdsRef = useRef(new Map());
+  /** Favorite asset keys removed locally until workspace PUT. */
+  const pendingRemovedFavoriteKeysRef = useRef(new Set());
+  /** Community image favorite keys removed locally until workspace PUT. */
+  const pendingRemovedImageFavoriteKeysRef = useRef(new Set());
   /** Ids present after last successful hydrate/PUT — used to honor remote deletes. */
   const lastSyncedSessionIdsRef = useRef(new Set());
   /** Serialize workspace PUT: one in flight; queue one follow-up with latest refs. */
@@ -4514,6 +4557,7 @@ export default function App() {
     automationMode: "auto",
     guidelinesAcked: false,
     pinnedLoras: [],
+    ui: defaultWorkspaceUiPrefs(),
   });
   const [guidelinesAcked, setGuidelinesAcked] = useState(readGuidelinesAck);
   const [savedMsg, setSavedMsg] = useState("");
@@ -4853,6 +4897,7 @@ export default function App() {
         s.id === id ? { ...s, archived: !!archived, updatedAt: now } : s,
       );
     }
+    pendingArchivedSessionIdsRef.current.set(id, !!archived);
     if (archived && id === currentId) {
       const fallback = list.find((s) => s.id !== id && !s.archived);
       if (fallback) {
@@ -4868,11 +4913,13 @@ export default function App() {
       }
       setArchivedOpen(true);
       setSavedMsg("Archived.");
+      flushWorkspaceNow();
       return;
     }
     persistAll(currentId, list);
     if (archived) setArchivedOpen(true);
     setSavedMsg(archived ? "Archived." : "Unarchived.");
+    flushWorkspaceNow();
   };
 
   /** Drop the session record only. Gallery images stay; they are not owned by the session. */
@@ -4880,6 +4927,7 @@ export default function App() {
     if (!id) return;
     setConfirmDeleteId(null);
     pendingDeletedSessionIdsRef.current.add(id);
+    pendingArchivedSessionIdsRef.current.delete(id);
     const currentId = activeIdRef.current;
     let list = sessionsRef.current.filter((s) => s.id !== id);
     if (id !== currentId) {
@@ -4893,6 +4941,7 @@ export default function App() {
         if (next) applySessionEntry(next);
       }
       setSavedMsg("Deleted.");
+      flushWorkspaceNow();
       return;
     }
     const fallback = list.find((s) => !s.archived);
@@ -4907,6 +4956,7 @@ export default function App() {
       applySessionEntry(blank);
     }
     setSavedMsg("Deleted.");
+    flushWorkspaceNow();
   };
 
   const setSidebar = (open) => {
@@ -5369,8 +5419,12 @@ export default function App() {
       sessionEpochRef.current += 1;
       pendingDeletedSessionIdsRef.current = new Set();
       pendingClearedSessionIdsRef.current = new Map();
+      pendingArchivedSessionIdsRef.current = new Map();
+      pendingRemovedFavoriteKeysRef.current = new Set();
+      pendingRemovedImageFavoriteKeysRef.current = new Set();
       lastSyncedSessionIdsRef.current = new Set();
       workspaceSaveAgainRef.current = false;
+      applyWorkspaceUiPrefs(defaultWorkspaceUiPrefs());
       await refresh();
       // Only re-hydrate if refresh's styles/settings path never opened the write gate.
       if (!workspaceHydratedRef.current) {
@@ -5423,12 +5477,17 @@ export default function App() {
     sessionEpochRef.current += 1;
     pendingDeletedSessionIdsRef.current = new Set();
     pendingClearedSessionIdsRef.current = new Map();
+    pendingArchivedSessionIdsRef.current = new Map();
+    pendingRemovedFavoriteKeysRef.current = new Set();
+    pendingRemovedImageFavoriteKeysRef.current = new Set();
     lastSyncedSessionIdsRef.current = new Set();
     workspaceSaveAgainRef.current = false;
     if (workspaceSaveTimerRef.current) {
       clearTimeout(workspaceSaveTimerRef.current);
       workspaceSaveTimerRef.current = null;
     }
+    // UI prefs are per-account; do not leave prior-user filters for the next login.
+    applyWorkspaceUiPrefs(defaultWorkspaceUiPrefs());
     setStudioToken("");
     setSessionUser("");
     setSessionRole("");
@@ -5539,16 +5598,51 @@ export default function App() {
         persistGuidelinesAck();
         setGuidelinesAcked(true);
       }
-      // Server wins for favorites too — empty/absent clears prior account leftovers.
-      setFavorites(
-        Array.isArray(ws?.favorites) ? dedupeFavoriteAssets(ws.favorites) : [],
-      );
-      setImageFavorites(Array.isArray(ws?.imageFavorites) ? ws.imageFavorites : []);
+      // Server wins for favorites — then drop pending local removals until PUT.
+      let nextFavorites = Array.isArray(ws?.favorites)
+        ? dedupeFavoriteAssets(ws.favorites)
+        : [];
+      let nextImageFavorites = Array.isArray(ws?.imageFavorites) ? ws.imageFavorites : [];
+      const pendingFavKeys = pendingRemovedFavoriteKeysRef.current;
+      const pendingImgKeys = pendingRemovedImageFavoriteKeysRef.current;
+      let pendingFavNeedsSave = false;
+      if (pendingFavKeys.size) {
+        const filtered = applyPendingFavoriteRemovals(
+          nextFavorites,
+          pendingFavKeys,
+          favoriteAssetKeys,
+        );
+        if (filtered.length !== nextFavorites.length) pendingFavNeedsSave = true;
+        nextFavorites = filtered;
+        writeFavorites(nextFavorites);
+      } else {
+        writeFavorites(nextFavorites);
+      }
+      if (pendingImgKeys.size) {
+        const filtered = applyPendingFavoriteRemovals(
+          nextImageFavorites,
+          pendingImgKeys,
+          communityMediaKeys,
+        );
+        if (filtered.length !== nextImageFavorites.length) pendingFavNeedsSave = true;
+        nextImageFavorites = filtered;
+        writeImageFavorites(nextImageFavorites);
+      } else {
+        writeImageFavorites(nextImageFavorites);
+      }
+      setFavorites(nextFavorites);
+      setImageFavorites(nextImageFavorites);
       if (ws?.automationMode && AUTOMATION_MODES.includes(ws.automationMode)) {
         setAutomationMode(ws.automationMode);
+        try {
+          localStorage.setItem(AUTOMATION_STORAGE_KEY, ws.automationMode);
+        } catch {
+          /* ignore */
+        }
       }
       if (ws?.generateBackend === "local" || ws?.generateBackend === "cloud") {
         setGenerateBackend(ws.generateBackend);
+        persistGenerateBackend(ws.generateBackend);
       }
 
       // Missing/null sessions ≡ empty (Lee: empty server → fresh blank).
@@ -5558,19 +5652,32 @@ export default function App() {
       }
       const serverSessions = Array.isArray(ws?.sessions) ? ws.sessions : [];
       let syncedFromServer = [];
-      let pendingClearNeedsSave = false;
+      let pendingMutationNeedsSave = pendingFavNeedsSave;
       if (serverSessions.length) {
         let list = normalizeWorkspaceSessionList(serverSessions, {
           makeSessionId,
           normalizeSession,
         });
+        // Pending deletes: keep out of the hydrated list until PUT lands.
+        const pendingDeletes = pendingDeletedSessionIdsRef.current;
+        if (pendingDeletes.size) {
+          const before = list.length;
+          list = list.filter((entry) => entry?.id && !pendingDeletes.has(entry.id));
+          if (list.length !== before) pendingMutationNeedsSave = true;
+          for (const id of [...pendingDeletes]) {
+            if (!serverSessions.some((s) => s?.id === id) && !list.some((s) => s?.id === id)) {
+              // Already gone on server — clear pending.
+              pendingDeletes.delete(id);
+            }
+          }
+        }
         // Conversation Clear during/before hydrate: keep empty history local until PUT.
         const pendingClears = pendingClearedSessionIdsRef.current;
         if (pendingClears.size) {
           const stamp = new Date().toISOString();
           list = list.map((entry) => {
             if (!entry?.id || !pendingClears.has(entry.id)) return entry;
-            pendingClearNeedsSave = true;
+            pendingMutationNeedsSave = true;
             return withClearedConversation(entry, {
               now: stamp,
               emptySession: emptySession(),
@@ -5580,6 +5687,17 @@ export default function App() {
             if (!list.some((s) => s.id === id)) pendingClears.delete(id);
           }
         }
+        // Pending archive flags after server-wins replace.
+        if (pendingArchivedSessionIdsRef.current.size) {
+          const before = list.map((s) => !!s.archived).join(",");
+          list = applyPendingSessionArchives(list, pendingArchivedSessionIdsRef.current);
+          const after = list.map((s) => !!s.archived).join(",");
+          if (before !== after) pendingMutationNeedsSave = true;
+        }
+        if (!list.length) {
+          const blank = blankSessionEntry();
+          list = [blank];
+        }
         const activeId = pickActiveSessionId(ws.activeSessionId, list);
         sessionsRef.current = list;
         activeIdRef.current = activeId;
@@ -5588,7 +5706,9 @@ export default function App() {
         persistSessionsStore(activeId, list);
         const active = list.find((s) => s.id === activeId) || list[0];
         if (active) applySessionEntry(active);
-        syncedFromServer = list;
+        syncedFromServer = list.filter(
+          (s) => s?.id && !pendingDeletedSessionIdsRef.current.has(s.id),
+        );
       } else {
         // Fresh blank is local-only until the first successful PUT — not "synced".
         const blank = blankSessionEntry();
@@ -5600,16 +5720,34 @@ export default function App() {
         applySessionEntry(blank);
         syncedFromServer = [];
         pendingClearedSessionIdsRef.current = new Map();
+        pendingArchivedSessionIdsRef.current = new Map();
+        pendingDeletedSessionIdsRef.current = new Set();
+        pendingRemovedFavoriteKeysRef.current = new Set();
+        pendingRemovedImageFavoriteKeysRef.current = new Set();
       }
 
       if (stale()) return false;
 
+      // Apply after session restore so workspace search/filters are not overwritten
+      // by applySessionEntry's civitaiQuery. Explicit session switches keep their own behavior.
+      if (ws != null && "ui" in ws) {
+        if (ws.ui != null) {
+          applyWorkspaceUiPrefs(normalizeWorkspaceUiPrefs(ws.ui));
+        } else {
+          // Explicit null/empty ui from server — reset to defaults (avoid prior-account cache).
+          applyWorkspaceUiPrefs(defaultWorkspaceUiPrefs());
+        }
+      }
+
       if (ws?.studio) {
-        applyStudioFromSettings({ studio: ws.studio });
+        applyStudioFromSettings(
+          { studio: ws.studio },
+          { bearer: bearerAtStart, applyGeneration: true },
+        );
       }
       // Studio pins can re-enter a cleared session — re-assert empty only for pending Clears.
       let activeWasCleared = false;
-      if (pendingClearNeedsSave && pendingClearedSessionIdsRef.current.size) {
+      if (pendingClearedSessionIdsRef.current.size) {
         const stamp = new Date().toISOString();
         const pendingClears = pendingClearedSessionIdsRef.current;
         const list = sessionsRef.current.map((entry) => {
@@ -5631,13 +5769,12 @@ export default function App() {
       }
       workspaceRevisionRef.current = rev != null ? rev : null;
       hydratedBearerRef.current = bearerAtStart;
-      pendingDeletedSessionIdsRef.current = new Set();
       lastSyncedSessionIdsRef.current = new Set(
         syncedFromServer.map((s) => s?.id).filter(Boolean),
       );
       workspaceHydratedRef.current = true;
       workspaceHydrateSuccessCountRef.current += 1;
-      if (pendingClearNeedsSave) {
+      if (pendingMutationNeedsSave) {
         // Prefer hydrated studio/favorites in the immediate flush — React has not
         // committed setState into workspacePayloadRef yet.
         const studio = ws?.studio && typeof ws.studio === "object" ? ws.studio : {};
@@ -5676,6 +5813,7 @@ export default function App() {
         const sessionPins = Array.isArray(activeRow?.session?.pinnedLoras)
           ? activeRow.session.pinnedLoras.filter(isPinnableAsset)
           : [];
+        const ui = buildWorkspaceUiPrefs();
         workspacePayloadRef.current = {
           favorites: favs,
           imageFavorites: imgFavs,
@@ -5692,7 +5830,9 @@ export default function App() {
             : studioHasPins
               ? studioPins
               : sessionPins,
+          ui,
         };
+
         queueMicrotask(() => flushWorkspaceSaveRef.current?.());
       }
       return true;
@@ -5754,6 +5894,11 @@ export default function App() {
       // Snapshot Conversation Clears for THIS PUT only (id → generation).
       const clearGensAtStart = new Map(pendingClearedSessionIdsRef.current);
       const preferLocalIds = new Set(clearGensAtStart.keys());
+      // Archives are flag-only: do not preferLocalIds (would overwrite newer remote messages).
+      const archivedSnapshot = new Map(pendingArchivedSessionIdsRef.current);
+      const pendingFavKeys = new Set(pendingRemovedFavoriteKeysRef.current);
+      const pendingImgKeys = new Set(pendingRemovedImageFavoriteKeysRef.current);
+
       const lastSynced = lastSyncedSessionIdsRef.current;
       const payload = workspacePayloadRef.current;
 
@@ -5786,6 +5931,8 @@ export default function App() {
               lastSyncedIds: lastSynced,
               preferLocalIds,
             });
+            // Overlay archive visibility after merge so newer remote messages survive.
+            sessionsPayload = applyPendingSessionArchives(sessionsPayload, archivedSnapshot);
             if (!sessionsPayload.some((s) => s.id === activeId)) {
               activeId =
                 pickActiveSessionId(remote.activeSessionId, sessionsPayload) ||
@@ -5810,12 +5957,14 @@ export default function App() {
           if (excludeIds.size) {
             sessionsPayload = sessionsPayload.filter((s) => s?.id && !excludeIds.has(s.id));
           }
+          sessionsPayload = applyPendingSessionArchives(sessionsPayload, archivedSnapshot);
         }
       } catch {
         /* GET failed: PUT local snapshot with last known If-Match */
         if (excludeIds.size) {
           sessionsPayload = sessionsPayload.filter((s) => s?.id && !excludeIds.has(s.id));
         }
+        sessionsPayload = applyPendingSessionArchives(sessionsPayload, archivedSnapshot);
       }
       if (!mergeOk) return;
       if (!stillSameAccount() || !workspaceHydratedRef.current) return;
@@ -5827,6 +5976,18 @@ export default function App() {
       const generationForPut =
         genMetaBearerRef.current === bearerAtStart ? genMetaRef.current || {} : {};
 
+      const favoritesForPut = applyPendingFavoriteRemovals(
+        payload.favorites,
+        pendingFavKeys,
+        favoriteAssetKeys,
+      );
+      const imageFavoritesForPut = applyPendingFavoriteRemovals(
+        payload.imageFavorites,
+        pendingImgKeys,
+        communityMediaKeys,
+      );
+      const uiForPut = normalizeWorkspaceUiPrefs(payload.ui || buildWorkspaceUiPrefs());
+
       const putMeta = await api("/v1/me/workspace", {
         method: "PUT",
         meta: true,
@@ -5835,13 +5996,15 @@ export default function App() {
         body: JSON.stringify({
           activeSessionId: activeId,
           sessions: sessionsPayload,
-          favorites: payload.favorites,
-          imageFavorites: payload.imageFavorites,
+          favorites: favoritesForPut,
+          imageFavorites: imageFavoritesForPut,
+          // Opaque per-user gallery/agent UI. freya-api must persist `ui` (see PR).
+          ui: uiForPut,
           studio: {
             generateBackend: payload.generateBackend,
             videoModel: payload.videoModel,
             automationMode: payload.automationMode,
-            favorites: payload.favorites,
+            favorites: favoritesForPut,
             pinnedLoras: payload.pinnedLoras || [],
             generation: generationForPut,
           },
@@ -5860,6 +6023,25 @@ export default function App() {
           pendingClearedSessionIdsRef.current.delete(id);
         }
       }
+      // Only drop archive markers that still match the snapshot we just PUT.
+      for (const [id, archived] of archivedSnapshot) {
+        if (pendingArchivedSessionIdsRef.current.get(id) === archived) {
+          pendingArchivedSessionIdsRef.current.delete(id);
+        }
+      }
+      for (const key of pendingFavKeys) {
+        if (pendingRemovedFavoriteKeysRef.current.has(key)) {
+          pendingRemovedFavoriteKeysRef.current.delete(key);
+        }
+      }
+      for (const key of pendingImgKeys) {
+        if (pendingRemovedImageFavoriteKeysRef.current.has(key)) {
+          pendingRemovedImageFavoriteKeysRef.current.delete(key);
+        }
+      }
+      // Do not rewrite freya.workspaceUi from the PUT snapshot — a newer local
+      // edit may already be cached by the payload effect while this request flew.
+
       // Reconcile against the *latest* working list. Preserve mid-flight creates
       // and edits; apply merged payload when the local row did not change during
       // the request; never revive ids still in pendingDeletedSessionIdsRef.
@@ -6020,6 +6202,16 @@ export default function App() {
     }, 800);
   };
 
+  /** Auth-on: skip debounce so destructive mutations survive refresh hydrate. */
+  const flushWorkspaceNow = () => {
+    if (mock || !userAuthEnabled || !hasBrowserBearer()) return;
+    if (workspaceSaveTimerRef.current) {
+      clearTimeout(workspaceSaveTimerRef.current);
+      workspaceSaveTimerRef.current = null;
+    }
+    void flushWorkspaceSaveRef.current?.();
+  };
+
   useEffect(() => {
     if (userAuthEnabled && !isAdmin && ADMIN_ONLY_TABS.has(tab)) {
       setTab("agent");
@@ -6028,6 +6220,8 @@ export default function App() {
 
   // Keep save payload fields current for queued follow-up flushes.
   useEffect(() => {
+    const ui = buildWorkspaceUiPrefs();
+    persistWorkspaceUi(ui);
     workspacePayloadRef.current = {
       favorites,
       imageFavorites,
@@ -6036,6 +6230,7 @@ export default function App() {
       automationMode,
       guidelinesAcked,
       pinnedLoras: session?.pinnedLoras || [],
+      ui,
     };
   }, [
     favorites,
@@ -6045,6 +6240,29 @@ export default function App() {
     automationMode,
     guidelinesAcked,
     session?.pinnedLoras,
+    agentFocus,
+    civitaiSubview,
+    galleryQuery,
+    galleryAuthors,
+    galleryTags,
+    galleryTypesFilter,
+    galleryModels,
+    gallerySort,
+    galleryGroupBy,
+    favoritesQuery,
+    favoritesAuthors,
+    favoritesTags,
+    favoritesTypesFilter,
+    favoritesModels,
+    favoritesSort,
+    favoritesGroupBy,
+    searchQueryLocal,
+    searchAuthors,
+    searchTags,
+    searchTypesFilter,
+    searchModels,
+    searchSortLocal,
+    searchGroupBy,
   ]);
 
   // Cross-tab bearer change: invalidate hydrate (storage events fire in other tabs only).
@@ -6059,7 +6277,11 @@ export default function App() {
       workspaceSaveAgainRef.current = false;
       pendingDeletedSessionIdsRef.current = new Set();
       pendingClearedSessionIdsRef.current = new Map();
+      pendingArchivedSessionIdsRef.current = new Map();
+      pendingRemovedFavoriteKeysRef.current = new Set();
+      pendingRemovedImageFavoriteKeysRef.current = new Set();
       lastSyncedSessionIdsRef.current = new Set();
+      applyWorkspaceUiPrefs(defaultWorkspaceUiPrefs());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -6078,6 +6300,31 @@ export default function App() {
     generateBackend,
     guidelinesAcked,
     session?.pinnedLoras,
+    agentFocus,
+    civitaiSubview,
+    galleryQuery,
+    galleryAuthors,
+    galleryTags,
+    galleryTypesFilter,
+    galleryModels,
+    gallerySort,
+    galleryGroupBy,
+    favoritesQuery,
+    favoritesAuthors,
+    favoritesTags,
+    favoritesTypesFilter,
+    favoritesModels,
+    favoritesSort,
+    favoritesGroupBy,
+    searchQueryLocal,
+    searchAuthors,
+    searchTags,
+    searchTypesFilter,
+    searchModels,
+    searchSortLocal,
+    searchGroupBy,
+    genMeta,
+    videoModel,
   ]);
 
   const refreshAdminUsers = async () => {
@@ -6102,15 +6349,26 @@ export default function App() {
   const isFavorite = (item) => favorites.some((f) => favoriteAssetsMatch(f, item));
 
   const toggleFavorite = (item) => {
-    setFavorites((prev) => {
-      const exists = prev.some((f) => favoriteAssetsMatch(f, item));
-      const next = exists
-        ? prev.filter((f) => !favoriteAssetsMatch(f, item))
-        : dedupeFavoriteAssets([favoriteRecordFromItem(item), ...prev]).slice(0, 200);
-      writeFavorites(next);
-      void persistStudio({ favorites: next });
-      return next;
-    });
+    // Compute from the payload ref so a deferred setState updater cannot race flush.
+    const prev = Array.isArray(workspacePayloadRef.current.favorites)
+      ? workspacePayloadRef.current.favorites
+      : favorites;
+    const exists = prev.some((f) => favoriteAssetsMatch(f, item));
+    const next = exists
+      ? prev.filter((f) => !favoriteAssetsMatch(f, item))
+      : dedupeFavoriteAssets([favoriteRecordFromItem(item), ...prev]).slice(0, 200);
+    writeFavorites(next);
+    void persistStudio({ favorites: next });
+    for (const key of favoriteAssetKeys(item)) {
+      if (exists) pendingRemovedFavoriteKeysRef.current.add(key);
+      else pendingRemovedFavoriteKeysRef.current.delete(key);
+    }
+    workspacePayloadRef.current = {
+      ...workspacePayloadRef.current,
+      favorites: next,
+    };
+    setFavorites(next);
+    flushWorkspaceNow();
   };
 
   const closeCivitaiDetail = () => {
@@ -6511,12 +6769,81 @@ export default function App() {
     }
   };
 
-  const applyStudioFromSettings = (st) => {
+  const applyWorkspaceUiPrefs = (uiRaw) => {
+    const ui = normalizeWorkspaceUiPrefs(uiRaw);
+    persistWorkspaceUi(ui);
+    setAgentFocus(ui.agentFocus || "suggestions");
+    if (CIVITAI_SUBVIEWS.includes(ui.civitaiSubview)) {
+      setCivitaiSubviewState(ui.civitaiSubview);
+      persistCivitaiSubview(ui.civitaiSubview);
+    }
+    setGalleryQuery(ui.gallery.query || "");
+    setGalleryAuthors(ui.gallery.authors || []);
+    setGalleryTags(ui.gallery.tags || []);
+    setGalleryTypesFilter(ui.gallery.types || []);
+    setGalleryModels(ui.gallery.models || []);
+    setGallerySort(ui.gallery.sort || "date");
+    setGalleryGroupBy(ui.gallery.groupBy || "none");
+    setFavoritesQuery(ui.favorites.query || "");
+    setFavoritesAuthors(ui.favorites.authors || []);
+    setFavoritesTags(ui.favorites.tags || []);
+    setFavoritesTypesFilter(ui.favorites.types || []);
+    setFavoritesModels(ui.favorites.models || []);
+    setFavoritesSort(ui.favorites.sort || "date");
+    setFavoritesGroupBy(ui.favorites.groupBy || "none");
+    setSearchQueryLocal(ui.search.query || "");
+    setSearchAuthors(ui.search.authors || []);
+    setSearchTags(ui.search.tags || []);
+    setSearchTypesFilter(ui.search.types || []);
+    setSearchModels(ui.search.models || []);
+    setSearchSortLocal(ui.search.sort || "downloads");
+    setSearchGroupBy(ui.search.groupBy || "none");
+    setCivitaiQ(ui.search.query || "");
+  };
+
+  const buildWorkspaceUiPrefs = () =>
+    normalizeWorkspaceUiPrefs({
+      agentFocus,
+      civitaiSubview,
+      gallery: {
+        query: galleryQuery,
+        authors: galleryAuthors,
+        tags: galleryTags,
+        types: galleryTypesFilter,
+        models: galleryModels,
+        sort: gallerySort,
+        groupBy: galleryGroupBy,
+      },
+      favorites: {
+        query: favoritesQuery,
+        authors: favoritesAuthors,
+        tags: favoritesTags,
+        types: favoritesTypesFilter,
+        models: favoritesModels,
+        sort: favoritesSort,
+        groupBy: favoritesGroupBy,
+      },
+      search: {
+        query: searchQueryLocal,
+        authors: searchAuthors,
+        tags: searchTags,
+        types: searchTypesFilter,
+        models: searchModels,
+        sort: searchSortLocal,
+        groupBy: searchGroupBy,
+      },
+    });
+
+  const applyStudioFromSettings = (st, opts = {}) => {
     const s = st?.studio;
     if (!s || typeof s !== "object") return;
     if (Array.isArray(s.favorites)) {
-      setFavorites(s.favorites);
-      writeFavorites(s.favorites);
+      const pending = pendingRemovedFavoriteKeysRef.current;
+      const next = pending.size
+        ? applyPendingFavoriteRemovals(s.favorites, pending, favoriteAssetKeys)
+        : s.favorites;
+      setFavorites(next);
+      writeFavorites(next);
     }
     if (Array.isArray(s.pinnedLoras)) {
       setSession((prev) => ({
@@ -6554,6 +6881,15 @@ export default function App() {
         /* ignore */
       }
     }
+    // Per-user generation settings from workspace studio (auth-on SoT).
+    // Only when explicitly requested — shared /v1/settings studio must not clobber.
+    if (
+      opts.applyGeneration &&
+      s.generation &&
+      typeof s.generation === "object"
+    ) {
+      applyGenMeta(s.generation, opts.bearer || readBrowserBearer());
+    }
   };
 
   const setMode = (mode) => {
@@ -6565,6 +6901,11 @@ export default function App() {
       /* ignore */
     }
     void persistStudio({ automationMode: mode });
+    workspacePayloadRef.current = {
+      ...workspacePayloadRef.current,
+      automationMode: mode,
+    };
+    flushWorkspaceNow();
   };
 
   const changeAgentModel = (id) => {
@@ -6587,6 +6928,12 @@ export default function App() {
     setVideoModel(id);
     persistModels(agentModel, imageModel, routerModel, id);
     void persistStudio({ videoModel: id });
+    // Update payload before flush — setState has not re-run the payload effect yet.
+    workspacePayloadRef.current = {
+      ...workspacePayloadRef.current,
+      videoModel: id,
+    };
+    flushWorkspaceNow();
   };
 
   const changeRouterModel = (id) => {
@@ -6615,6 +6962,11 @@ export default function App() {
     persistGenerateBackend(next);
     void persistStudio({ generateBackend: next });
     if (menuOpen === "gen-bundle") setMenuOpen(null);
+    workspacePayloadRef.current = {
+      ...workspacePayloadRef.current,
+      generateBackend: next,
+    };
+    flushWorkspaceNow();
   };
   const canAutoInstall = () => Boolean(settings?.civitaiConfigured && hasWorker());
 
@@ -6881,8 +7233,24 @@ export default function App() {
     setSession((prev) => {
       const pinnedLoras = (prev.pinnedLoras || []).filter((p) => loraKey(p) !== loraKey(item));
       void persistStudio({ pinnedLoras });
+      workspacePayloadRef.current = {
+        ...workspacePayloadRef.current,
+        pinnedLoras,
+      };
+      const id = activeIdRef.current;
+      const now = new Date().toISOString();
+      sessionsRef.current = sessionsRef.current.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              updatedAt: now,
+              session: { ...(s.session || {}), pinnedLoras },
+            }
+          : s,
+      );
       return { ...prev, pinnedLoras };
     });
+    flushWorkspaceNow();
   };
 
   const pushTurn = (text, artifactIds = []) => {
@@ -9353,8 +9721,9 @@ export default function App() {
         clearTimeout(workspaceSaveTimerRef.current);
         workspaceSaveTimerRef.current = null;
       }
+
       // Immediate PUT (skip 800ms debounce) so a refresh cannot hydrate stale history.
-      void flushWorkspaceSaveRef.current?.();
+      flushWorkspaceNow();
     }
   };
 
@@ -9689,22 +10058,32 @@ export default function App() {
     if (!item) return;
     const keys = communityMediaKeys(item);
     if (!keys.length) return;
-    setImageFavorites((prev) => {
-      const exists = prev.some((f) => communityItemsMatch(f, item));
-      const ctx = galleryContext || {
-        modelId: item.modelId ?? null,
-        modelVersionId: item.modelVersionId ?? item.modelVersionIds?.[0] ?? null,
-        name: item.modelName || "",
-      };
-      const next = exists
-        ? prev.filter((f) => !communityItemsMatch(f, item))
-        : dedupeCommunityItems([
-            communityImageFavorite(item, ctx, originForContext(ctx)),
-            ...prev,
-          ]).slice(0, 200);
-      writeImageFavorites(next);
-      return next;
-    });
+    const prev = Array.isArray(workspacePayloadRef.current.imageFavorites)
+      ? workspacePayloadRef.current.imageFavorites
+      : imageFavorites;
+    const exists = prev.some((f) => communityItemsMatch(f, item));
+    const ctx = galleryContext || {
+      modelId: item.modelId ?? null,
+      modelVersionId: item.modelVersionId ?? item.modelVersionIds?.[0] ?? null,
+      name: item.modelName || "",
+    };
+    const next = exists
+      ? prev.filter((f) => !communityItemsMatch(f, item))
+      : dedupeCommunityItems([
+          communityImageFavorite(item, ctx, originForContext(ctx)),
+          ...prev,
+        ]).slice(0, 200);
+    writeImageFavorites(next);
+    for (const key of keys) {
+      if (exists) pendingRemovedImageFavoriteKeysRef.current.add(key);
+      else pendingRemovedImageFavoriteKeysRef.current.delete(key);
+    }
+    workspacePayloadRef.current = {
+      ...workspacePayloadRef.current,
+      imageFavorites: next,
+    };
+    setImageFavorites(next);
+    flushWorkspaceNow();
   };
 
   const metaField = (item, key) => {

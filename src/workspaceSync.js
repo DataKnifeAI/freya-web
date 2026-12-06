@@ -192,3 +192,141 @@ export function pickActiveSessionId(activeSessionId, list) {
   }
   return list[0].id;
 }
+
+/** Default per-user UI prefs (gallery + agent). Installed-* filters are intentionally absent. */
+export function defaultWorkspaceUiPrefs() {
+  return {
+    agentFocus: "suggestions",
+    civitaiSubview: "search",
+    gallery: {
+      query: "",
+      authors: [],
+      tags: [],
+      types: [],
+      models: [],
+      sort: "date",
+      groupBy: "none",
+    },
+    favorites: {
+      query: "",
+      authors: [],
+      tags: [],
+      types: [],
+      models: [],
+      sort: "date",
+      groupBy: "none",
+    },
+    search: {
+      query: "",
+      authors: [],
+      tags: [],
+      types: [],
+      models: [],
+      sort: "downloads",
+      groupBy: "none",
+    },
+  };
+}
+
+function normalizeStringList(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((x) => String(x || "").trim()).filter(Boolean);
+}
+
+function normalizeLibraryFilters(raw, defaults) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const sort =
+    typeof src.sort === "string" && src.sort.trim() ? src.sort.trim() : defaults.sort;
+  const groupBy =
+    typeof src.groupBy === "string" && src.groupBy.trim()
+      ? src.groupBy.trim()
+      : defaults.groupBy;
+  return {
+    query: typeof src.query === "string" ? src.query : "",
+    authors: normalizeStringList(src.authors),
+    tags: normalizeStringList(src.tags),
+    types: normalizeStringList(src.types),
+    models: normalizeStringList(src.models),
+    sort,
+    groupBy,
+  };
+}
+
+/**
+ * Normalize workspace `ui` (opaque client prefs).
+ * Does not include installed-* filters (per-worker, not per-user).
+ */
+export function normalizeWorkspaceUiPrefs(raw) {
+  const base = defaultWorkspaceUiPrefs();
+  const src = raw && typeof raw === "object" ? raw : {};
+  const agentFocus =
+    typeof src.agentFocus === "string" && src.agentFocus.trim()
+      ? src.agentFocus.trim()
+      : base.agentFocus;
+  const civitaiSubview =
+    typeof src.civitaiSubview === "string" && src.civitaiSubview.trim()
+      ? src.civitaiSubview.trim()
+      : base.civitaiSubview;
+  return {
+    agentFocus,
+    civitaiSubview,
+    gallery: normalizeLibraryFilters(src.gallery, base.gallery),
+    favorites: normalizeLibraryFilters(src.favorites, base.favorites),
+    search: normalizeLibraryFilters(src.search, base.search),
+  };
+}
+
+/**
+ * Re-apply pending archive flags after a server-wins hydrate.
+ * `pending` is a Map/object of sessionId → archived boolean.
+ */
+export function applyPendingSessionArchives(list, pending) {
+  const map =
+    pending instanceof Map
+      ? pending
+      : new Map(
+          Object.entries(pending && typeof pending === "object" ? pending : {}).map(
+            ([id, archived]) => [id, !!archived],
+          ),
+        );
+  if (!map.size || !Array.isArray(list)) return Array.isArray(list) ? list : [];
+  const stamp = new Date().toISOString();
+  return list.map((entry) => {
+    if (!entry?.id || !map.has(entry.id)) return entry;
+    return {
+      ...entry,
+      archived: !!map.get(entry.id),
+      updatedAt: stamp,
+    };
+  });
+}
+
+/**
+ * Drop favorites whose keys intersect a pending-removal set (until PUT succeeds).
+ * `keysForItem(item) => string[]` is injected (App owns match keys).
+ */
+export function applyPendingFavoriteRemovals(list, pendingKeys, keysForItem) {
+  const pending =
+    pendingKeys instanceof Set
+      ? pendingKeys
+      : new Set(Array.isArray(pendingKeys) ? pendingKeys : []);
+  if (!pending.size || !Array.isArray(list)) return Array.isArray(list) ? list : [];
+  const keyFn = typeof keysForItem === "function" ? keysForItem : () => [];
+  return list.filter((item) => {
+    const keys = keyFn(item) || [];
+    return !keys.some((k) => pending.has(k));
+  });
+}
+
+/**
+ * Two-client merge sketch for opaque favorite lists: start from server (SoT on
+ * hydrate), then drop ids still pending local removal.
+ */
+export function mergeFavoritesForPut(localList, serverList, pendingRemovedKeys, keysForItem) {
+  const base = Array.isArray(serverList) ? serverList : [];
+  const local = Array.isArray(localList) ? localList : [];
+  // Prefer local snapshot when it is the intentional mutation source (removals
+  // already applied locally); still strip pending keys for race safety.
+  const source = local.length || pendingRemovedKeys?.size ? local : base;
+  return applyPendingFavoriteRemovals(source, pendingRemovedKeys, keysForItem);
+}
