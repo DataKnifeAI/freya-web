@@ -1,0 +1,31 @@
+# Optional GPU overlay for freya-worker (nvidia-container-toolkit required).
+# Prefer a prebuilt Harbor Diffusers/CUDA worker pin via FREYA_WORKER_GPU_IMAGE.
+# Local CUDA image builds live in DataKnifeAI/freya-worker — this meta path pulls pins only.
+#
+# Models: compose mounts host FREYA_MODELS_DIR → /data/models; override image CMD so clap
+# --models-dir matches that mount (worker image defaults may differ).
+#
+# Usage: make compose-up-gpu
+# Standalone GPU host: see freya-worker scripts (run-local-worker / update-local-worker)
+
+services:
+  freya-worker:
+    image: ${FREYA_WORKER_GPU_IMAGE:-harbor.dataknife.net/library/freya-diffusion-worker:latest}
+    # Align with compose.yaml volume ${FREYA_MODELS_DIR}:/data/models
+    command: ["--port", "8091", "--models-dir", "/data/models"]
+    environment:
+      FREYA_MODELS_DIR: /data/models
+      HF_HOME: /data/models/.hf-cache
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      FREYA_ENGINE_URL: http://127.0.0.1:8092
+      FREYA_ENGINE_KEEP_LOADED: ${FREYA_ENGINE_KEEP_LOADED:-0}
+      HF_TOKEN: ${HF_TOKEN:-}
+      HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${FREYA_GPU_COUNT:-1}
+              capabilities: [gpu]

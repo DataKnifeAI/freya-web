@@ -6,6 +6,8 @@ dist/
 .env
 .env.*
 !.env.example
+deploy/compose/.env
+deploy/compose/data/
 
 # Logs / OS / IDE
 *.log
