@@ -4423,6 +4423,8 @@ export default function App() {
   const genMetaRef = useRef(genMeta);
   genMetaRef.current = genMeta;
   const genMetaDirtyRef = useRef(false);
+  /** True after saveGenMeta until a workspace PUT includes that generation. */
+  const genMetaWorkspacePendingRef = useRef(false);
   /** Bearer that last successfully loaded generation-meta (omit from PUT until set). */
   const genMetaBearerRef = useRef("");
   const setCivitaiSubview = (next) => {
@@ -5339,6 +5341,7 @@ export default function App() {
     applyGenMeta(data);
     // Keep workspace studio.generation in sync so hydrate cannot restore an older value.
     if (!mock && userAuthEnabled && hasBrowserBearer()) {
+      genMetaWorkspacePendingRef.current = true;
       flushWorkspaceNow();
     }
     return data;
@@ -5429,6 +5432,7 @@ export default function App() {
       hydratedBearerRef.current = "";
       genMetaBearerRef.current = "";
       genMetaDirtyRef.current = false;
+      genMetaWorkspacePendingRef.current = false;
       {
         const cleared = emptyGenMeta();
         genMetaRef.current = cleared;
@@ -5487,6 +5491,7 @@ export default function App() {
     hydratedBearerRef.current = "";
     genMetaBearerRef.current = "";
     genMetaDirtyRef.current = false;
+    genMetaWorkspacePendingRef.current = false;
     {
       const cleared = emptyGenMeta();
       genMetaRef.current = cleared;
@@ -5763,7 +5768,13 @@ export default function App() {
       if (ws?.studio) {
         applyStudioFromSettings(
           { studio: ws.studio },
-          { bearer: bearerAtStart, applyGeneration: true },
+          {
+            bearer: bearerAtStart,
+            applyGeneration: true,
+            // Do not apply another session's studio pins onto the hydrated active row.
+            applyPins:
+              Boolean(ws.activeSessionId) && ws.activeSessionId === activeIdRef.current,
+          },
         );
       }
       // Studio pins can re-enter a cleared session — re-assert empty only for pending Clears.
@@ -5840,6 +5851,8 @@ export default function App() {
         const studioPins = studioHasPins
           ? studio.pinnedLoras.filter(isPinnableAsset)
           : null;
+        const studioActiveMatches =
+          Boolean(ws?.activeSessionId) && ws.activeSessionId === activeIdRef.current;
         const activeRow = sessionsRef.current.find((s) => s.id === activeIdRef.current);
         const sessionPins = Array.isArray(activeRow?.session?.pinnedLoras)
           ? activeRow.session.pinnedLoras.filter(isPinnableAsset)
@@ -5855,10 +5868,10 @@ export default function App() {
             modeFromWs || modeFromStudio || workspacePayloadRef.current.automationMode,
           guidelinesAcked:
             Boolean(ws?.guidelinesAck) || workspacePayloadRef.current.guidelinesAcked,
-          // Cleared active → []; explicit studio array (incl. empty) wins; else session pins.
+          // Cleared active → []; studio pins only when they belong to this active session.
           pinnedLoras: activeWasCleared
             ? []
-            : studioHasPins
+            : studioHasPins && studioActiveMatches
               ? studioPins
               : sessionPins,
           ui,
@@ -6053,6 +6066,13 @@ export default function App() {
         if (pendingClearedSessionIdsRef.current.get(id) === gen) {
           pendingClearedSessionIdsRef.current.delete(id);
         }
+      }
+      // Clear only when this PUT carried the pending generation for this bearer.
+      if (
+        genMetaWorkspacePendingRef.current &&
+        genMetaBearerRef.current === bearerAtStart
+      ) {
+        genMetaWorkspacePendingRef.current = false;
       }
       // Only drop archive markers that still match the snapshot we just PUT.
       for (const [id, archived] of archivedSnapshot) {
@@ -6311,6 +6331,7 @@ export default function App() {
       pendingArchivedSessionIdsRef.current = new Map();
       pendingRemovedFavoriteKeysRef.current = new Set();
       pendingRemovedImageFavoriteKeysRef.current = new Set();
+      genMetaWorkspacePendingRef.current = false;
       lastSyncedSessionIdsRef.current = new Set();
       applyWorkspaceUiPrefs(defaultWorkspaceUiPrefs());
     };
@@ -6876,7 +6897,7 @@ export default function App() {
       setFavorites(next);
       writeFavorites(next);
     }
-    if (Array.isArray(s.pinnedLoras)) {
+    if (Array.isArray(s.pinnedLoras) && opts.applyPins !== false) {
       setSession((prev) => ({
         ...prev,
         pinnedLoras: s.pinnedLoras.filter(isPinnableAsset),
@@ -6914,10 +6935,11 @@ export default function App() {
     }
     // Per-user generation settings from workspace studio (auth-on SoT).
     // Only when explicitly requested — shared /v1/settings studio must not clobber.
-    // Skip while a local edit is unsynced so hydrate cannot overwrite it.
+    // Skip while a local edit or saved-but-unacked workspace generation is pending.
     if (
       opts.applyGeneration &&
       !genMetaDirtyRef.current &&
+      !genMetaWorkspacePendingRef.current &&
       s.generation &&
       typeof s.generation === "object"
     ) {
@@ -7056,6 +7078,22 @@ export default function App() {
       if (!tok) throw new Error("API returned no token");
       setGeneratedToken(tok);
       setStudioToken(tok);
+      // Rotating the machine token is a same-tab account/credential change.
+      sessionEpochRef.current += 1;
+      workspaceHydratedRef.current = false;
+      workspaceRevisionRef.current = null;
+      hydratedBearerRef.current = "";
+      genMetaBearerRef.current = "";
+      genMetaDirtyRef.current = false;
+      genMetaWorkspacePendingRef.current = false;
+      workspaceSaveAgainRef.current = false;
+      pendingDeletedSessionIdsRef.current = new Set();
+      pendingClearedSessionIdsRef.current = new Map();
+      pendingArchivedSessionIdsRef.current = new Map();
+      pendingRemovedFavoriteKeysRef.current = new Set();
+      pendingRemovedImageFavoriteKeysRef.current = new Set();
+      lastSyncedSessionIdsRef.current = new Set();
+      applyWorkspaceUiPrefs(defaultWorkspaceUiPrefs());
       localStorage.setItem("freya.apiToken", tok);
       await refresh();
       flashSave(
@@ -7146,6 +7184,22 @@ export default function App() {
 
   /** Persist machine API token in this browser and reload catalogs. */
   const applyStudioToken = async () => {
+    // Same-tab token change does not fire `storage` — drop prior-account pending mutations.
+    sessionEpochRef.current += 1;
+    workspaceHydratedRef.current = false;
+    workspaceRevisionRef.current = null;
+    hydratedBearerRef.current = "";
+    genMetaBearerRef.current = "";
+    genMetaDirtyRef.current = false;
+    genMetaWorkspacePendingRef.current = false;
+    workspaceSaveAgainRef.current = false;
+    pendingDeletedSessionIdsRef.current = new Set();
+    pendingClearedSessionIdsRef.current = new Map();
+    pendingArchivedSessionIdsRef.current = new Map();
+    pendingRemovedFavoriteKeysRef.current = new Set();
+    pendingRemovedImageFavoriteKeysRef.current = new Set();
+    lastSyncedSessionIdsRef.current = new Set();
+    applyWorkspaceUiPrefs(defaultWorkspaceUiPrefs());
     persistStudioTokenLocal();
     setError("");
     setSavedMsg("");
