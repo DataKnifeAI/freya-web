@@ -6,3 +6,9 @@ node_modules
 dist
 .env
 .env.*
+deploy/compose/.env
+deploy/compose/.env.*
+deploy/compose/data
+channels
+Makefile
+scripts

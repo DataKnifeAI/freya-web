@@ -48,7 +48,7 @@ make compose-down
 
 | Service | Host port (default) | Notes |
 |---------|---------------------|--------|
-| **freya-web** (nginx UI) | **8080** | Proxies `/v1/` → `freya-api:8080` |
+| **freya-web** (nginx UI) | **127.0.0.1:8080** | Proxies `/v1/` → `freya-api:8080`. Override bind with `FREYA_UI_BIND` |
 | **freya-worker** | (not published) | API uses `http://freya-worker:8091` on the Compose network |
 | **freya-mcp** (profile `mcp`) | **127.0.0.1:8090** | Streamable HTTP at `/mcp`. Requires `FREYA_API_TOKEN` |
 | freya-api | (internal only) | Reachable as `http://freya-api:8080` on the Compose network |
@@ -101,6 +101,10 @@ make compose-up-mcp
 ## Images
 
 This repo **pulls** prebuilt Harbor images from the peel pipelines (see [GITLAB_DEPLOY.md](GITLAB_DEPLOY.md)). Override with `FREYA_*_IMAGE` in `.env` — prefer explicit `v0.1.N` tags. Current blessed peel tags live in [`channels/manifest.json`](../../channels/manifest.json).
+
+`make compose-up` / `compose-up-gpu` print the currently running service→image mapping (when containers already exist) **before** pull/recreate so you can restore pins if an interrupted update leaves a mixed stack. Prefer pinning explicit peel tags in `.env` rather than floating `:latest` for anything beyond a throwaway lab box.
+
+`make compose-up` refuses an empty or sample (`changeme`) `FREYA_ADMIN_PASSWORD`. UI bind defaults to loopback (`FREYA_UI_BIND=127.0.0.1`).
 
 | Service | Default image |
 |---------|---------------|

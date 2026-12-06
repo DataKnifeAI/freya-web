@@ -72,7 +72,17 @@
       "rule": "semver-caret",
       "leftRange": "^0.1",
       "rightRange": "^0.1",
-      "onFail": "warn"
+      "onFail": "refuse",
+      "note": "Hard incompat (outside caret window) must refuse."
+    },
+    {
+      "left": "api",
+      "right": "worker",
+      "rule": "additive-lag",
+      "leftRange": "^0.1",
+      "rightRange": "^0.1",
+      "onFail": "warn",
+      "note": "Same major.minor window but worker behind api on patch/features — warn only."
     }
   ],
   "blessed": {

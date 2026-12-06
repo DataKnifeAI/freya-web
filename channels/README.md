@@ -73,8 +73,10 @@ Harbor image names differ slightly (`freya-diffusion-worker` for worker); the `i
 |------|----------------|
 | web ↔ api | **Refuse** outside `/v1` window (`^0.1` ↔ `^0.1`) |
 | mcp ↔ api | **Refuse** MCP ahead of API; refuse breaking API with incompatible MCP when enabled |
-| api ↔ worker | **Refuse** hard incompat; **warn** on additive lag |
+| api ↔ worker | Two gates: `semver-caret` + `onFail: refuse` for hard incompat; `additive-lag` + `onFail: warn` when still in-window but worker trails |
 | operator ↔ CRD | In-cluster auto **refuses** if CRD too old (checker-enforced; not fully encoded here yet) |
+
+Do **not** collapse api↔worker into a single `onFail` value — refuse and warn are separate outcomes.
 
 ## Updating tips
 

@@ -5,40 +5,69 @@ COMPOSE_FILE ?= deploy/compose/compose.yaml
 COMPOSE_GPU_FILE ?= deploy/compose/compose.gpu.yaml
 COMPOSE_ENV ?= deploy/compose/.env
 COMPOSE := docker compose -f $(COMPOSE_FILE) --env-file $(COMPOSE_ENV)
+COMPOSE_FULL := docker compose -f $(COMPOSE_FILE) -f $(COMPOSE_GPU_FILE) --env-file $(COMPOSE_ENV)
 
-.PHONY: help compose-up compose-up-gpu compose-up-mcp compose-down compose-logs compose-ps compose-config
+.PHONY: help compose-up compose-up-gpu compose-up-mcp compose-down compose-logs compose-ps compose-config compose-print-urls compose-require-env compose-require-auth
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?##' $(MAKEFILE_LIST) | awk -F ':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
 
-compose-up: ## Pull Harbor pins + start api, web, worker
+# Read a KEY=value from COMPOSE_ENV (no export into Make recipes by --env-file alone).
+compose-env-get = $$(sed -n 's/^$(1)=//p' $(COMPOSE_ENV) 2>/dev/null | head -1 | tr -d '"' | tr -d "'" | tr -d '\r')
+
+compose-require-env: ## Fail if deploy/compose/.env is missing
 	@test -f $(COMPOSE_ENV) || (echo "Copy deploy/compose/.env.example → $(COMPOSE_ENV) and set keys"; exit 1)
+
+# Block startup when admin password is still the sample or empty (local Compose has no operator CRD).
+compose-require-auth: compose-require-env
+	@set -e; \
+	PW="$(call compose-env-get,FREYA_ADMIN_PASSWORD)"; \
+	if [ -z "$$PW" ] || [ "$$PW" = "changeme" ]; then \
+	  echo "Set a non-sample FREYA_ADMIN_PASSWORD in $(COMPOSE_ENV) before compose-up"; \
+	  exit 1; \
+	fi
+
+compose-print-urls: compose-require-env
+	@set -e; \
+	UI_PORT="$(call compose-env-get,FREYA_UI_PORT)"; \
+	UI_PORT=$${UI_PORT:-8080}; \
+	MCP_PORT="$(call compose-env-get,FREYA_MCP_PORT)"; \
+	MCP_PORT=$${MCP_PORT:-8090}; \
+	echo "UI http://127.0.0.1:$$UI_PORT  (bound loopback; worker on compose network)"; \
+	echo "Docs: docs/stack/COMPOSE.md"; \
+	if [ "$${PRINT_MCP:-0}" = "1" ]; then \
+	  echo "MCP http://127.0.0.1:$$MCP_PORT/mcp"; \
+	fi
+
+compose-up: compose-require-auth ## Pull Harbor pins + start api, web, worker
+	@echo "Recording current images (if any) for rollback notes:"
+	@$(COMPOSE) ps --format '{{.Service}} {{.Image}}' 2>/dev/null || true
 	$(COMPOSE) pull
 	$(COMPOSE) up -d
-	@echo "UI http://127.0.0.1:$${FREYA_UI_PORT:-8080}  (worker on compose network)"
-	@echo "Docs: docs/stack/COMPOSE.md"
+	@$(MAKE) --no-print-directory compose-print-urls
 
-compose-up-gpu: ## Compose + NVIDIA GPU worker (requires FREYA_WORKER_GPU_IMAGE)
-	@test -f $(COMPOSE_ENV) || (echo "Copy deploy/compose/.env.example → $(COMPOSE_ENV) and set keys"; exit 1)
+compose-up-gpu: compose-require-auth ## Compose + NVIDIA GPU worker (requires FREYA_WORKER_GPU_IMAGE)
 	@set -e; \
-	GPU_IMG=$$(sed -n 's/^FREYA_WORKER_GPU_IMAGE=//p' $(COMPOSE_ENV) | head -1 | tr -d '"' | tr -d "'" | tr -d '\r'); \
+	GPU_IMG="$(call compose-env-get,FREYA_WORKER_GPU_IMAGE)"; \
 	if [ -z "$$GPU_IMG" ]; then \
 	  echo "Set FREYA_WORKER_GPU_IMAGE in $(COMPOSE_ENV) to a Diffusers/CUDA Harbor pin"; \
 	  exit 1; \
 	fi; \
 	echo "Using GPU worker $$GPU_IMG"; \
-	docker compose -f $(COMPOSE_FILE) -f $(COMPOSE_GPU_FILE) --env-file $(COMPOSE_ENV) pull && \
-	docker compose -f $(COMPOSE_FILE) -f $(COMPOSE_GPU_FILE) --env-file $(COMPOSE_ENV) up -d
-	@echo "UI http://127.0.0.1:$${FREYA_UI_PORT:-8080}  worker GPU overlay"
+	echo "Recording current images (if any) for rollback notes:"; \
+	$(COMPOSE_FULL) ps --format '{{.Service}} {{.Image}}' 2>/dev/null || true; \
+	$(COMPOSE_FULL) pull && \
+	$(COMPOSE_FULL) up -d
+	@$(MAKE) --no-print-directory compose-print-urls
 
-compose-up-mcp: ## Compose + optional freya-mcp (:8090)
-	@test -f $(COMPOSE_ENV) || (echo "Copy deploy/compose/.env.example → $(COMPOSE_ENV) and set keys"; exit 1)
-	COMPOSE_PROFILES=mcp $(COMPOSE) pull
-	COMPOSE_PROFILES=mcp $(COMPOSE) up -d
-	@echo "UI :8080  MCP http://127.0.0.1:$${FREYA_MCP_PORT:-8090}/mcp"
+compose-up-mcp: compose-require-auth ## Compose + optional freya-mcp (:8090); does not recreate GPU worker
+	@# --no-recreate keeps an existing GPU-overlay freya-worker; only adds freya-mcp.
+	COMPOSE_PROFILES=mcp $(COMPOSE) pull freya-mcp
+	COMPOSE_PROFILES=mcp $(COMPOSE) up -d --no-recreate
+	@PRINT_MCP=1 $(MAKE) --no-print-directory compose-print-urls
 
-compose-down: ## Stop Compose stack
-	-docker compose -f $(COMPOSE_FILE) -f $(COMPOSE_GPU_FILE) --profile mcp down
+compose-down: ## Stop Compose stack (GPU overlay + mcp profile)
+	$(COMPOSE_FULL) --profile mcp down
 
 compose-logs: ## Follow Compose logs
 	$(COMPOSE) logs -f
