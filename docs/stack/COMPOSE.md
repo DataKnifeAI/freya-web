@@ -37,12 +37,18 @@ docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env pul
 docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env up -d
 ```
 
-Stop:
+Stop (always include the MCP profile if you ever started it):
 
 ```bash
 make compose-down
-# or: docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env down
+# Direct (profile-aware — matches Make):
+docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.gpu.yaml \
+  --env-file deploy/compose/.env --profile mcp down
+# Confirm nothing still listens (especially after containing exposure):
+#   ss -ltn | grep -E ':8080|:8090'   # expect empty
 ```
+
+A plain `docker compose … down` **without** `--profile mcp` can leave `freya-mcp` running.
 
 ## Ports
 
@@ -54,6 +60,8 @@ make compose-down
 | freya-api | (internal only) | Reachable as `http://freya-api:8080` on the Compose network |
 
 Open **http://127.0.0.1:8080/** → Sign in with `FREYA_ADMIN_USER` / `FREYA_ADMIN_PASSWORD`. The API already has `FREYA_DIFFUSION_WORKER_URL=http://freya-worker:8091`. The worker port is not published on the host.
+
+**Bind / TLS:** default `FREYA_UI_BIND=127.0.0.1` keeps the UI (and proxied `/v1`) on loopback. Setting `FREYA_UI_BIND=0.0.0.0` publishes nginx’s **plain HTTP** listener on all interfaces — this Compose path does **not** terminate TLS. Do not expose that bind across an untrusted network; put TLS in front (reverse proxy / Ingress) or stay on loopback.
 
 ## Volumes / host paths
 

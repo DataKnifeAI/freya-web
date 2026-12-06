@@ -12,28 +12,31 @@ COMPOSE_FULL := docker compose -f $(COMPOSE_FILE) -f $(COMPOSE_GPU_FILE) --env-f
 help: ## Show targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?##' $(MAKEFILE_LIST) | awk -F ':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
 
-# Read a KEY=value from COMPOSE_ENV (no export into Make recipes by --env-file alone).
+# Read a KEY=value from COMPOSE_ENV (ports/messages only — auth uses Compose-resolved config).
 compose-env-get = $$(sed -n 's/^$(1)=//p' $(COMPOSE_ENV) 2>/dev/null | head -1 | tr -d '"' | tr -d "'" | tr -d '\r')
 
 compose-require-env: ## Fail if deploy/compose/.env is missing
 	@test -f $(COMPOSE_ENV) || (echo "Copy deploy/compose/.env.example → $(COMPOSE_ENV) and set keys"; exit 1)
 
-# Block startup when admin password is still the sample or empty (local Compose has no operator CRD).
+# Gate on the password Compose actually passes to freya-api (shell exports win over --env-file).
+# Never prints the secret — only pass/fail.
 compose-require-auth: compose-require-env
 	@set -e; \
-	PW="$(call compose-env-get,FREYA_ADMIN_PASSWORD)"; \
-	if [ -z "$$PW" ] || [ "$$PW" = "changeme" ]; then \
-	  echo "Set a non-sample FREYA_ADMIN_PASSWORD in $(COMPOSE_ENV) before compose-up"; \
-	  exit 1; \
-	fi
+	$(COMPOSE) config --format json | python3 -c 'import json,sys; \
+env=json.load(sys.stdin)["services"]["freya-api"].get("environment") or {}; \
+pw=env.get("FREYA_ADMIN_PASSWORD") or ""; \
+sys.exit(0 if pw and pw != "changeme" else 1)' \
+	|| { echo "Set a non-sample FREYA_ADMIN_PASSWORD (Compose-resolved for freya-api) before compose-up"; exit 1; }
 
 compose-print-urls: compose-require-env
 	@set -e; \
 	UI_PORT="$(call compose-env-get,FREYA_UI_PORT)"; \
 	UI_PORT=$${UI_PORT:-8080}; \
+	UI_BIND="$(call compose-env-get,FREYA_UI_BIND)"; \
+	UI_BIND=$${UI_BIND:-127.0.0.1}; \
 	MCP_PORT="$(call compose-env-get,FREYA_MCP_PORT)"; \
 	MCP_PORT=$${MCP_PORT:-8090}; \
-	echo "UI http://127.0.0.1:$$UI_PORT  (bound loopback; worker on compose network)"; \
+	echo "UI http://$$UI_BIND:$$UI_PORT  (worker on compose network)"; \
 	echo "Docs: docs/stack/COMPOSE.md"; \
 	if [ "$${PRINT_MCP:-0}" = "1" ]; then \
 	  echo "MCP http://127.0.0.1:$$MCP_PORT/mcp"; \
@@ -60,10 +63,14 @@ compose-up-gpu: compose-require-auth ## Compose + NVIDIA GPU worker (requires FR
 	$(COMPOSE_FULL) up -d
 	@$(MAKE) --no-print-directory compose-print-urls
 
-compose-up-mcp: compose-require-auth ## Compose + optional freya-mcp (:8090); does not recreate GPU worker
-	@# --no-recreate keeps an existing GPU-overlay freya-worker; only adds freya-mcp.
+compose-up-mcp: compose-require-auth ## Compose + freya-mcp; keep GPU worker, recreate MCP
+	@# 1) --no-recreate: bring deps without replacing an existing GPU-overlay worker
+	@# 2) --no-deps freya-mcp: allow MCP image/port/env updates without touching the worker
 	COMPOSE_PROFILES=mcp $(COMPOSE) pull freya-mcp
 	COMPOSE_PROFILES=mcp $(COMPOSE) up -d --no-recreate
+	COMPOSE_PROFILES=mcp $(COMPOSE) up -d --no-deps freya-mcp
+	@echo "Running freya-mcp image:"
+	@$(COMPOSE) ps freya-mcp --format '{{.Service}} {{.Image}}' 2>/dev/null || COMPOSE_PROFILES=mcp $(COMPOSE) ps --format '{{.Service}} {{.Image}}' | grep '^freya-mcp ' || true
 	@PRINT_MCP=1 $(MAKE) --no-print-directory compose-print-urls
 
 compose-down: ## Stop Compose stack (GPU overlay + mcp profile)
