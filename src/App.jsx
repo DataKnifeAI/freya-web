@@ -285,7 +285,7 @@ function persistCivitaiSearchLimit(n) {
   }
   return clamped;
 }
-/** Local freya-worker / freya-local-worker defaults (see .env.example, docs/LOCAL.md). */
+/** Local freya-worker / freya-local-worker defaults (see .env.example, docs/stack/LOCAL.md). */
 const DEFAULT_WORKER_HOST = "localhost";
 const DEFAULT_WORKER_PORT = "8091";
 
