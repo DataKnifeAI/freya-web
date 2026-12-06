@@ -5607,7 +5607,8 @@ export default function App() {
       if (ws?.studio) {
         applyStudioFromSettings({ studio: ws.studio });
       }
-      // Studio pins can re-enter session state after a pending Clear — re-assert empty.
+      // Studio pins can re-enter a cleared session — re-assert empty only for pending Clears.
+      let activeWasCleared = false;
       if (pendingClearNeedsSave && pendingClearedSessionIdsRef.current.size) {
         const stamp = new Date().toISOString();
         const pendingClears = pendingClearedSessionIdsRef.current;
@@ -5621,8 +5622,12 @@ export default function App() {
         sessionsRef.current = list;
         setSessions(list);
         persistSessionsStore(activeIdRef.current, list);
-        const active = list.find((s) => s.id === activeIdRef.current);
-        if (active) applySessionEntry(active);
+        activeWasCleared = pendingClears.has(activeIdRef.current);
+        // Do not re-apply an uncleared active entry — that would wipe studio pins.
+        if (activeWasCleared) {
+          const active = list.find((s) => s.id === activeIdRef.current);
+          if (active) applySessionEntry(active);
+        }
       }
       workspaceRevisionRef.current = rev != null ? rev : null;
       hydratedBearerRef.current = bearerAtStart;
@@ -5663,7 +5668,9 @@ export default function App() {
           typeof studio.videoModel === "string" && studio.videoModel.trim()
             ? studio.videoModel.trim()
             : "";
-        const activeRow = sessionsRef.current.find((s) => s.id === activeIdRef.current);
+        const studioPins = Array.isArray(studio.pinnedLoras)
+          ? studio.pinnedLoras.filter(isPinnableAsset)
+          : [];
         workspacePayloadRef.current = {
           favorites: favs,
           imageFavorites: imgFavs,
@@ -5674,7 +5681,8 @@ export default function App() {
             modeFromWs || modeFromStudio || workspacePayloadRef.current.automationMode,
           guidelinesAcked:
             Boolean(ws?.guidelinesAck) || workspacePayloadRef.current.guidelinesAcked,
-          pinnedLoras: activeRow?.session?.pinnedLoras || [],
+          // Cleared active → empty pins; otherwise keep hydrated studio pins.
+          pinnedLoras: activeWasCleared ? [] : studioPins,
         };
         queueMicrotask(() => flushWorkspaceSaveRef.current?.());
       }
@@ -9326,6 +9334,12 @@ export default function App() {
     if (!mock && userAuthEnabled && hasBrowserBearer()) {
       const prevGen = pendingClearedSessionIdsRef.current.get(id) || 0;
       pendingClearedSessionIdsRef.current.set(id, prevGen + 1);
+      // Clear() empties session pins; sync studio.pinnedLoras before the immediate PUT
+      // so React's later workspacePayloadRef effect cannot leave stale pins on this flush.
+      workspacePayloadRef.current = {
+        ...workspacePayloadRef.current,
+        pinnedLoras: [],
+      };
       if (workspaceSaveTimerRef.current) {
         clearTimeout(workspaceSaveTimerRef.current);
         workspaceSaveTimerRef.current = null;
