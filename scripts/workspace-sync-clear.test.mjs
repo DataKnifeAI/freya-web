@@ -118,4 +118,28 @@ describe("mergeSessionsByUpdatedAt + Clear", () => {
     });
     assert.deepEqual(merged[0].session.messages, []);
   });
+
+  it("clear generation ack leaves a later Clear pending", () => {
+    // Mirrors App pendingClearedSessionIdsRef: Map id → generation.
+    const pending = new Map([["example-session-a", 1]]);
+    const clearGensAtStart = new Map(pending);
+    // Second Clear during the first PUT.
+    pending.set("example-session-a", 2);
+    for (const [id, gen] of clearGensAtStart) {
+      if (pending.get(id) === gen) pending.delete(id);
+    }
+    assert.equal(pending.get("example-session-a"), 2);
+    const preferLocalIds = new Set(pending.keys());
+    const server = [
+      exampleEntry({ updatedAt: "2026-01-05T00:00:00.000Z" }),
+    ];
+    const local = [
+      withClearedConversation(exampleEntry(), {
+        now: "2026-01-04T00:00:00.000Z",
+        emptySession: emptySession(),
+      }),
+    ];
+    const merged = mergeSessionsByUpdatedAt(local, server, { preferLocalIds });
+    assert.deepEqual(merged[0].session.messages, []);
+  });
 });
