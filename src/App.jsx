@@ -4929,6 +4929,15 @@ export default function App() {
     pendingDeletedSessionIdsRef.current.add(id);
     pendingArchivedSessionIdsRef.current.delete(id);
     const currentId = activeIdRef.current;
+    const publishPinsFromEntry = (entry) => {
+      const pins = Array.isArray(entry?.session?.pinnedLoras)
+        ? entry.session.pinnedLoras.filter(isPinnableAsset)
+        : [];
+      workspacePayloadRef.current = {
+        ...workspacePayloadRef.current,
+        pinnedLoras: pins,
+      };
+    };
     let list = sessionsRef.current.filter((s) => s.id !== id);
     if (id !== currentId) {
       list = upsertSessionList(snapshotCurrent(currentId), list);
@@ -4939,6 +4948,9 @@ export default function App() {
         const next = list.find((s) => s.id === nextId);
         setActiveSessionId(nextId);
         if (next) applySessionEntry(next);
+        publishPinsFromEntry(next || list[0]);
+      } else {
+        publishPinsFromEntry(list.find((s) => s.id === currentId) || list[0]);
       }
       setSavedMsg("Deleted.");
       flushWorkspaceNow();
@@ -4949,11 +4961,13 @@ export default function App() {
       persistAll(fallback.id, list);
       setActiveSessionId(fallback.id);
       applySessionEntry(fallback);
+      publishPinsFromEntry(fallback);
     } else {
       const blank = blankSessionEntry();
       persistAll(blank.id, [blank, ...list]);
       setActiveSessionId(blank.id);
       applySessionEntry(blank);
+      publishPinsFromEntry(blank);
     }
     setSavedMsg("Deleted.");
     flushWorkspaceNow();
@@ -5323,6 +5337,10 @@ export default function App() {
       body: JSON.stringify(genMetaBody(form, extra)),
     });
     applyGenMeta(data);
+    // Keep workspace studio.generation in sync so hydrate cannot restore an older value.
+    if (!mock && userAuthEnabled && hasBrowserBearer()) {
+      flushWorkspaceNow();
+    }
     return data;
   };
 
@@ -5719,11 +5737,10 @@ export default function App() {
         persistSessionsStore(blank.id, [blank]);
         applySessionEntry(blank);
         syncedFromServer = [];
+        // Empty sessions ≠ committed favorite removals — keep removal markers.
         pendingClearedSessionIdsRef.current = new Map();
         pendingArchivedSessionIdsRef.current = new Map();
         pendingDeletedSessionIdsRef.current = new Set();
-        pendingRemovedFavoriteKeysRef.current = new Set();
-        pendingRemovedImageFavoriteKeysRef.current = new Set();
       }
 
       if (stale()) return false;
@@ -5737,6 +5754,10 @@ export default function App() {
           // Explicit null/empty ui from server — reset to defaults (avoid prior-account cache).
           applyWorkspaceUiPrefs(defaultWorkspaceUiPrefs());
         }
+      } else {
+        // API omitted ui (common until freya-api retains it) — restore cached prefs over
+        // session civitaiQuery so Search is not clobbered by applySessionEntry.
+        applyWorkspaceUiPrefs(readStoredWorkspaceUi());
       }
 
       if (ws?.studio) {
@@ -5784,7 +5805,17 @@ export default function App() {
         if (Array.isArray(studio.favorites)) {
           favs = dedupeFavoriteAssets(studio.favorites);
         }
-        const imgFavs = Array.isArray(ws?.imageFavorites) ? ws.imageFavorites : [];
+        favs = applyPendingFavoriteRemovals(
+          favs,
+          pendingRemovedFavoriteKeysRef.current,
+          favoriteAssetKeys,
+        );
+        let imgFavs = Array.isArray(ws?.imageFavorites) ? ws.imageFavorites : [];
+        imgFavs = applyPendingFavoriteRemovals(
+          imgFavs,
+          pendingRemovedImageFavoriteKeysRef.current,
+          communityMediaKeys,
+        );
         const modeFromWs =
           ws?.automationMode && AUTOMATION_MODES.includes(ws.automationMode)
             ? ws.automationMode
@@ -6883,8 +6914,10 @@ export default function App() {
     }
     // Per-user generation settings from workspace studio (auth-on SoT).
     // Only when explicitly requested — shared /v1/settings studio must not clobber.
+    // Skip while a local edit is unsynced so hydrate cannot overwrite it.
     if (
       opts.applyGeneration &&
+      !genMetaDirtyRef.current &&
       s.generation &&
       typeof s.generation === "object"
     ) {
