@@ -20,6 +20,7 @@ import {
   pickActiveSessionId,
   revisionFromWorkspaceResponse,
   sessionUpdatedAtMs,
+  withClearedConversation,
   workspaceIfMatchValue,
 } from "./workspaceSync.js";
 
@@ -4491,6 +4492,8 @@ export default function App() {
   const workspaceSuppressSaveRef = useRef(false);
   /** Session ids deleted locally; excluded from merge until a PUT succeeds. */
   const pendingDeletedSessionIdsRef = useRef(new Set());
+  /** Conversation Clear pending until workspace PUT — prefer local empty history. */
+  const pendingClearedSessionIdsRef = useRef(new Set());
   /** Ids present after last successful hydrate/PUT — used to honor remote deletes. */
   const lastSyncedSessionIdsRef = useRef(new Set());
   /** Serialize workspace PUT: one in flight; queue one follow-up with latest refs. */
@@ -5362,6 +5365,7 @@ export default function App() {
       }
       sessionEpochRef.current += 1;
       pendingDeletedSessionIdsRef.current = new Set();
+      pendingClearedSessionIdsRef.current = new Set();
       lastSyncedSessionIdsRef.current = new Set();
       workspaceSaveAgainRef.current = false;
       await refresh();
@@ -5415,6 +5419,7 @@ export default function App() {
     }
     sessionEpochRef.current += 1;
     pendingDeletedSessionIdsRef.current = new Set();
+    pendingClearedSessionIdsRef.current = new Set();
     lastSyncedSessionIdsRef.current = new Set();
     workspaceSaveAgainRef.current = false;
     if (workspaceSaveTimerRef.current) {
@@ -5550,11 +5555,28 @@ export default function App() {
       }
       const serverSessions = Array.isArray(ws?.sessions) ? ws.sessions : [];
       let syncedFromServer = [];
+      let pendingClearNeedsSave = false;
       if (serverSessions.length) {
-        const list = normalizeWorkspaceSessionList(serverSessions, {
+        let list = normalizeWorkspaceSessionList(serverSessions, {
           makeSessionId,
           normalizeSession,
         });
+        // Conversation Clear during/before hydrate: keep empty history local until PUT.
+        const pendingClears = pendingClearedSessionIdsRef.current;
+        if (pendingClears.size) {
+          const stamp = new Date().toISOString();
+          list = list.map((entry) => {
+            if (!entry?.id || !pendingClears.has(entry.id)) return entry;
+            pendingClearNeedsSave = true;
+            return withClearedConversation(entry, {
+              now: stamp,
+              emptySession: emptySession(),
+            });
+          });
+          for (const id of [...pendingClears]) {
+            if (!list.some((s) => s.id === id)) pendingClears.delete(id);
+          }
+        }
         const activeId = pickActiveSessionId(ws.activeSessionId, list);
         sessionsRef.current = list;
         activeIdRef.current = activeId;
@@ -5574,6 +5596,7 @@ export default function App() {
         persistSessionsStore(blank.id, [blank]);
         applySessionEntry(blank);
         syncedFromServer = [];
+        pendingClearedSessionIdsRef.current = new Set();
       }
 
       if (stale()) return false;
@@ -5589,6 +5612,10 @@ export default function App() {
       );
       workspaceHydratedRef.current = true;
       workspaceHydrateSuccessCountRef.current += 1;
+      if (pendingClearNeedsSave) {
+        // Persist cleared transcripts that hydrate would otherwise resurrect.
+        queueMicrotask(() => flushWorkspaceSaveRef.current?.());
+      }
       return true;
     } catch {
       // Do not clobber a hydrate that succeeded while this flight was in progress.
@@ -5645,6 +5672,8 @@ export default function App() {
       let ifMatchRev = workspaceRevisionRef.current;
       // Snapshot deletions for THIS PUT only (deletes after build stay pending).
       const excludeIds = new Set(pendingDeletedSessionIdsRef.current);
+      // Snapshot Conversation Clears for THIS PUT only.
+      const preferLocalIds = new Set(pendingClearedSessionIdsRef.current);
       const lastSynced = lastSyncedSessionIdsRef.current;
       const payload = workspacePayloadRef.current;
 
@@ -5675,6 +5704,7 @@ export default function App() {
             sessionsPayload = mergeSessionsByUpdatedAt(sessionsPayload, serverList, {
               excludeIds,
               lastSyncedIds: lastSynced,
+              preferLocalIds,
             });
             if (!sessionsPayload.some((s) => s.id === activeId)) {
               activeId =
@@ -5744,6 +5774,7 @@ export default function App() {
       const nextRev = revisionFromWorkspaceResponse(putMeta.data, putMeta.etag);
       if (nextRev != null) workspaceRevisionRef.current = nextRev;
       for (const id of excludeIds) pendingDeletedSessionIdsRef.current.delete(id);
+      for (const id of preferLocalIds) pendingClearedSessionIdsRef.current.delete(id);
       // Reconcile against the *latest* working list. Preserve mid-flight creates
       // and edits; apply merged payload when the local row did not change during
       // the request; never revive ids still in pendingDeletedSessionIdsRef.
@@ -5942,6 +5973,7 @@ export default function App() {
       genMetaBearerRef.current = "";
       workspaceSaveAgainRef.current = false;
       pendingDeletedSessionIdsRef.current = new Set();
+      pendingClearedSessionIdsRef.current = new Set();
       lastSyncedSessionIdsRef.current = new Set();
     };
     window.addEventListener("storage", onStorage);
@@ -9181,6 +9213,59 @@ export default function App() {
   };
   const clearSuggestions = clearWorkspaceInteractives;
 
+  /**
+   * Conversation Clear: empty transcript in UI + sessions list/localStorage now.
+   * Auth-on: mark pending clear and flush workspace so refresh hydrate cannot resurrect.
+   * Auth-off: device-local only (persistSessionsStore).
+   */
+  const clearConversation = () => {
+    const id = activeIdRef.current;
+    const clearedBody = emptySession();
+    const prev = sessionsRef.current.find((s) => s.id === id) || {
+      id,
+      createdAt: new Date().toISOString(),
+    };
+    const snap = withClearedConversation(
+      {
+        ...prev,
+        id,
+        title: sessionTitleFrom(prompt, clearedBody),
+        subject:
+          (clearedBody.subject || "").trim() ||
+          sessionTitleFrom(prompt, clearedBody),
+        summary:
+          (clearedBody.summary || "").trim() ||
+          sessionSubjectSummary(prompt, clearedBody).summary,
+        archived: !!prev.archived,
+        prompt,
+        result,
+        results: batchResults,
+        modelBrief,
+      },
+      { emptySession: clearedBody },
+    );
+    const list = upsertSessionList(snap);
+    sessionsRef.current = list;
+    setSessions(list);
+    persistSessionsStore(id, list);
+
+    setSession(clearedBody);
+    setPendingPlan(null);
+    setPendingQuestion(null);
+    setSessionLog([]);
+    clearSuggestions();
+
+    if (!mock && userAuthEnabled && hasBrowserBearer()) {
+      pendingClearedSessionIdsRef.current.add(id);
+      if (workspaceSaveTimerRef.current) {
+        clearTimeout(workspaceSaveTimerRef.current);
+        workspaceSaveTimerRef.current = null;
+      }
+      // Immediate PUT (skip 800ms debounce) so a refresh cannot hydrate stale history.
+      void flushWorkspaceSaveRef.current?.();
+    }
+  };
+
   const workspaceQuestionPage = workspaceQuestions[0] || null;
   const workspaceQuestionPageNum =
     workspaceQuestionTotal > 0
@@ -10671,13 +10756,7 @@ export default function App() {
               <button
                 type="button"
                 className="ghost session-clear"
-                onClick={() => {
-                  setSession(emptySession());
-                  setPendingPlan(null);
-                  setPendingQuestion(null);
-                  setSessionLog([]);
-                  clearSuggestions();
-                }}
+                onClick={clearConversation}
               >
                 Clear
               </button>
