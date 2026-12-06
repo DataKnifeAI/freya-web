@@ -1,5 +1,6 @@
 # Freya meta helpers hosted in freya-web (Compose pins + channel manifest).
 # UI build: npm ci && npm run build (see README).
+# Channel tips / compat: channels/manifest.json
 
 COMPOSE_FILE ?= deploy/compose/compose.yaml
 COMPOSE_GPU_FILE ?= deploy/compose/compose.gpu.yaml
