@@ -5668,8 +5668,13 @@ export default function App() {
           typeof studio.videoModel === "string" && studio.videoModel.trim()
             ? studio.videoModel.trim()
             : "";
-        const studioPins = Array.isArray(studio.pinnedLoras)
+        const studioHasPins = Array.isArray(studio.pinnedLoras);
+        const studioPins = studioHasPins
           ? studio.pinnedLoras.filter(isPinnableAsset)
+          : null;
+        const activeRow = sessionsRef.current.find((s) => s.id === activeIdRef.current);
+        const sessionPins = Array.isArray(activeRow?.session?.pinnedLoras)
+          ? activeRow.session.pinnedLoras.filter(isPinnableAsset)
           : [];
         workspacePayloadRef.current = {
           favorites: favs,
@@ -5681,8 +5686,12 @@ export default function App() {
             modeFromWs || modeFromStudio || workspacePayloadRef.current.automationMode,
           guidelinesAcked:
             Boolean(ws?.guidelinesAck) || workspacePayloadRef.current.guidelinesAcked,
-          // Cleared active → empty pins; otherwise keep hydrated studio pins.
-          pinnedLoras: activeWasCleared ? [] : studioPins,
+          // Cleared active → []; explicit studio array (incl. empty) wins; else session pins.
+          pinnedLoras: activeWasCleared
+            ? []
+            : studioHasPins
+              ? studioPins
+              : sessionPins,
         };
         queueMicrotask(() => flushWorkspaceSaveRef.current?.());
       }
