@@ -20,6 +20,7 @@ import {
   pickActiveSessionId,
   revisionFromWorkspaceResponse,
   sessionUpdatedAtMs,
+  withClearedConversation,
   workspaceIfMatchValue,
 } from "./workspaceSync.js";
 
@@ -4491,6 +4492,11 @@ export default function App() {
   const workspaceSuppressSaveRef = useRef(false);
   /** Session ids deleted locally; excluded from merge until a PUT succeeds. */
   const pendingDeletedSessionIdsRef = useRef(new Set());
+  /**
+   * Conversation Clear pending until workspace PUT — prefer local empty history.
+   * Map sessionId → clear generation so a later Clear is not ack'd by an earlier PUT.
+   */
+  const pendingClearedSessionIdsRef = useRef(new Map());
   /** Ids present after last successful hydrate/PUT — used to honor remote deletes. */
   const lastSyncedSessionIdsRef = useRef(new Set());
   /** Serialize workspace PUT: one in flight; queue one follow-up with latest refs. */
@@ -5362,6 +5368,7 @@ export default function App() {
       }
       sessionEpochRef.current += 1;
       pendingDeletedSessionIdsRef.current = new Set();
+      pendingClearedSessionIdsRef.current = new Map();
       lastSyncedSessionIdsRef.current = new Set();
       workspaceSaveAgainRef.current = false;
       await refresh();
@@ -5415,6 +5422,7 @@ export default function App() {
     }
     sessionEpochRef.current += 1;
     pendingDeletedSessionIdsRef.current = new Set();
+    pendingClearedSessionIdsRef.current = new Map();
     lastSyncedSessionIdsRef.current = new Set();
     workspaceSaveAgainRef.current = false;
     if (workspaceSaveTimerRef.current) {
@@ -5550,11 +5558,28 @@ export default function App() {
       }
       const serverSessions = Array.isArray(ws?.sessions) ? ws.sessions : [];
       let syncedFromServer = [];
+      let pendingClearNeedsSave = false;
       if (serverSessions.length) {
-        const list = normalizeWorkspaceSessionList(serverSessions, {
+        let list = normalizeWorkspaceSessionList(serverSessions, {
           makeSessionId,
           normalizeSession,
         });
+        // Conversation Clear during/before hydrate: keep empty history local until PUT.
+        const pendingClears = pendingClearedSessionIdsRef.current;
+        if (pendingClears.size) {
+          const stamp = new Date().toISOString();
+          list = list.map((entry) => {
+            if (!entry?.id || !pendingClears.has(entry.id)) return entry;
+            pendingClearNeedsSave = true;
+            return withClearedConversation(entry, {
+              now: stamp,
+              emptySession: emptySession(),
+            });
+          });
+          for (const id of [...pendingClears.keys()]) {
+            if (!list.some((s) => s.id === id)) pendingClears.delete(id);
+          }
+        }
         const activeId = pickActiveSessionId(ws.activeSessionId, list);
         sessionsRef.current = list;
         activeIdRef.current = activeId;
@@ -5574,12 +5599,35 @@ export default function App() {
         persistSessionsStore(blank.id, [blank]);
         applySessionEntry(blank);
         syncedFromServer = [];
+        pendingClearedSessionIdsRef.current = new Map();
       }
 
       if (stale()) return false;
 
       if (ws?.studio) {
         applyStudioFromSettings({ studio: ws.studio });
+      }
+      // Studio pins can re-enter a cleared session — re-assert empty only for pending Clears.
+      let activeWasCleared = false;
+      if (pendingClearNeedsSave && pendingClearedSessionIdsRef.current.size) {
+        const stamp = new Date().toISOString();
+        const pendingClears = pendingClearedSessionIdsRef.current;
+        const list = sessionsRef.current.map((entry) => {
+          if (!entry?.id || !pendingClears.has(entry.id)) return entry;
+          return withClearedConversation(entry, {
+            now: stamp,
+            emptySession: emptySession(),
+          });
+        });
+        sessionsRef.current = list;
+        setSessions(list);
+        persistSessionsStore(activeIdRef.current, list);
+        activeWasCleared = pendingClears.has(activeIdRef.current);
+        // Do not re-apply an uncleared active entry — that would wipe studio pins.
+        if (activeWasCleared) {
+          const active = list.find((s) => s.id === activeIdRef.current);
+          if (active) applySessionEntry(active);
+        }
       }
       workspaceRevisionRef.current = rev != null ? rev : null;
       hydratedBearerRef.current = bearerAtStart;
@@ -5589,6 +5637,64 @@ export default function App() {
       );
       workspaceHydratedRef.current = true;
       workspaceHydrateSuccessCountRef.current += 1;
+      if (pendingClearNeedsSave) {
+        // Prefer hydrated studio/favorites in the immediate flush — React has not
+        // committed setState into workspacePayloadRef yet.
+        const studio = ws?.studio && typeof ws.studio === "object" ? ws.studio : {};
+        let favs = Array.isArray(ws?.favorites)
+          ? dedupeFavoriteAssets(ws.favorites)
+          : [];
+        if (Array.isArray(studio.favorites)) {
+          favs = dedupeFavoriteAssets(studio.favorites);
+        }
+        const imgFavs = Array.isArray(ws?.imageFavorites) ? ws.imageFavorites : [];
+        const modeFromWs =
+          ws?.automationMode && AUTOMATION_MODES.includes(ws.automationMode)
+            ? ws.automationMode
+            : null;
+        const modeFromStudio =
+          studio.automationMode && AUTOMATION_MODES.includes(studio.automationMode)
+            ? studio.automationMode
+            : null;
+        const backendFromWs =
+          ws?.generateBackend === "local" || ws?.generateBackend === "cloud"
+            ? ws.generateBackend
+            : null;
+        const backendFromStudio =
+          studio.generateBackend === "local" || studio.generateBackend === "cloud"
+            ? studio.generateBackend
+            : null;
+        const videoFromStudio =
+          typeof studio.videoModel === "string" && studio.videoModel.trim()
+            ? studio.videoModel.trim()
+            : "";
+        const studioHasPins = Array.isArray(studio.pinnedLoras);
+        const studioPins = studioHasPins
+          ? studio.pinnedLoras.filter(isPinnableAsset)
+          : null;
+        const activeRow = sessionsRef.current.find((s) => s.id === activeIdRef.current);
+        const sessionPins = Array.isArray(activeRow?.session?.pinnedLoras)
+          ? activeRow.session.pinnedLoras.filter(isPinnableAsset)
+          : [];
+        workspacePayloadRef.current = {
+          favorites: favs,
+          imageFavorites: imgFavs,
+          generateBackend:
+            backendFromWs || backendFromStudio || workspacePayloadRef.current.generateBackend,
+          videoModel: videoFromStudio || workspacePayloadRef.current.videoModel,
+          automationMode:
+            modeFromWs || modeFromStudio || workspacePayloadRef.current.automationMode,
+          guidelinesAcked:
+            Boolean(ws?.guidelinesAck) || workspacePayloadRef.current.guidelinesAcked,
+          // Cleared active → []; explicit studio array (incl. empty) wins; else session pins.
+          pinnedLoras: activeWasCleared
+            ? []
+            : studioHasPins
+              ? studioPins
+              : sessionPins,
+        };
+        queueMicrotask(() => flushWorkspaceSaveRef.current?.());
+      }
       return true;
     } catch {
       // Do not clobber a hydrate that succeeded while this flight was in progress.
@@ -5645,6 +5751,9 @@ export default function App() {
       let ifMatchRev = workspaceRevisionRef.current;
       // Snapshot deletions for THIS PUT only (deletes after build stay pending).
       const excludeIds = new Set(pendingDeletedSessionIdsRef.current);
+      // Snapshot Conversation Clears for THIS PUT only (id → generation).
+      const clearGensAtStart = new Map(pendingClearedSessionIdsRef.current);
+      const preferLocalIds = new Set(clearGensAtStart.keys());
       const lastSynced = lastSyncedSessionIdsRef.current;
       const payload = workspacePayloadRef.current;
 
@@ -5675,6 +5784,7 @@ export default function App() {
             sessionsPayload = mergeSessionsByUpdatedAt(sessionsPayload, serverList, {
               excludeIds,
               lastSyncedIds: lastSynced,
+              preferLocalIds,
             });
             if (!sessionsPayload.some((s) => s.id === activeId)) {
               activeId =
@@ -5744,6 +5854,12 @@ export default function App() {
       const nextRev = revisionFromWorkspaceResponse(putMeta.data, putMeta.etag);
       if (nextRev != null) workspaceRevisionRef.current = nextRev;
       for (const id of excludeIds) pendingDeletedSessionIdsRef.current.delete(id);
+      // Ack only the Clear generation this PUT captured; a later Clear stays pending.
+      for (const [id, gen] of clearGensAtStart) {
+        if (pendingClearedSessionIdsRef.current.get(id) === gen) {
+          pendingClearedSessionIdsRef.current.delete(id);
+        }
+      }
       // Reconcile against the *latest* working list. Preserve mid-flight creates
       // and edits; apply merged payload when the local row did not change during
       // the request; never revive ids still in pendingDeletedSessionIdsRef.
@@ -5942,6 +6058,7 @@ export default function App() {
       genMetaBearerRef.current = "";
       workspaceSaveAgainRef.current = false;
       pendingDeletedSessionIdsRef.current = new Set();
+      pendingClearedSessionIdsRef.current = new Map();
       lastSyncedSessionIdsRef.current = new Set();
     };
     window.addEventListener("storage", onStorage);
@@ -9181,6 +9298,66 @@ export default function App() {
   };
   const clearSuggestions = clearWorkspaceInteractives;
 
+  /**
+   * Conversation Clear: empty transcript in UI + sessions list/localStorage now.
+   * Auth-on: mark pending clear and flush workspace so refresh hydrate cannot resurrect.
+   * Auth-off: device-local only (persistSessionsStore).
+   */
+  const clearConversation = () => {
+    const id = activeIdRef.current;
+    const clearedBody = emptySession();
+    const prev = sessionsRef.current.find((s) => s.id === id) || {
+      id,
+      createdAt: new Date().toISOString(),
+    };
+    const snap = withClearedConversation(
+      {
+        ...prev,
+        id,
+        title: sessionTitleFrom(prompt, clearedBody),
+        subject:
+          (clearedBody.subject || "").trim() ||
+          sessionTitleFrom(prompt, clearedBody),
+        summary:
+          (clearedBody.summary || "").trim() ||
+          sessionSubjectSummary(prompt, clearedBody).summary,
+        archived: !!prev.archived,
+        prompt,
+        result,
+        results: batchResults,
+        modelBrief,
+      },
+      { emptySession: clearedBody },
+    );
+    const list = upsertSessionList(snap);
+    sessionsRef.current = list;
+    setSessions(list);
+    persistSessionsStore(id, list);
+
+    setSession(clearedBody);
+    setPendingPlan(null);
+    setPendingQuestion(null);
+    setSessionLog([]);
+    clearSuggestions();
+
+    if (!mock && userAuthEnabled && hasBrowserBearer()) {
+      const prevGen = pendingClearedSessionIdsRef.current.get(id) || 0;
+      pendingClearedSessionIdsRef.current.set(id, prevGen + 1);
+      // Clear() empties session pins; sync studio.pinnedLoras before the immediate PUT
+      // so React's later workspacePayloadRef effect cannot leave stale pins on this flush.
+      workspacePayloadRef.current = {
+        ...workspacePayloadRef.current,
+        pinnedLoras: [],
+      };
+      if (workspaceSaveTimerRef.current) {
+        clearTimeout(workspaceSaveTimerRef.current);
+        workspaceSaveTimerRef.current = null;
+      }
+      // Immediate PUT (skip 800ms debounce) so a refresh cannot hydrate stale history.
+      void flushWorkspaceSaveRef.current?.();
+    }
+  };
+
   const workspaceQuestionPage = workspaceQuestions[0] || null;
   const workspaceQuestionPageNum =
     workspaceQuestionTotal > 0
@@ -10671,13 +10848,7 @@ export default function App() {
               <button
                 type="button"
                 className="ghost session-clear"
-                onClick={() => {
-                  setSession(emptySession());
-                  setPendingPlan(null);
-                  setPendingQuestion(null);
-                  setSessionLog([]);
-                  clearSuggestions();
-                }}
+                onClick={clearConversation}
               >
                 Clear
               </button>
