@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mockApi } from "../src/mockApi.js";
+import { generateOfferForTurn, mockApi } from "../src/mockApi.js";
 import {
   applyKeepGoing,
   buildForkedSession,
@@ -248,12 +248,32 @@ test("conversation clear resets persisted fork state", () => {
   assert.deepEqual(cleared.session.messages, []);
 });
 
+const DRAW_TEAPOT = "draw an example-blue-teapot in studio light";
+
 test("mock chat holds generate and returns a fork suggestion", async () => {
+  const short = longSession({ messages: [{ role: "user", content: "example-red-fox" }] });
+  const open = await mockApi("/v1/chat", {
+    method: "POST",
+    body: JSON.stringify({
+      message: DRAW_TEAPOT,
+      automationMode: "auto",
+      session: short,
+      messages: short.messages,
+      loras: [],
+    }),
+  });
+  assert.equal(open.forkSuggestion ?? null, null);
+  assert.equal(open.held, false);
+  assert.ok(
+    (open.actions || []).some((a) => a.type === "generate_image" && a.status === "executed"),
+    "a short chat should generate the same request",
+  );
+
   const session = longSession();
   const data = await mockApi("/v1/chat", {
     method: "POST",
     body: JSON.stringify({
-      message: "example-blue-teapot, studio light, photo still",
+      message: DRAW_TEAPOT,
       automationMode: "auto",
       session,
       messages: session.messages,
@@ -262,6 +282,9 @@ test("mock chat holds generate and returns a fork suggestion", async () => {
   });
   assert.ok(data.forkSuggestion, "expected forkSuggestion");
   assert.match(data.forkSuggestion.text, /new subject, example-blue-teapot/);
+  assert.equal(data.held, true);
+  assert.equal(data.forkSuggestion.heldPrompt, DRAW_TEAPOT);
+  assert.equal(data.forkSuggestion.heldModality, "picture");
   assert.equal((data.artifacts || []).length, 0);
   assert.ok(
     !(data.actions || []).some(
@@ -407,7 +430,7 @@ test("mock pin conflict returns a structured fork pause", async () => {
   const data = await mockApi("/v1/chat", {
     method: "POST",
     body: JSON.stringify({
-      message: "example-blue-teapot, studio light, photo still",
+      message: DRAW_TEAPOT,
       automationMode: "auto",
       session,
       messages: session.messages,
@@ -566,4 +589,215 @@ test("mock chat does not suggest a fork for a same-subject iterate", async () =>
     }),
   });
   assert.equal(data.forkSuggestion, null);
+});
+
+test("fronted instead-of names the replacement", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "instead of a fox, draw a teapot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+  assert.match(verdict.suggestion.newSubject, /teapot/);
+  const trailing = evaluateDrift(
+    driftInputFromChat({
+      message: "example-red-fox, no, example-blue-teapot instead",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.match(trailing.suggestion.newSubject, /example-blue-teapot/);
+});
+
+test("slot commands stay and a new subject with lighting can fork", () => {
+  const session = longSession();
+  for (const message of ["crop to the left", "set seed to 12345"]) {
+    const verdict = evaluateDrift(
+      driftInputFromChat({ message, session, messages: session.messages }),
+    );
+    assert.equal(verdict.kind, "stay", message);
+  }
+  const fork = evaluateDrift(
+    driftInputFromChat({
+      message: "draw a teapot with warmer lighting",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(fork.kind, "suggest");
+  assert.match(fork.suggestion.newSubject, /teapot/);
+});
+
+test("a series shortcut stays on the series path", async () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "Run session for: blue teapot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+  const explicit = evaluateDrift(
+    driftInputFromChat({
+      message: "new chat, run session for example-blue-teapot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(explicit.kind, "suggest");
+  const data = await mockApi("/v1/chat", {
+    method: "POST",
+    body: JSON.stringify({
+      message: "Run session for: blue teapot",
+      automationMode: "auto",
+      session,
+      messages: session.messages,
+      loras: [],
+    }),
+  });
+  assert.equal(data.forkSuggestion ?? null, null);
+  assert.ok((data.actions || []).some((a) => a.type === "run_session" && a.status === "executed"));
+});
+
+test("spaced pin names match on word boundaries", () => {
+  const { kept, skipped } = pinsForFork(
+    [{ name: "Snow Leopard Style", path: "loras/snow-leopard.safetensors" }],
+    "snow leopard",
+    "teapot",
+  );
+  assert.equal(skipped.length, 1);
+  assert.equal(kept.length, 0);
+  const hyphen = pinsForFork(
+    [{ name: "Snow Leopard Style", path: "loras/snow-leopard.safetensors" }],
+    "snow-leopard",
+    "teapot",
+  );
+  assert.equal(hyphen.skipped.length, 1);
+  const cat = pinsForFork(
+    [{ name: "cathedral-pin", path: "loras/cathedral-pin.safetensors" }],
+    "cat",
+    "teapot",
+  );
+  assert.equal(cat.skipped.length, 0);
+  assert.equal(cat.kept.length, 1);
+});
+
+test("keep going uses the held prompt and modality", () => {
+  const session = longSession();
+  session.draft.modality = "video";
+  const kept = applyKeepGoing(session, {
+    newSubject: "teapot",
+    currentSubject: "example-red-fox",
+    heldPrompt: "draw a blue teapot on a shelf",
+    heldModality: "picture",
+  });
+  assert.equal(kept.draft.prompt, "draw a blue teapot on a shelf");
+  assert.equal(kept.draft.modality, "picture");
+  assert.deepEqual(kept.draft.interview.pending, []);
+  assert.equal(kept.draft.lastArtifactId, null);
+  assert.deepEqual(kept.pinnedLoras, session.pinnedLoras);
+  const unpinned = applyKeepGoing(
+    session,
+    {
+      newSubject: "teapot",
+      currentSubject: "example-red-fox",
+      heldPrompt: "draw a blue teapot on a shelf",
+      heldModality: "picture",
+    },
+    { unpin: true },
+  );
+  assert.deepEqual(unpinned.pinnedLoras, []);
+  assert.deepEqual(unpinned.draft.loras, []);
+  const forked = buildForkedSession({
+    makeSessionId: () => "example-session-held",
+    emptySession: {
+      goal: "",
+      subject: "",
+      summary: "",
+      pinnedLoras: [],
+      turns: [],
+      messages: [],
+      sessionNote: "",
+      draft: { status: "idle", prompt: "", modality: "video" },
+    },
+    pins: [],
+    suggestion: {
+      newSubject: "teapot",
+      currentSubject: "example-red-fox",
+      heldPrompt: "draw a blue teapot on a shelf",
+      heldModality: "picture",
+    },
+  });
+  assert.equal(forked.prompt, "draw a blue teapot on a shelf");
+  assert.equal(forked.session.draft.prompt, "draw a blue teapot on a shelf");
+  assert.equal(forked.session.draft.modality, "picture");
+  assert.deepEqual(forked.session.messages, []);
+});
+
+test("workspace setting answers are not held as a new subject", async () => {
+  const session = longSession();
+  const data = await mockApi("/v1/chat", {
+    method: "POST",
+    body: JSON.stringify({
+      message: "example-setting-outdoor",
+      answeredTopic: "setting",
+      automationMode: "auto",
+      session,
+      messages: session.messages,
+      loras: [],
+    }),
+  });
+  assert.equal(data.forkSuggestion ?? null, null);
+  assert.equal(data.held, false);
+  assert.match(data.draft?.prompt || "", /example-setting-outdoor/);
+});
+
+test("a confirmed generate does not also return a fork suggestion", async () => {
+  const session = longSession();
+  const data = await mockApi("/v1/chat", {
+    method: "POST",
+    body: JSON.stringify({
+      message: DRAW_TEAPOT,
+      confirm: true,
+      automationMode: "auto",
+      session,
+      messages: session.messages,
+      loras: [],
+    }),
+  });
+  assert.equal(data.forkSuggestion ?? null, null);
+  assert.equal(data.held, false);
+  assert.ok(
+    (data.actions || []).some((a) => a.type === "generate_image" && a.status === "executed"),
+  );
+});
+
+test("a held assistant turn does not offer timeline Generate", () => {
+  const user = { role: "user", content: DRAW_TEAPOT };
+  const held = generateOfferForTurn(
+    [user, { role: "assistant", content: "This looks like a new subject.", held: true, actions: [] }],
+    1,
+  );
+  assert.equal(held, null);
+  const ordinary = generateOfferForTurn(
+    [user, { role: "assistant", content: "Ready.", actions: [] }],
+    1,
+  );
+  assert.equal(ordinary?.type, "generate_image");
+  const proposed = generateOfferForTurn(
+    [
+      user,
+      {
+        role: "assistant",
+        content: "Proposed.",
+        actions: [{ type: "generate_image", status: "proposed", args: { prompt: DRAW_TEAPOT } }],
+      },
+    ],
+    1,
+  );
+  assert.equal(proposed?.type, "generate_image");
 });

@@ -3,6 +3,8 @@
  * Fixtures stay generic (example-*). Runtime subject labels come from the session.
  */
 
+import { directMediaAsk } from "./mockApi.js";
+
 export const FORK_TURN_THRESHOLD = 12;
 export const OVERLAP_DROP = 0.2;
 const WINDOW_TURNS = 4;
@@ -64,7 +66,13 @@ function subjectOverlap(a, b) {
 }
 
 function replacementNoun(message) {
-  const lower = String(message || "").toLowerCase();
+  const raw = String(message || "");
+  const lower = raw.toLowerCase();
+  const fronted = /\binstead of\b[^,]*,\s*(.*)$/i.exec(raw);
+  if (fronted && fronted[1].trim()) {
+    const noun = headNoun(fronted[1]);
+    if (noun) return noun;
+  }
   let idx = lower.indexOf(", no,");
   let skip = 5;
   if (idx < 0) {
@@ -76,7 +84,17 @@ function replacementNoun(message) {
     skip = 8;
   }
   if (idx < 0) return "";
-  return headNoun(String(message || "").slice(idx + skip));
+  return headNoun(raw.slice(idx + skip));
+}
+
+function heldRequest(message) {
+  const ask = directMediaAsk(message);
+  const modality =
+    ask === "picture" || ask === "series" || ask === "gif" || ask === "video" ? ask : "picture";
+  return {
+    heldPrompt: String(message || "").trim(),
+    heldModality: modality,
+  };
 }
 
 function bag(list) {
@@ -156,6 +174,32 @@ function isSlotOnlyTurn(message) {
   return ["lighting", "warmer", "cooler", "pose", "crop", "weather", "seed", "wrong", "complaint"].some(
     (k) => m.includes(k),
   );
+}
+
+const SLOT_RESIDUE = new Set([
+  "left", "right", "top", "bottom", "center", "middle", "upper", "lower", "side", "set",
+]);
+
+/** Tokens left after a slot command, ignoring directions, numbers, and the slot words themselves. */
+function slotCommandResidue(message) {
+  return String(message || "")
+    .toLowerCase()
+    .split(/[^a-z0-9-]+/)
+    .map((w) => w.trim())
+    .filter(
+      (w) =>
+        w.length >= 3 &&
+        !STOP.has(w) &&
+        !SLOT_WORDS.has(w) &&
+        !SLOT_RESIDUE.has(w) &&
+        !ADJECTIVES.has(w) &&
+        !/^\d+$/.test(w),
+    );
+}
+
+/** Crop, seed, and lighting commands with no new subject noun. */
+function isPureSlotCommand(message) {
+  return isSlotOnlyTurn(message) && slotCommandResidue(message).length === 0;
 }
 
 function wantsNewChat(message) {
@@ -315,7 +359,9 @@ export function forkChips() {
   ];
 }
 
-export function buildForkSuggestion(newSubject, currentSubject, pinConflict = false) {
+export function buildForkSuggestion(newSubject, currentSubject, pinConflict = false, held = {}) {
+  const heldPrompt = String(held?.heldPrompt || "").trim();
+  const heldModality = String(held?.heldModality || "").trim().toLowerCase();
   return {
     kind: "fork",
     newSubject,
@@ -323,6 +369,8 @@ export function buildForkSuggestion(newSubject, currentSubject, pinConflict = fa
     text: forkSuggestionText(newSubject, currentSubject),
     pinConflict: Boolean(pinConflict),
     chips: forkChips(),
+    ...(heldPrompt ? { heldPrompt } : {}),
+    ...(["picture", "series", "gif", "video"].includes(heldModality) ? { heldModality } : {}),
   };
 }
 
@@ -372,6 +420,9 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
 
   const current = currentSubjectLabel(input.draftPrompt, input.goal, input.subject);
   if (!current) return { kind: "stay" };
+  // Slot edits and series shortcuts are not new subjects, even when a leftover token looks like one.
+  if (!explicitFork && isPureSlotCommand(message)) return { kind: "stay" };
+  if (!explicitFork && directMediaAsk(message) === "series") return { kind: "stay" };
 
   const newNoun = replacementNoun(message) || headNoun(message);
   const nounIsNew =
@@ -421,10 +472,13 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
   }
 
   if (pinConflicts(input.pinNames, current, newNoun) && nounIsNew && !explicitFork) {
+    const held = heldRequest(message);
     return {
       kind: "pin-conflict",
       newSubject: newNoun || message,
       currentSubject: current,
+      heldPrompt: held.heldPrompt,
+      heldModality: held.heldModality,
     };
   }
 
@@ -460,11 +514,14 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
 
   if (!shouldFork) return { kind: "stay" };
   const newSubject = newNoun || message.slice(0, 40);
-  return { kind: "suggest", suggestion: buildForkSuggestion(newSubject, current, false) };
+  return {
+    kind: "suggest",
+    suggestion: buildForkSuggestion(newSubject, current, false, heldRequest(message)),
+  };
 }
 
-export function pinConflictSuggestion(newSubject, currentSubject) {
-  const suggestion = buildForkSuggestion(newSubject, currentSubject, true);
+export function pinConflictSuggestion(newSubject, currentSubject, held = {}) {
+  const suggestion = buildForkSuggestion(newSubject, currentSubject, true, held);
   suggestion.text = `A pinned resource still matches ${currentSubject}, and this turn looks like ${newSubject}. Keep the pin, switch subject, or unpin before generating?`;
   return suggestion;
 }

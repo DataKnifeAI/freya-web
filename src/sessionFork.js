@@ -26,6 +26,14 @@ export function normalizeForkState(raw) {
           text: String(raw.suggestion.text || "").trim(),
           pinConflict: Boolean(raw.suggestion.pinConflict),
           chips: Array.isArray(raw.suggestion.chips) ? raw.suggestion.chips : [],
+          ...(String(raw.suggestion.heldPrompt || "").trim()
+            ? { heldPrompt: String(raw.suggestion.heldPrompt).trim() }
+            : {}),
+          ...(["picture", "series", "gif", "video"].includes(
+            String(raw.suggestion.heldModality || "").trim().toLowerCase(),
+          )
+            ? { heldModality: String(raw.suggestion.heldModality).trim().toLowerCase() }
+            : {}),
         }
       : null;
   return {
@@ -35,14 +43,16 @@ export function normalizeForkState(raw) {
   };
 }
 
-function pinConflictsWithSubject(pin, subject) {
-  const name = String(pin?.name || pin?.path || "").toLowerCase();
-  const sub = String(subject || "")
+function wordTokens(raw) {
+  return String(raw || "")
     .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "");
-  if (!name || !sub) return false;
-  const pinTokens = name.split(/[^a-z0-9]+/).filter(Boolean);
-  const subjectTokens = sub.split(/[^a-z0-9]+/).filter(Boolean);
+    .split(/[^a-z0-9]+/)
+    .filter((tok) => tok.length >= 2);
+}
+
+function pinConflictsWithSubject(pin, subject) {
+  const pinTokens = wordTokens(pin?.name || pin?.path || "");
+  const subjectTokens = wordTokens(subject);
   if (!pinTokens.length || !subjectTokens.length) return false;
   for (let i = 0; i <= pinTokens.length - subjectTokens.length; i += 1) {
     if (subjectTokens.every((tok, j) => pinTokens[i + j] === tok)) return true;
@@ -93,9 +103,28 @@ export function buildForkedSession({
   const stamp = typeof now === "string" && now ? now : new Date().toISOString();
   const newSubject = String(suggestion?.newSubject || "").trim();
   const currentSubject = String(suggestion?.currentSubject || "").trim();
+  const heldPrompt = String(suggestion?.heldPrompt || "").trim();
+  const heldModality = String(suggestion?.heldModality || "").trim().toLowerCase();
+  const modality = ["picture", "gif", "video", "series"].includes(heldModality)
+    ? heldModality
+    : "picture";
   const { kept, skipped } = pinsForFork(pins, currentSubject, newSubject);
   const sessionBody =
     emptySession && typeof emptySession === "object" ? { ...emptySession } : {};
+  const baseDraft =
+    sessionBody.draft && typeof sessionBody.draft === "object"
+      ? { ...sessionBody.draft }
+      : { status: "idle", prompt: "", modality: "picture" };
+  const draft = heldPrompt
+    ? {
+        ...baseDraft,
+        prompt: heldPrompt,
+        modality,
+        status: "interviewing",
+        lastArtifactId: null,
+        interview: { answered: [], pending: [], notes: null },
+      }
+    : baseDraft;
   const noticeParts = ["Started from a new subject. Pins and settings carried over."];
   if (kept.length) {
     noticeParts.push(`Pins: ${kept.map((p) => p.name || p.path).join(", ")}.`);
@@ -115,7 +144,7 @@ export function buildForkedSession({
     createdAt: stamp,
     updatedAt: stamp,
     archived: false,
-    prompt: "",
+    prompt: heldPrompt,
     session: {
       ...sessionBody,
       goal: newSubject,
@@ -125,7 +154,7 @@ export function buildForkedSession({
       turns: [],
       messages: [],
       sessionNote: noticeParts.join(" "),
-      draft: sessionBody.draft || { status: "idle", prompt: "", modality: "picture" },
+      draft,
       fork: emptyForkState(),
       carriedSettings: settings || carrySettings(),
       handoff: {
@@ -152,7 +181,12 @@ export function buildForkedSession({
 export function applyKeepGoing(session, suggestion, { unpin = false } = {}) {
   const next = session && typeof session === "object" ? { ...session } : {};
   const newSubject = String(suggestion?.newSubject || "").trim();
+  const heldPrompt = String(suggestion?.heldPrompt || "").trim();
+  const heldModality = String(suggestion?.heldModality || "").trim().toLowerCase();
   const draft = next.draft && typeof next.draft === "object" ? { ...next.draft } : {};
+  const modality = ["picture", "gif", "video", "series"].includes(heldModality)
+    ? heldModality
+    : draft.modality || "picture";
   return {
     ...next,
     goal: newSubject || next.goal || "",
@@ -161,7 +195,8 @@ export function applyKeepGoing(session, suggestion, { unpin = false } = {}) {
     pinnedLoras: unpin ? [] : Array.isArray(next.pinnedLoras) ? next.pinnedLoras : [],
     draft: {
       ...draft,
-      prompt: newSubject,
+      prompt: heldPrompt || newSubject,
+      modality,
       status: "interviewing",
       lastArtifactId: null,
       lastArtifactCleared: true,
@@ -200,7 +235,10 @@ export function withForkSuggestion(session, suggestion) {
   const built =
     suggestion.kind === "fork" && suggestion.text
       ? suggestion
-      : buildForkSuggestion(suggestion.newSubject, suggestion.currentSubject, suggestion.pinConflict);
+      : buildForkSuggestion(suggestion.newSubject, suggestion.currentSubject, suggestion.pinConflict, {
+          heldPrompt: suggestion.heldPrompt,
+          heldModality: suggestion.heldModality,
+        });
   return {
     ...next,
     fork: {

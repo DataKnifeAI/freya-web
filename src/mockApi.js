@@ -1260,6 +1260,7 @@ export function generateOfferForTurn(messages, index) {
   const list = Array.isArray(messages) ? messages : [];
   const m = list[index];
   if (!m || m.role === "user") return null;
+  if (m.held) return null;
   if (Array.isArray(m.artifactIds) && m.artifactIds.length) return null;
   const actions = Array.isArray(m.actions) ? m.actions : [];
   const done = actions.some(
@@ -3214,8 +3215,14 @@ export async function mockApi(path, opts = {}) {
         messages: body.messages || body.session?.messages || [],
       }),
     );
+    const workspaceAnswer =
+      isMockSettingChip(message) ||
+      Boolean(String(body.answeredTopic || "").trim()) ||
+      isAnsweringMockSetting(message, body?.session?.draft, body.answeredTopic);
     const holdForDrift =
-      !body.confirm && (drift.kind === "suggest" || drift.kind === "pin-conflict");
+      !body.confirm &&
+      !workspaceAnswer &&
+      (drift.kind === "suggest" || drift.kind === "pin-conflict");
     if (
       !holdForDrift &&
       (route.modality === "gif" || route.modality === "video") &&
@@ -3292,7 +3299,10 @@ export async function mockApi(path, opts = {}) {
       if (drift.kind === "suggest") {
         plannedReply = drift.suggestion.text;
       } else {
-        plannedReply = pinConflictSuggestion(drift.newSubject, drift.currentSubject).text;
+        plannedReply = pinConflictSuggestion(drift.newSubject, drift.currentSubject, {
+          heldPrompt: drift.heldPrompt,
+          heldModality: drift.heldModality,
+        }).text;
       }
     } else if (initial) {
       planned = [...lookups, ...planned.filter((a) => a.type !== "search_civitai")];
@@ -3389,12 +3399,14 @@ export async function mockApi(path, opts = {}) {
       draft.status = "interviewing";
     }
 
-    const forkSuggestion =
-      drift.kind === "suggest"
-        ? drift.suggestion
-        : drift.kind === "pin-conflict"
-          ? pinConflictSuggestion(drift.newSubject, drift.currentSubject)
-          : null;
+    const forkSuggestion = holdForDrift
+      ? drift.kind === "pin-conflict"
+        ? pinConflictSuggestion(drift.newSubject, drift.currentSubject, {
+            heldPrompt: drift.heldPrompt,
+            heldModality: drift.heldModality,
+          })
+        : drift.suggestion
+      : null;
 
     return {
       reply,
@@ -3409,6 +3421,7 @@ export async function mockApi(path, opts = {}) {
       automationMode: mode,
       flow,
       draft,
+      held: holdForDrift,
       forkSuggestion,
       route,
     };

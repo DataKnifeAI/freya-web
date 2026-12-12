@@ -4586,6 +4586,8 @@ export default function App() {
     pinnedLoras: [],
     ui: defaultWorkspaceUiPrefs(),
   });
+  /** Fork carry applied after workspace studio defaults, so hydrate cannot overwrite it. */
+  const deferredCarryRef = useRef(null);
   const [guidelinesAcked, setGuidelinesAcked] = useState(readGuidelinesAck);
   const [savedMsg, setSavedMsg] = useState("");
   /** Brief UI flash after Settings / Worker save — drives button checkmark + toast. */
@@ -4818,7 +4820,7 @@ export default function App() {
     };
   };
 
-  const applySessionEntry = (entry) => {
+  const applySessionEntry = (entry, opts = {}) => {
     setPrompt(entry.prompt || "");
     const restored = normalizeSession(entry.session);
     const carried = restored.carriedSettings;
@@ -4851,7 +4853,11 @@ export default function App() {
     setError("");
     setSavedMsg("");
     if (carried) {
-      applyCarriedSettings(carried);
+      if (opts.deferCarry) deferredCarryRef.current = carried;
+      else {
+        deferredCarryRef.current = null;
+        applyCarriedSettings(carried);
+      }
     }
   };
 
@@ -4922,15 +4928,21 @@ export default function App() {
     };
     const list = upsertSessionList(merged);
     persistAll(merged.id, list);
+    workspacePayloadRef.current = {
+      ...workspacePayloadRef.current,
+      pinnedLoras: (nextSession.pinnedLoras || []).filter(isPinnableAsset),
+    };
     flushWorkspaceNow();
     return merged;
   };
 
   const applyCarriedSettings = (carried) => {
     if (!carried || typeof carried !== "object") return;
+    const patch = {};
     if (carried.generateBackend === "local" || carried.generateBackend === "cloud") {
       setGenerateBackend(carried.generateBackend);
       persistGenerateBackend(carried.generateBackend);
+      patch.generateBackend = carried.generateBackend;
     }
     if (AUTOMATION_MODES.includes(carried.automationMode)) {
       setAutomationMode(carried.automationMode);
@@ -4939,9 +4951,18 @@ export default function App() {
       } catch {
         /* ignore */
       }
+      patch.automationMode = carried.automationMode;
     }
     if (typeof carried.videoModel === "string" && carried.videoModel.trim()) {
-      setVideoModel(carried.videoModel.trim());
+      const video = carried.videoModel.trim();
+      setVideoModel(video);
+      patch.videoModel = video;
+    }
+    if (Object.keys(patch).length) {
+      workspacePayloadRef.current = {
+        ...workspacePayloadRef.current,
+        ...patch,
+      };
     }
     if (carried.size || carried.seedLocked) {
       const prev = genMetaRef.current || {};
@@ -5006,6 +5027,10 @@ export default function App() {
     applySessionEntry(forked);
     applyCarriedSettings(settings);
     void persistStudio({ pinnedLoras: forked.session.pinnedLoras || [] });
+    workspacePayloadRef.current = {
+      ...workspacePayloadRef.current,
+      pinnedLoras: (forked.session.pinnedLoras || []).filter(isPinnableAsset),
+    };
     flushWorkspaceNow();
     setSavedMsg("Started a new chat with pins and settings.");
     if (isPhoneRef.current) {
@@ -5886,7 +5911,7 @@ export default function App() {
         setActiveSessionId(activeId);
         persistSessionsStore(activeId, list);
         const active = list.find((s) => s.id === activeId) || list[0];
-        if (active) applySessionEntry(active);
+        if (active) applySessionEntry(active, { deferCarry: true });
         syncedFromServer = list.filter(
           (s) => s?.id && !pendingDeletedSessionIdsRef.current.has(s.id),
         );
@@ -5906,7 +5931,10 @@ export default function App() {
         pendingDeletedSessionIdsRef.current = new Set();
       }
 
-      if (stale()) return false;
+      if (stale()) {
+        deferredCarryRef.current = null;
+        return false;
+      }
 
       // Apply after session restore so workspace search/filters are not overwritten
       // by applySessionEntry's civitaiQuery. Explicit session switches keep their own behavior.
@@ -6037,8 +6065,12 @@ export default function App() {
 
         queueMicrotask(() => flushWorkspaceSaveRef.current?.());
       }
+      const carriedNow = deferredCarryRef.current;
+      deferredCarryRef.current = null;
+      if (carriedNow) applyCarriedSettings(carriedNow);
       return true;
     } catch {
+      deferredCarryRef.current = null;
       // Do not clobber a hydrate that succeeded while this flight was in progress.
       if (workspaceHydrateSuccessCountRef.current !== successCountAtStart) return false;
       if (epochAtStart !== sessionEpochRef.current) return false;
@@ -7589,11 +7621,14 @@ export default function App() {
       // A worker listing is stored only after that lookup filter.
       setSuggestedLoras(fromSearch ? sourceCards : lorasNext);
       // Lookups render on Workspace. A turn that also made images stays put.
-      if (!artifacts.length) {
+      // A fork suggestion lives in the chat pane; phones hide that pane on Agent.
+      if (!artifacts.length && !data.forkSuggestion) {
         setAgentFocus("suggestions");
         setTab("agent");
+      } else if (!artifacts.length && data.forkSuggestion) {
+        setAgentFocus("suggestions");
       }
-    } else if (questionsNext.length && !artifacts.length) {
+    } else if (questionsNext.length && !artifacts.length && !data.forkSuggestion) {
       setAgentFocus("suggestions");
       setTab("agent");
     }
@@ -7824,6 +7859,7 @@ export default function App() {
       routeContext,
       resolvedModels,
       genBackend: genBackend || routeContext?.backend || null,
+      ...(data.held ? { held: true } : {}),
     });
 
     const nextDraft =
@@ -7934,7 +7970,9 @@ export default function App() {
    *   false when aborted before busy (caller may need to undo optimistic UI).
    */
   const submitChat = async (overrideText, extraIn = {}) => {
+    const ownerId = activeIdRef.current;
     await flushGenMeta();
+    if (activeIdRef.current !== ownerId) return false;
     const text = (overrideText ?? prompt).trim();
     if (!text && !extraIn.confirm) return false;
     if (generateBackend === "local" && !localBackendOk) {
@@ -7985,7 +8023,7 @@ export default function App() {
       return false;
     }
 
-    const sessionId = activeIdRef.current;
+    const sessionId = ownerId;
     const userText = text || session.goal || examplePrompt;
     const remainingAfterAnswer = answeringWorkspace
       ? withoutAnsweredQuestion(workspaceQuestions, {
