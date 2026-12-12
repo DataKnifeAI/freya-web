@@ -38,6 +38,7 @@ async function chat(message, session, extra = {}) {
       automationMode: extra.automationMode || "auto",
       confirm: extra.confirm || false,
       actions: extra.actions,
+      answeredTopic: extra.answeredTopic,
       session,
       messages: session.messages || [],
       loras: session.pinnedLoras || [],
@@ -335,6 +336,69 @@ test("variations keep the subject scene", async () => {
   for (const batchPrompt of sessionAction.result?.batchPrompts || []) {
     assertSubjectPreserved(batchPrompt, "example-subject");
   }
+});
+
+test("subject-less animation asks interview instead of generating", async () => {
+  for (const message of ["make a short animation", "make a looping animation"]) {
+    const data = await chat(message, emptySession());
+    assert.equal(data.flow, "interview", message);
+    assert.equal((data.artifacts || []).length, 0, message);
+    assert.ok(askedOrSuggested(data), message);
+    assert.ok(!actionTypes(data).includes("generate_video"), message);
+  }
+  const named = await chat("make a looping animation of example-fox", emptySession());
+  assert.ok(
+    actionTypes(named).includes("generate_video") || named.flow === "interview",
+    actionTypes(named).join(","),
+  );
+  if (actionTypes(named).includes("generate_video")) {
+    assertSubjectPreserved(generatePrompt(named), "example-fox");
+  }
+});
+
+test("custom mood answer is accepted when the word is already in the prompt", async () => {
+  const session = emptySession({
+    draft: {
+      status: "interviewing",
+      prompt: "Let's make a video of example-subject running at night",
+      modality: "video",
+      interview: { answered: ["setting"], pending: ["mood"], notes: null },
+      lastArtifactId: null,
+    },
+  });
+  const data = await chat("night", session, { answeredTopic: "mood" });
+  assert.ok(
+    !(data.draft?.interview?.pending || []).includes("mood"),
+    `mood stayed pending: ${JSON.stringify(data.draft?.interview)}`,
+  );
+  assert.ok(
+    actionTypes(data).includes("generate_video") || (data.artifacts || []).length >= 1,
+    actionTypes(data).join(","),
+  );
+});
+
+test("new still scene after a video stores picture modality", async () => {
+  const video = await chat("make a short video of example-subject running", emptySession());
+  const session = emptySession({
+    draft: {
+      ...(video.draft || {}),
+      status: "idle",
+      modality: "video",
+      lastArtifactId: video.draft?.lastArtifactId || "example-video",
+    },
+  });
+  const scene = "example-red-fox resting in a quiet den beside a warm fire";
+  const still = await chat(scene, session);
+  assert.equal(String(still.draft?.modality || "").toLowerCase(), "picture");
+  const darker = await chat(
+    "make it darker",
+    emptySession({
+      draft: still.draft,
+      messages: [{ role: "user", content: scene }],
+    }),
+  );
+  assert.ok(actionTypes(darker).includes("generate_image"), actionTypes(darker).join(","));
+  assert.ok(!actionTypes(darker).includes("generate_video"));
 });
 
 test("a new series goal replaces the prior scene", async () => {

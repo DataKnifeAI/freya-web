@@ -1642,7 +1642,8 @@ function looksLikeFinishedScene(lower) {
 function motionAskHasSubject(message) {
   const lower = String(message || "").toLowerCase();
   const stripped = lower
-    .replace(/\b(a|an|the|short|cinematic|video|gif|clip|mp4|webm|t2v|i2v|make|generate|create|please|me)\b/g, " ")
+    .replace(/\b(looping animation|short animation|animated meme|animate as gif)\b/g, " ")
+    .replace(/\b(a|an|the|short|cinematic|video|gif|clip|animation|mp4|webm|t2v|i2v|make|generate|create|please|me)\b/g, " ")
     .replace(/[^\p{L}\p{N}-]+/gu, " ")
     .trim();
   return stripped.split(/\s+/).filter(Boolean).length > 0;
@@ -1773,21 +1774,22 @@ function isMockSettingChip(message) {
 }
 
 /** Chip or Custom… free-text answering a pending setting while a draft prompt already exists. */
-function isAnsweringMockSetting(message, draft) {
+function isAnsweringMockSetting(message, draft, answeredTopic = "") {
   if (isMockSettingChip(message)) return true;
   const d = normalizeMockDraft(draft);
   const answered = d.interview?.answered || [];
   const pending = d.interview?.pending || [];
   const msg = String(message || "").trim();
+  const topic = String(answeredTopic || "").trim().toLowerCase();
   const settingAnswered = answered.includes("setting");
   // Workspace marks setting answered before send and can leave mood pending.
-  // Accept that reply once; a prompt that already contains it was incorporated.
+  // Accept the submitted topic even when that word already appears in the prompt.
   const submittedCustomAnswer =
     settingAnswered &&
     pending.includes("mood") &&
     d.status === "interviewing" &&
     Boolean(msg) &&
-    !String(d.prompt || "").toLowerCase().includes(msg.toLowerCase());
+    (!topic || topic === "mood" || pending.includes(topic));
   if (settingAnswered && !submittedCustomAnswer) return false;
   const pendingSetting =
     pending.includes("setting") ||
@@ -1845,7 +1847,7 @@ function mockGenerateActionForPrompt(prompt, modality, extras = {}) {
   };
 }
 
-function applyMockDraft(draft, message, flow) {
+function applyMockDraft(draft, message, flow, answeredTopic = "") {
   const next = normalizeMockDraft(draft);
   const msg = String(message || "").trim();
   if (!msg) return next;
@@ -1857,7 +1859,7 @@ function applyMockDraft(draft, message, flow) {
     next.modality = mediaAsk === "series" ? "series" : mediaAsk;
   }
   // Chip or Custom… answer: merge into scene, mark setting answered, become ready.
-  if (isAnsweringMockSetting(msg, next)) {
+  if (isAnsweringMockSetting(msg, next, answeredTopic)) {
     if (next.prompt.trim()) {
       next.prompt = `${next.prompt.replace(/\.$/, "")}, ${msg}`;
     } else {
@@ -1937,6 +1939,13 @@ function applyMockDraft(draft, message, flow) {
       next.prompt = msg;
     }
   }
+  if (
+    mediaAsk === "none" &&
+    looksLikeSceneBrief(msg) &&
+    flow !== "iterate"
+  ) {
+    next.modality = "picture";
+  }
   next.status = "ready";
   next.interview.pending = [];
   return next;
@@ -1975,7 +1984,7 @@ function planChatActions(message, body) {
       interview: { answered: [], pending: ["setting", "mood"], notes: null },
     };
   }
-  const settingAnswer = isAnsweringMockSetting(message, draft);
+  const settingAnswer = isAnsweringMockSetting(message, draft, body?.answeredTopic);
   let flow = classifyMockFlow(message, draft);
   // Answering a Workspace setting (chip or Custom…) finishes the mock interview → generate.
   if (
@@ -3251,7 +3260,12 @@ export async function mockApi(path, opts = {}) {
     let planned = plannedChat.actions;
     let flow = plannedChat.flow || "interview";
     const plannedQuestions = Array.isArray(plannedChat.questions) ? plannedChat.questions : [];
-    let draft = applyMockDraft(plannedChat.draft || body?.session?.draft, message, flow);
+    let draft = applyMockDraft(
+      plannedChat.draft || body?.session?.draft,
+      message,
+      flow,
+      body.answeredTopic,
+    );
     if (initial) {
       planned = [...lookups, ...planned.filter((a) => a.type !== "search_civitai")];
     }
