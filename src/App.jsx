@@ -4614,6 +4614,7 @@ export default function App() {
     return remaining;
   });
   const draftContinueRef = useRef(false);
+  const workspaceAnswerLockRef = useRef(false);
   const [suggestedLoras, setSuggestedLoras] = useState(() =>
     Array.isArray(bootSession.suggestedLoras) ? bootSession.suggestedLoras : [],
   );
@@ -7587,6 +7588,14 @@ export default function App() {
     }));
   };
 
+  const forkAfterChat = (prev, data, nextDraft) => {
+    if (data.forkSuggestion) return withForkSuggestion(prev, data.forkSuggestion).fork;
+    const kept = normalizeForkState(prev.fork);
+    // A later draft replaces the held request. Keep going must not write the old prompt back.
+    if (nextDraft) return { ...kept, suggestion: null };
+    return kept;
+  };
+
   const applyChatResponse = (data, userText) => {
     const actions = Array.isArray(data.actions) ? data.actions : [];
     const artifacts = Array.isArray(data.artifacts)
@@ -7866,6 +7875,13 @@ export default function App() {
       data.draft && typeof data.draft === "object"
         ? normalizeDraft(data.draft)
         : null;
+    if (
+      nextDraft &&
+      session?.draft?.lastArtifactCleared &&
+      !nextDraft.lastArtifactId
+    ) {
+      nextDraft.lastArtifactCleared = true;
+    }
 
     const forkNext = data.forkSuggestion
       ? withForkSuggestion(
@@ -7885,9 +7901,7 @@ export default function App() {
               { prompt: userText, at, artifactIds },
               ...(prev.turns || []),
             ].slice(0, 12),
-            fork: data.forkSuggestion
-              ? withForkSuggestion(prev, data.forkSuggestion).fork
-              : normalizeForkState(prev.fork),
+            fork: forkAfterChat(prev, data, nextDraft),
           },
           userText,
         ),
@@ -7898,9 +7912,7 @@ export default function App() {
           {
             ...prev,
             draft: nextDraft || prev.draft || emptyDraft(),
-            fork: data.forkSuggestion
-              ? withForkSuggestion(prev, data.forkSuggestion).fork
-              : normalizeForkState(prev.fork),
+            fork: forkAfterChat(prev, data, nextDraft),
           },
           userText,
         ),
@@ -7932,10 +7944,14 @@ export default function App() {
       automationMode,
       backend: generateBackend === "local" ? "local" : "openrouter",
       // Keep enough turns that long interviews do not drop the opening theme.
-      messages: (session.messages || []).slice(-24).map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
+      // Full history so the fork threshold can see past the model's 24-message window.
+      messages: [
+        ...(session.messages || []).map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+        { role: "user", content: message },
+      ],
       session: {
         goal: session.goal || message,
         subject: session.subject || "",
@@ -8150,7 +8166,7 @@ export default function App() {
   };
 
   const answerWorkspaceChoice = async (question, choice) => {
-    if (!choice || busy || primaryLocked) return;
+    if (!choice || busy || primaryLocked || workspaceAnswerLockRef.current) return;
     if (choice.custom) {
       const topic = String(question?.topic || question?.id || "")
         .trim()
@@ -8173,6 +8189,8 @@ export default function App() {
     }
     const value = String(choice.value || choice.label || "").trim();
     if (!value) return;
+    workspaceAnswerLockRef.current = true;
+    try {
     // Preflight gates that submitChat would abort before busy — keep the page visible.
     if (generateBackend === "local" && !localBackendOk) {
       setError(localBackendReason || "Local worker unavailable");
@@ -8189,6 +8207,7 @@ export default function App() {
     const sessionId = activeIdRef.current;
     const questionsBefore = workspaceQuestions;
     const totalBefore = workspaceQuestionTotal;
+    const draftBefore = session.draft;
     const remaining = withoutAnsweredQuestion(questionsBefore, {
       id: question?.id,
       topic,
@@ -8202,12 +8221,34 @@ export default function App() {
       _answeredTopic: topic || undefined,
       _sessionDraft: draftNext,
     });
-    // Only undo on a true pre-busy abort while still on the same session.
-    // Session switches after send return true; undefined must not restore into another chat.
-    if (sent === false && activeIdRef.current === sessionId) {
-      setWorkspaceQuestions(questionsBefore);
-      setWorkspaceQuestionTotal(totalBefore);
-      setBusy(false);
+    // Only undo on a true pre-busy abort. A later chat switch must restore the
+    // original chat's stored question list and draft, not the newly active chat.
+    if (sent === false) {
+      if (activeIdRef.current === sessionId) {
+        setWorkspaceQuestions(questionsBefore);
+        setWorkspaceQuestionTotal(totalBefore);
+        setSession((prev) => ({ ...prev, draft: draftBefore }));
+        setBusy(false);
+      } else {
+        const list = sessionsRef.current.map((entry) => {
+          if (entry.id !== sessionId) return entry;
+          return {
+            ...entry,
+            workspaceQuestions: questionsBefore,
+            workspaceQuestionTotal: totalBefore,
+            session: {
+              ...(entry.session || {}),
+              draft: draftBefore,
+            },
+          };
+        });
+        sessionsRef.current = list;
+        setSessions(list);
+        persistAll(activeIdRef.current, list);
+      }
+    }
+    } finally {
+      workspaceAnswerLockRef.current = false;
     }
   };
 
@@ -9083,13 +9124,15 @@ export default function App() {
 
   const confirmPendingActions = async () => {
     if (!pendingPlan?.actions?.length) return;
-    await submitChat(pendingPlan.goal || prompt || examplePrompt, {
+    const ownerId = activeIdRef.current;
+    const sent = await submitChat(pendingPlan.goal || prompt || examplePrompt, {
       confirm: true,
       actions: pendingPlan.actions.map((a) => ({
         type: a.type,
         args: a.args || {},
       })),
     });
+    if (sent !== true || activeIdRef.current !== ownerId) return;
     setPendingPlan(null);
     setPendingQuestion(null);
     setSavedMsg("Confirmed — Freya ran the proposed tools.");
@@ -9129,10 +9172,12 @@ export default function App() {
       }
       return false;
     });
-    await submitChat(pendingPlan.goal || prompt || examplePrompt, {
+    const ownerId = activeIdRef.current;
+    const sent = await submitChat(pendingPlan.goal || prompt || examplePrompt, {
       confirm: true,
       actions: actions.map((a) => ({ type: a.type, args: a.args || {} })),
     });
+    if (sent !== true || activeIdRef.current !== ownerId) return;
     setPendingPlan(null);
     setPendingQuestion(null);
   };

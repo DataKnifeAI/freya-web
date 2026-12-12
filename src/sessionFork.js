@@ -91,28 +91,60 @@ export function carrySettings({ generateBackend, automationMode, videoModel, gen
   };
 }
 
+function quotedAt(text, index) {
+  let quote = "";
+  for (let i = 0; i < index; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === '"') {
+      quote = ch;
+    } else if (ch === "'" && !/[A-Za-z]/.test(text[i - 1] || "") && !/[A-Za-z]/.test(text[i + 1] || "")) {
+      quote = ch;
+    }
+  }
+  return Boolean(quote);
+}
+
+const FORK_COMMANDS = [
+  "ignore the last images",
+  "ignore the last image",
+  "different project",
+  "fresh chat",
+  "new session",
+  "start over",
+  "new chat",
+];
+
 export function resumeHeldPrompt(raw) {
   let text = String(raw || "").trim();
-  const keys = [
-    "new chat",
-    "start over",
-    "different project",
-    "ignore the last images",
-    "ignore the last image",
-    "fresh chat",
-    "new session",
-  ];
   let changed = true;
   while (changed && text) {
     changed = false;
     const lower = text.toLowerCase();
-    for (const key of keys) {
-      if (lower === key) return "";
-      if (lower.startsWith(`${key},`) || lower.startsWith(`${key} `) || lower.startsWith(`${key}:`)) {
-        text = text.slice(key.length).replace(/^[\s,.:;-]+/, "").trim();
-        changed = true;
-        break;
+    for (const key of FORK_COMMANDS) {
+      let idx = -1;
+      let from = 0;
+      while (from < lower.length) {
+        const at = lower.indexOf(key, from);
+        if (at < 0) break;
+        const beforeCh = at === 0 ? "" : lower[at - 1];
+        const afterCh = lower[at + key.length] || "";
+        const bounded = !/[\p{L}\p{N}]/u.test(beforeCh) && !/[\p{L}\p{N}]/u.test(afterCh);
+        if (bounded && !quotedAt(text, at)) {
+          idx = at;
+          break;
+        }
+        from = at + key.length;
       }
+      if (idx < 0) continue;
+      let before = text.slice(0, idx).trim();
+      if (/^(?:let'?s\s+)?please$/i.test(before) || /^let'?s$/i.test(before)) before = "";
+      before = before.replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, "").trim();
+      const after = text.slice(idx + key.length).replace(/^[\s,.:;-]+/, "").trim();
+      text = [before, after].filter(Boolean).join(" ").trim();
+      changed = true;
+      break;
     }
   }
   return text;
@@ -220,6 +252,7 @@ export function applyKeepGoing(session, suggestion, { unpin = false } = {}) {
     subject: newSubject || next.subject || "",
     summary: newSubject || next.summary || "",
     pinnedLoras: unpin ? [] : Array.isArray(next.pinnedLoras) ? next.pinnedLoras : [],
+    keepList: [],
     draft: {
       ...draft,
       prompt: heldPrompt || newSubject,

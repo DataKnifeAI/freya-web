@@ -13,6 +13,7 @@ import {
   carrySettings,
   dismissForkSuggestion,
   pinsForFork,
+  resumeHeldPrompt,
 } from "../src/sessionFork.js";
 import {
   defaultDriftClassifier,
@@ -414,13 +415,20 @@ test("a repeated earlier turn still counts toward the fork threshold", () => {
 
 test("keep going marks the last artifact as explicitly cleared", () => {
   const session = longSession();
+  session.turns = [{ prompt: "example-red-fox", artifactIds: ["example-artifact"] }];
   const kept = applyKeepGoing(session, {
     newSubject: "example-blue-teapot",
     currentSubject: "example-red-fox",
   });
   assert.equal(kept.draft.lastArtifactId, null);
   assert.equal(kept.draft.lastArtifactCleared, true);
-  assert.equal(kept.turns?.length || session.turns?.length || 0, session.turns?.length || 0);
+  assert.deepEqual(kept.turns, session.turns);
+  session.keepList = ["example-red-fox coat"];
+  const cleared = applyKeepGoing(session, {
+    newSubject: "example-blue-teapot",
+    currentSubject: "example-red-fox",
+  });
+  assert.deepEqual(cleared.keepList, []);
 });
 
 test("mock pin conflict returns a structured fork pause", async () => {
@@ -797,6 +805,197 @@ test("a confirmed generate does not also return a fork suggestion", async () => 
   assert.ok(
     (data.actions || []).some((a) => a.type === "generate_image" && a.status === "executed"),
   );
+});
+
+test("same chat stays even when the new subject arrives late", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw an example-blue-teapot, same chat",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("video format words do not become the subject", () => {
+  const session = longSession();
+  const stay = evaluateDrift(
+    driftInputFromChat({
+      message: "make a video of the example-red-fox",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(stay.kind, "stay");
+  const fork = evaluateDrift(
+    driftInputFromChat({
+      message: "make a video of an example-blue-teapot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(fork.kind, "suggest");
+  assert.equal(fork.suggestion.newSubject, "example-blue-teapot");
+});
+
+test("pin carry uses the full old subject phrase", () => {
+  const session = longSession({
+    pinnedLoras: [{ name: "Snow Fox Style", path: "loras/example-snow-fox.safetensors" }],
+  });
+  session.subject = "snow leopard";
+  session.goal = "snow leopard still";
+  session.draft.prompt = "snow leopard in snow";
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw an example-blue-teapot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+  const carried = pinsForFork(session.pinnedLoras, verdict.suggestion.currentSubject, verdict.suggestion.newSubject);
+  assert.equal(carried.skipped.length, 0);
+  assert.equal(carried.kept.length, 1);
+});
+
+test("start over inside the held prompt is stripped", () => {
+  assert.equal(resumeHeldPrompt("Please start over, draw a teapot"), "draw a teapot");
+  assert.equal(resumeHeldPrompt("new chat, draw a teapot"), "draw a teapot");
+  assert.equal(resumeHeldPrompt("Let's start over, draw a teapot"), "draw a teapot");
+  assert.equal(
+    resumeHeldPrompt('draw a teapot labeled "new chat", new chat'),
+    'draw a teapot labeled "new chat"',
+  );
+  assert.equal(
+    resumeHeldPrompt('draw a sign that says "please", new chat'),
+    'draw a sign that says "please"',
+  );
+  assert.equal(
+    resumeHeldPrompt('draw a teapot with the words "start over" on its label'),
+    'draw a teapot with the words "start over" on its label',
+  );
+});
+
+test("fresh chatbot is not a fresh chat command", () => {
+  const session = longSession({ messages: [{ role: "user", content: "example-red-fox" }] });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw a fresh chatbot mascot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.notEqual(verdict.kind, "suggest");
+});
+
+test("quoted same chat does not keep the old subject", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: 'draw a teapot with "same chat" on its label',
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+});
+
+test("a style reference does not hide a new subject", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw a teapot in this style",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+});
+
+test("a non-Latin subject can fork", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw a 茶壺",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+});
+
+test("an accessory does not replace the current subject", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw an example-red-fox with a hat",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("quoted start over is not a fork command", () => {
+  const session = longSession({ messages: [{ role: "user", content: "example-red-fox" }] });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: 'draw a teapot with the words "start over" on its label',
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("snow fox is a new subject in a snow leopard chat", () => {
+  const session = longSession();
+  session.subject = "snow leopard";
+  session.goal = "snow leopard still";
+  session.draft.prompt = "snow leopard in snow";
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw a snow fox",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+  assert.match(verdict.suggestion.newSubject, /fox/);
+});
+
+test("same chat skips a pin conflict", () => {
+  const session = longSession({
+    pinnedLoras: [{ name: "Fox Character", path: "loras/example-fox.safetensors" }],
+  });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw an example-blue-teapot, same chat",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("pin carry keeps a fox pin when the old scene is fox in fog", () => {
+  const session = longSession({
+    pinnedLoras: [{ name: "Fox Character", path: "loras/example-fox.safetensors" }],
+  });
+  session.subject = "fox in fog";
+  session.goal = "fox in fog";
+  session.draft.prompt = "fox in fog";
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw an example-blue-teapot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "pin-conflict");
+  assert.equal(verdict.currentSubject, "fox");
 });
 
 test("a held assistant turn does not offer timeline Generate", () => {
