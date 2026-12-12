@@ -33,6 +33,10 @@ function tokens(text) {
     .filter((w) => (w.length >= 3 || /\P{ASCII}/u.test(w)) && !STOP.has(w) && !SLOT_WORDS.has(w));
 }
 
+const ACTION_WORDS = new Set([
+  "running", "walking", "sleeping", "sitting", "standing", "flying", "jumping",
+]);
+
 const ADJECTIVES = new Set([
   "red", "blue", "green", "black", "white", "gold", "silver", "small", "large",
   "old", "young", "soft", "hard", "warm", "cool", "dark", "pale", "bright",
@@ -46,7 +50,7 @@ export function headNoun(message) {
 function normalizeToken(raw) {
   return String(raw || "")
     .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "");
+    .replace(/[^\p{L}\p{N}-]/gu, "");
 }
 
 function subjectTokens(raw) {
@@ -74,7 +78,7 @@ function subjectPhrase(message) {
     .sort((a, b) => a - b)[0];
   const slice = cut == null ? raw : raw.slice(0, cut);
   const phrase = tokens(slice)
-    .filter((word) => !ADJECTIVES.has(word))
+    .filter((word) => !ADJECTIVES.has(word) && !ACTION_WORDS.has(word))
     .slice(0, 2)
     .join(" ");
   return phrase || headNoun(slice);
@@ -199,11 +203,11 @@ const SLOT_RESIDUE = new Set([
 function slotCommandResidue(message) {
   return String(message || "")
     .toLowerCase()
-    .split(/[^a-z0-9-]+/)
+    .split(/[^\p{L}\p{N}-]+/u)
     .map((w) => w.trim())
     .filter(
       (w) =>
-        w.length >= 3 &&
+        (w.length >= 3 || /\P{ASCII}/u.test(w)) &&
         !STOP.has(w) &&
         !SLOT_WORDS.has(w) &&
         !SLOT_RESIDUE.has(w) &&
@@ -218,7 +222,9 @@ function isPureSlotCommand(message) {
 }
 
 function withoutQuoted(message) {
-  return String(message || "").replace(/"[^"]*"|'[^']*'/g, " ");
+  return String(message || "")
+    .replace(/"[^"]*"/g, " ")
+    .replace(/(^|[^A-Za-z])'([^']*)'(?=[^A-Za-z]|$)/g, "$1 ");
 }
 
 function hasCommand(message, key) {
@@ -333,7 +339,10 @@ function pinMatchesSubject(pin, subject) {
   for (let i = 0; i <= pinTokens.length - subjectTokens.length; i += 1) {
     if (subjectTokens.every((tok, j) => pinTokens[i + j] === tok)) return true;
   }
-  return false;
+  const head = subjectTokens[0];
+  if (!pinTokens.includes(head)) return false;
+  const generic = new Set(["pin", "style", "lora", "character", "the"]);
+  return pinTokens.every((token) => subjectTokens.includes(token) || generic.has(token));
 }
 
 function isNonSubjectToken(noun) {
@@ -366,7 +375,7 @@ function signalsDisagree(message, input, nounIsNew, current) {
 /** Cheap default classifier. No model call. Does not write a generate prompt. */
 export function defaultDriftClassifier(input) {
   const lower = String(input?.userTurn || "").toLowerCase();
-  const newNoun = replacementNoun(input?.userTurn) || headNoun(input?.userTurn);
+  const newNoun = replacementNoun(input?.userTurn) || subjectPhrase(input?.userTurn);
   const old = currentSubjectLabel(input?.draftSubject, "", "");
   if (looksLikePronounOrOrdinal(input?.userTurn) && newNoun) {
     return { intent: "iterate", competingIntent: "new-subject", settlingSlot: "reference" };

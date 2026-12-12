@@ -3206,7 +3206,12 @@ export async function mockApi(path, opts = {}) {
     const message = (body.message || "").trim() || BEGINNER_EXAMPLE;
     const mode = String(body.automationMode || "auto").toLowerCase();
     const route = inferModality(message);
-    const initial = !body.confirm && !(Array.isArray(body.messages) && body.messages.length);
+    const priorMessages = (Array.isArray(body.messages) ? body.messages : []).some((m) => {
+      const role = String(m?.role || "").toLowerCase();
+      if (role === "assistant") return true;
+      return role === "user" && String(m?.content || "").trim() !== message;
+    });
+    const initial = !body.confirm && !priorMessages;
     const lookups = initial ? initialLookupActions(message) : [];
     const drift = evaluateDrift(
       driftInputFromChat({

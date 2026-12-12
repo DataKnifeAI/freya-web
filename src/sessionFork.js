@@ -99,7 +99,7 @@ function quotedAt(text, index) {
       if (ch === quote) quote = "";
     } else if (ch === '"') {
       quote = ch;
-    } else if (ch === "'" && !/[A-Za-z]/.test(text[i - 1] || "") && !/[A-Za-z]/.test(text[i + 1] || "")) {
+    } else if (ch === "'" && !/[A-Za-z]/.test(text[i - 1] || "")) {
       quote = ch;
     }
   }

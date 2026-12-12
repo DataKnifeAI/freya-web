@@ -873,6 +873,10 @@ test("start over inside the held prompt is stripped", () => {
     'draw a sign that says "please"',
   );
   assert.equal(
+    resumeHeldPrompt("new chat, draw a teapot labeled 'start over'"),
+    "draw a teapot labeled 'start over'",
+  );
+  assert.equal(
     resumeHeldPrompt('draw a teapot with the words "start over" on its label'),
     'draw a teapot with the words "start over" on its label',
   );
@@ -936,6 +940,45 @@ test("an accessory does not replace the current subject", () => {
     }),
   );
   assert.equal(verdict.kind, "stay");
+});
+
+test("a contraction does not hide start over", () => {
+  const session = longSession({ messages: [{ role: "user", content: "example-red-fox" }] });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "Let's start over, draw a teapot in a potter's studio",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+});
+
+test("a pose change stays on the same subject", () => {
+  const session = longSession();
+  session.subject = "fox walking";
+  session.draft.prompt = "fox walking";
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw a fox sleeping",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("dismissing a unicode subject stays on the repeat", () => {
+  const session = longSession();
+  session.fork = { suggestion: null, declinedFor: "茶壺", dismissed: true };
+  const same = evaluateDrift(
+    driftInputFromChat({
+      message: "draw a 茶壺",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(same.kind, "stay");
 });
 
 test("quoted start over is not a fork command", () => {

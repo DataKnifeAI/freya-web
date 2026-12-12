@@ -7591,8 +7591,15 @@ export default function App() {
   const forkAfterChat = (prev, data, nextDraft) => {
     if (data.forkSuggestion) return withForkSuggestion(prev, data.forkSuggestion).fork;
     const kept = normalizeForkState(prev.fork);
-    // A later draft replaces the held request. Keep going must not write the old prompt back.
-    if (nextDraft) return { ...kept, suggestion: null };
+    const held = String(kept.suggestion?.heldPrompt || "").trim();
+    const nextPrompt = String(nextDraft?.prompt || "").trim();
+    // A tool question can echo the old draft. Clear the hold only when the draft changes.
+    if (kept.suggestion && nextDraft && nextPrompt && nextPrompt !== String(prev.draft?.prompt || "").trim()) {
+      return { ...kept, suggestion: null };
+    }
+    if (kept.suggestion && held && nextPrompt && nextPrompt === held) {
+      return { ...kept, suggestion: null };
+    }
     return kept;
   };
 
@@ -8234,6 +8241,7 @@ export default function App() {
           if (entry.id !== sessionId) return entry;
           return {
             ...entry,
+            updatedAt: new Date().toISOString(),
             workspaceQuestions: questionsBefore,
             workspaceQuestionTotal: totalBefore,
             session: {
