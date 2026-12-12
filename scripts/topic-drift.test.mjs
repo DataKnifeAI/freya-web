@@ -1036,6 +1036,12 @@ test("a snow character pin stays behind when forking off snow leopard", () => {
     "teapot",
   );
   assert.equal(unrelated.kept.length, 1);
+  const numbered = pinsForFork(
+    [{ name: "Snow 2 Style", path: "loras/example-snow-2.safetensors" }],
+    "snow leopard",
+    "teapot",
+  );
+  assert.equal(numbered.kept.length, 1);
 });
 
 test("pin carry keeps a fox pin when the old scene is fox in fog", () => {

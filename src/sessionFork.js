@@ -47,7 +47,7 @@ function wordTokens(raw) {
   return String(raw || "")
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((tok) => tok.length >= 2);
+    .filter((tok) => tok.length >= 1);
 }
 
 function pinConflictsWithSubject(pin, subject) {
