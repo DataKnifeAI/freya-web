@@ -347,7 +347,12 @@ export function coerceOptionalNumber(value) {
  * Non-numeric keys pass through unchanged.
  */
 export function coerceWorkspaceGeneration(form) {
-  const src = form && typeof form === "object" ? form : {};
+  // Leave an omitted generation block unchanged so a bearer-mismatch PUT
+  // still sends `{}` instead of inventing null numeric fields.
+  if (!form || typeof form !== "object" || !Object.keys(form).length) {
+    return form && typeof form === "object" ? form : {};
+  }
+  const src = form;
   const quantity = coerceOptionalNumber(src.quantity);
   return {
     ...src,

@@ -50,6 +50,10 @@ describe("coerceWorkspaceGeneration", () => {
     assert.equal(out.quantity, 1);
   });
 
+  it("leaves an empty generation object unchanged", () => {
+    assert.deepEqual(coerceWorkspaceGeneration({}), {});
+  });
+
   it("coerceOptionalNumber rejects non-numeric text", () => {
     assert.equal(coerceOptionalNumber("example-text"), null);
     assert.equal(coerceOptionalNumber("7"), 7);
