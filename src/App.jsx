@@ -5434,6 +5434,7 @@ export default function App() {
       workspaceHydratedRef.current = false;
       workspaceRevisionRef.current = null;
       hydratedBearerRef.current = "";
+      setWorkspaceSaveErr("");
       genMetaBearerRef.current = "";
       genMetaDirtyRef.current = false;
       genMetaWorkspacePendingRef.current = false;
@@ -6333,6 +6334,7 @@ export default function App() {
       workspaceHydratedRef.current = false;
       workspaceRevisionRef.current = null;
       hydratedBearerRef.current = "";
+      setWorkspaceSaveErr("");
       genMetaBearerRef.current = "";
       workspaceSaveAgainRef.current = false;
       pendingDeletedSessionIdsRef.current = new Set();
@@ -6701,6 +6703,7 @@ export default function App() {
             workspaceHydratedRef.current = false;
             workspaceRevisionRef.current = null;
             hydratedBearerRef.current = "";
+            setWorkspaceSaveErr("");
             sessionEpochRef.current += 1;
             setAuthCta(AUTH_SIGN_IN_HINT);
             setShowLogin(true);
@@ -7092,6 +7095,7 @@ export default function App() {
       workspaceHydratedRef.current = false;
       workspaceRevisionRef.current = null;
       hydratedBearerRef.current = "";
+      setWorkspaceSaveErr("");
       genMetaBearerRef.current = "";
       genMetaDirtyRef.current = false;
       genMetaWorkspacePendingRef.current = false;
@@ -7198,6 +7202,7 @@ export default function App() {
     workspaceHydratedRef.current = false;
     workspaceRevisionRef.current = null;
     hydratedBearerRef.current = "";
+    setWorkspaceSaveErr("");
     genMetaBearerRef.current = "";
     genMetaDirtyRef.current = false;
     genMetaWorkspacePendingRef.current = false;
