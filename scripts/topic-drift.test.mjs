@@ -735,7 +735,30 @@ test("keep going uses the held prompt and modality", () => {
   assert.equal(forked.prompt, "draw a blue teapot on a shelf");
   assert.equal(forked.session.draft.prompt, "draw a blue teapot on a shelf");
   assert.equal(forked.session.draft.modality, "picture");
+  assert.equal(forked.session.draft.status, "ready");
   assert.deepEqual(forked.session.messages, []);
+  const resumed = buildForkedSession({
+    makeSessionId: () => "example-session-resume",
+    emptySession: {
+      goal: "",
+      subject: "",
+      summary: "",
+      pinnedLoras: [],
+      turns: [],
+      messages: [],
+      sessionNote: "",
+      draft: { status: "idle", prompt: "", modality: "picture" },
+    },
+    pins: [],
+    suggestion: {
+      newSubject: "teapot",
+      currentSubject: "example-red-fox",
+      heldPrompt: "new chat, draw a teapot",
+      heldModality: "picture",
+    },
+  });
+  assert.equal(resumed.prompt, "draw a teapot");
+  assert.equal(resumed.session.draft.status, "ready");
 });
 
 test("workspace setting answers are not held as a new subject", async () => {

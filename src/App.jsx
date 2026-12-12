@@ -4970,7 +4970,7 @@ export default function App() {
         ...prev,
         size: carried.size || prev.size,
         locked: Boolean(carried.seedLocked),
-        seed: carried.seedLocked ? carried.seed ?? prev.seed : prev.seed,
+        seed: carried.seedLocked ? (carried.seed ?? null) : prev.seed,
       };
       genMetaRef.current = next;
       genMetaDirtyRef.current = true;

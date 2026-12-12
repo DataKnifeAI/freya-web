@@ -91,6 +91,33 @@ export function carrySettings({ generateBackend, automationMode, videoModel, gen
   };
 }
 
+export function resumeHeldPrompt(raw) {
+  let text = String(raw || "").trim();
+  const keys = [
+    "new chat",
+    "start over",
+    "different project",
+    "ignore the last images",
+    "ignore the last image",
+    "fresh chat",
+    "new session",
+  ];
+  let changed = true;
+  while (changed && text) {
+    changed = false;
+    const lower = text.toLowerCase();
+    for (const key of keys) {
+      if (lower === key) return "";
+      if (lower.startsWith(`${key},`) || lower.startsWith(`${key} `) || lower.startsWith(`${key}:`)) {
+        text = text.slice(key.length).replace(/^[\s,.:;-]+/, "").trim();
+        changed = true;
+        break;
+      }
+    }
+  }
+  return text;
+}
+
 export function buildForkedSession({
   makeSessionId,
   emptySession,
@@ -103,7 +130,7 @@ export function buildForkedSession({
   const stamp = typeof now === "string" && now ? now : new Date().toISOString();
   const newSubject = String(suggestion?.newSubject || "").trim();
   const currentSubject = String(suggestion?.currentSubject || "").trim();
-  const heldPrompt = String(suggestion?.heldPrompt || "").trim();
+  const heldPrompt = resumeHeldPrompt(suggestion?.heldPrompt);
   const heldModality = String(suggestion?.heldModality || "").trim().toLowerCase();
   const modality = ["picture", "gif", "video", "series"].includes(heldModality)
     ? heldModality
@@ -120,7 +147,7 @@ export function buildForkedSession({
         ...baseDraft,
         prompt: heldPrompt,
         modality,
-        status: "interviewing",
+        status: "ready",
         lastArtifactId: null,
         interview: { answered: [], pending: [], notes: null },
       }
@@ -181,7 +208,7 @@ export function buildForkedSession({
 export function applyKeepGoing(session, suggestion, { unpin = false } = {}) {
   const next = session && typeof session === "object" ? { ...session } : {};
   const newSubject = String(suggestion?.newSubject || "").trim();
-  const heldPrompt = String(suggestion?.heldPrompt || "").trim();
+  const heldPrompt = resumeHeldPrompt(suggestion?.heldPrompt);
   const heldModality = String(suggestion?.heldModality || "").trim().toLowerCase();
   const draft = next.draft && typeof next.draft === "object" ? { ...next.draft } : {};
   const modality = ["picture", "gif", "video", "series"].includes(heldModality)
@@ -197,7 +224,7 @@ export function applyKeepGoing(session, suggestion, { unpin = false } = {}) {
       ...draft,
       prompt: heldPrompt || newSubject,
       modality,
-      status: "interviewing",
+      status: heldPrompt ? "ready" : "interviewing",
       lastArtifactId: null,
       lastArtifactCleared: true,
       loras: unpin ? [] : Array.isArray(draft.loras) ? draft.loras : [],
