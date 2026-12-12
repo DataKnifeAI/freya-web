@@ -383,10 +383,10 @@ export function workspaceSaveFailureMessage(err) {
     return null;
   }
   if (Number.isFinite(status) && status > 0) {
-    return `Workspace save failed (${status}). Changes stay on this device until the next successful save.`;
+    return `Workspace save failed (${status}). The reply is not saved on the server yet.`;
   }
   const detail = typeof err?.message === "string" ? err.message.trim() : "";
   return detail
     ? `Workspace save failed: ${detail}`
-    : "Workspace save failed. Changes stay on this device until the next successful save.";
+    : "Workspace save failed. The reply is not saved on the server yet.";
 }

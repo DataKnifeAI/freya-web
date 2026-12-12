@@ -65,6 +65,8 @@ describe("workspaceSaveFailureMessage", () => {
   it("surfaces 422 and other non-conflict save failures", () => {
     const msg = workspaceSaveFailureMessage({ status: 422 });
     assert.match(msg, /Workspace save failed \(422\)/);
+    assert.match(msg, /not saved on the server/);
+    assert.doesNotMatch(msg, /stay on this device/);
     assert.match(workspaceSaveFailureMessage({ status: 500 }), /\(500\)/);
     assert.match(
       workspaceSaveFailureMessage({ message: "example-network" }),

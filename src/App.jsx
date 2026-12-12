@@ -5493,6 +5493,7 @@ export default function App() {
     workspaceHydratedRef.current = false;
     workspaceRevisionRef.current = null;
     hydratedBearerRef.current = "";
+    setWorkspaceSaveErr("");
     genMetaBearerRef.current = "";
     genMetaDirtyRef.current = false;
     genMetaWorkspacePendingRef.current = false;
@@ -5581,6 +5582,7 @@ export default function App() {
     const epochAtStart = sessionEpochRef.current;
     const bearerAtStart = readBrowserBearer();
     if (!bearerAtStart) return false;
+    if (prevBearer && prevBearer !== bearerAtStart) setWorkspaceSaveErr("");
     // Wait out another account's flight, then hydrate for the current bearer.
     if (workspaceHydrateInFlightRef.current && workspaceHydrateFlightRef.current) {
       await workspaceHydrateFlightRef.current;
@@ -9849,6 +9851,7 @@ export default function App() {
     pendingPlan,
     pendingQuestion,
     chatStatus,
+    workspaceSaveErr,
   ]);
 
   const hasTimeline =
