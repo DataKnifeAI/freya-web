@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mockApi } from "../src/mockApi.js";
+import { generateOfferForTurn, mockApi } from "../src/mockApi.js";
 
 const PINNED = {
   name: "example-lora-character",
@@ -794,6 +794,123 @@ test("catalog character pin conflicts with a different subject", async () => {
   );
   assert.equal((data.artifacts || []).length, 0);
   assert.equal(data.questions?.[0]?.topic, "pin-conflict");
+});
+
+test("an open pin question does not offer transcript Generate", async () => {
+  const data = await chat(
+    "Draw example-red-fox",
+    emptySession({ pinnedLoras: [CHARACTER_PIN] }),
+  );
+  assert.equal(data.questions?.[0]?.topic, "pin-conflict");
+  const messages = [
+    { role: "user", content: "Draw example-red-fox" },
+    {
+      role: "assistant",
+      content: data.reply,
+      actions: data.actions,
+      questions: data.questions,
+    },
+  ];
+  assert.equal(generateOfferForTurn(messages, 1), null);
+});
+
+test("a proposed plan still offers transcript Generate", () => {
+  const messages = [
+    { role: "user", content: "Draw example-red-fox" },
+    {
+      role: "assistant",
+      content: "Here's the plan.",
+      actions: [
+        {
+          type: "generate_image",
+          status: "proposed",
+          args: { prompt: "example-red-fox" },
+        },
+      ],
+      questions: [],
+    },
+  ];
+  const offer = generateOfferForTurn(messages, 1);
+  assert.equal(offer?.type, "generate_image");
+  assert.equal(offer?.prompt, "example-red-fox");
+});
+
+test("the longer subject chip keeps the setting", async () => {
+  const opened = await chat(
+    "Draw example-fox or example-fox-cub in a forest",
+    emptySession(),
+  );
+  assert.equal(opened.questions?.[0]?.topic, "subject-choice");
+  const data = await chat(
+    "example-fox-cub",
+    emptySession({ draft: opened.draft }),
+    { answeredTopic: "subject-choice" },
+  );
+  const prompt = generatePrompt(data).toLowerCase();
+  assert.ok(prompt.includes("example-fox-cub"), prompt);
+  assert.ok(!/(^|[^a-z0-9-])example-fox(?=$|[^a-z0-9-])/.test(prompt), prompt);
+  assert.ok(prompt.includes("forest"), prompt);
+});
+
+test("the shorter subject chip keeps the setting", async () => {
+  const opened = await chat(
+    "Draw example-fox or example-fox-cub in a forest",
+    emptySession(),
+  );
+  const data = await chat(
+    "example-fox",
+    emptySession({ draft: opened.draft }),
+    { answeredTopic: "subject-choice" },
+  );
+  const prompt = generatePrompt(data).toLowerCase();
+  assert.ok(/(^|[^a-z0-9-])example-fox(?=$|[^a-z0-9-])/.test(prompt), prompt);
+  assert.ok(!prompt.includes("example-fox-cub"), prompt);
+  assert.ok(prompt.includes("forest"), prompt);
+});
+
+test("choosing the same subject keeps the pin decision", async () => {
+  const pin = {
+    name: "example-lora-character",
+    path: "loras/example-lora-character.safetensors",
+    triggerWord: "examplechar",
+    subject: "example-character",
+    kind: "character",
+    scale: 1,
+  };
+  const opened = await chat(
+    "Draw example-red-fox or example-blue-teapot",
+    emptySession({ pinnedLoras: [pin] }),
+  );
+  assert.equal(opened.questions?.[0]?.topic, "pin-conflict");
+  const styled = await chat(
+    "example-red-fox in that style",
+    emptySession({ pinnedLoras: [pin], draft: opened.draft }),
+    { answeredTopic: "pin-conflict" },
+  );
+  assert.equal(styled.questions?.[0]?.topic, "subject-choice");
+  const data = await chat(
+    "example-red-fox",
+    emptySession({ pinnedLoras: [pin], draft: styled.draft }),
+    { answeredTopic: "subject-choice" },
+  );
+  assert.notEqual(data.questions?.[0]?.topic, "pin-conflict");
+  const prompt = generatePrompt(data).toLowerCase();
+  assert.ok(prompt.includes("example-red-fox"), prompt);
+  assert.ok(!prompt.includes("example-blue-teapot"), prompt);
+  assert.ok(prompt.includes("examplechar"), prompt);
+  assert.ok(String(data.draft?.interview?.notes || "").includes("pin-conflict-resolved:"));
+});
+
+test("one variation records picture modality", async () => {
+  const data = await chat("one variation of example-red-fox", emptySession());
+  const results =
+    data.artifacts?.length
+      ? data.artifacts
+      : data.actions?.find((action) => action.type === "run_session")?.result?.results || [];
+  assert.ok(results.length >= 1, actionTypes(data).join(","));
+  for (const art of results) {
+    assert.equal(art.modality, "picture");
+  }
 });
 
 test("non-image asset request stays off the generate path", async () => {

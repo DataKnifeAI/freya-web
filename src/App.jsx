@@ -7874,6 +7874,7 @@ export default function App() {
       at,
       actions,
       artifactIds,
+      questions: questionsNext,
       ideas: ideasNext,
       loras: lorasNext,
       civitaiQuery: query || null,

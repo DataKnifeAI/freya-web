@@ -1264,6 +1264,9 @@ export function generateOfferForTurn(messages, index) {
   if (!m || m.role === "user") return null;
   if (m.held) return null;
   if (Array.isArray(m.artifactIds) && m.artifactIds.length) return null;
+  // An open interview question must be answered or waived before Generate.
+  // A resolved plan still offers Generate from its proposed action below.
+  if (Array.isArray(m.questions) && m.questions.length) return null;
   const actions = Array.isArray(m.actions) ? m.actions : [];
   const done = actions.some(
     (a) =>
@@ -2298,6 +2301,28 @@ function selectSubject(scene, keep, drop) {
   return out.replace(/\s+/g, " ").trim();
 }
 
+function mentionsSubject(text, subject) {
+  const token = String(subject || "").toLowerCase();
+  if (!token) return false;
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9-])${escaped}(?=$|[^a-z0-9-])`, "i").test(String(text || ""));
+}
+
+function withInterviewNote(existing, note) {
+  const parts = String(existing || "")
+    .split(/\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!note) return parts.join(" ") || null;
+  const key = note.includes(":") ? note.slice(0, note.indexOf(":")) : note;
+  const kept = parts.filter((part) => {
+    const partKey = part.includes(":") ? part.slice(0, part.indexOf(":")) : part;
+    return partKey !== key;
+  });
+  kept.push(note);
+  return kept.join(" ");
+}
+
 function choiceResolved(draft, message) {
   const pair = correctionPair(message) || correctionPair(draft.prompt) || eitherPair(message) || eitherPair(draft.prompt);
   if (!pair) return (draft.interview?.answered || []).includes("subject-choice");
@@ -2403,22 +2428,25 @@ function applyResearchGates(message, body, planned) {
     if (recognized) {
       if (pair) {
         const scene = incoming.prompt || draft.prompt || "";
-        if (lower.includes(pair[1]) && !lower.includes(pair[0])) {
+        const trimmed = lower.trim();
+        const exact = pair.find((subject) => trimmed === subject);
+        if (exact) {
+          const other = pair.find((subject) => subject !== exact);
+          draft.prompt = selectSubject(scene, exact, other);
+        } else if (mentionsSubject(lower, pair[1]) && !mentionsSubject(lower, pair[0])) {
           draft.prompt = selectSubject(scene, pair[1], pair[0]);
-        } else if (lower.includes(pair[0]) && !lower.includes(pair[1])) {
+        } else if (mentionsSubject(lower, pair[0]) && !mentionsSubject(lower, pair[1])) {
           draft.prompt = selectSubject(scene, pair[0], pair[1]);
         } else {
           draft.prompt = message;
         }
-        draft.interview = {
-          ...(draft.interview || {}),
-          notes: `subject-choice-resolved:${pair[0]}|${pair[1]}`,
-        };
       }
+      const choiceNote = pair ? `subject-choice-resolved:${pair[0]}|${pair[1]}` : "";
+      const preserved = String(draft.interview?.notes || notes || "");
       draft.interview = {
         answered: [...answered.filter((topic) => topic !== "subject-choice"), "subject-choice"],
         pending: [],
-        notes: draft.interview?.notes || null,
+        notes: choiceNote ? withInterviewNote(preserved, choiceNote) : preserved || null,
       };
       draft.status = "ready";
       flow = "generate";
@@ -3048,6 +3076,7 @@ async function executeMockChatAction(action, body) {
       return mockGenerateArtifact(confirmed.prompt, {
         ...body,
         prompt: confirmed.prompt,
+        modality: "picture",
         size: args.size || body.size,
         enhance: args.enhance || body.enhance,
         loras: body.confirm ? confirmed.loras : args.loras || body.loras || confirmed.loras,
