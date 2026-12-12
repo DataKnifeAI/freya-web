@@ -17,7 +17,7 @@ const STOP = new Set([
 
 const SLOT_WORDS = new Set([
   "lighting", "light", "pose", "crop", "weather", "seed", "style", "framing",
-  "aspect", "mood", "setting", "background", "warmer", "cooler", "softer", "harsher",
+  "aspect", "mood", "setting", "background", "warmer", "cooler", "closer", "softer", "harsher",
   "darker", "brighter",
   "closeup", "wide", "portrait", "night", "morning", "evening",
   "install", "download", "trigger", "weight", "scale", "complaint",
@@ -47,11 +47,36 @@ function normalizeToken(raw) {
     .replace(/[^a-z0-9-]/g, "");
 }
 
+function subjectTokens(raw) {
+  return String(raw || "")
+    .toLowerCase()
+    .split(/[^a-z0-9-]+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 3);
+}
+
 function subjectOverlap(a, b) {
   const aa = normalizeToken(a);
   const bb = normalizeToken(b);
   if (!aa || !bb) return false;
-  return aa === bb || aa.includes(bb) || bb.includes(aa);
+  if (aa === bb) return true;
+  return subjectTokens(a).includes(bb) || subjectTokens(b).includes(aa);
+}
+
+function replacementNoun(message) {
+  const lower = String(message || "").toLowerCase();
+  let idx = lower.indexOf(", no,");
+  let skip = 5;
+  if (idx < 0) {
+    idx = lower.indexOf(" no, a ");
+    skip = 7;
+  }
+  if (idx < 0) {
+    idx = lower.indexOf(" no, an ");
+    skip = 8;
+  }
+  if (idx < 0) return "";
+  return headNoun(String(message || "").slice(idx + skip));
 }
 
 function bag(list) {
@@ -106,7 +131,7 @@ function looksLikeAssetTalk(message) {
     m.includes("download") ||
     m.includes("pin ") ||
     m.includes("unpin") ||
-    m.includes("lora") ||
+    /\blora\b/.test(m) ||
     m.includes("checkpoint")
   );
 }
@@ -190,7 +215,7 @@ function correctionReplacesSubject(message, current) {
   const marker =
     m.includes(", no,") || m.includes(" no, a ") || m.includes(" no, an ") || m.includes("instead");
   if (!marker) return false;
-  const noun = headNoun(message);
+  const noun = replacementNoun(message) || headNoun(message);
   return Boolean(noun) && !subjectOverlap(noun, current);
 }
 
@@ -326,11 +351,11 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
   const current = currentSubjectLabel(input.draftPrompt, input.goal, input.subject);
   if (!current) return { kind: "stay" };
 
-  const newNoun = headNoun(message);
-  const nounIsNew = Boolean(newNoun) && !subjectBlobContains(current, input, newNoun);
-  if (looksLikeDelta(message) && !nounIsNew) return { kind: "stay" };
-  if (isSlotOnlyTurn(message) && !nounIsNew) return { kind: "stay" };
   const explicitFork = wantsNewChat(message);
+  const newNoun = replacementNoun(message) || headNoun(message);
+  const nounIsNew = Boolean(newNoun) && !subjectBlobContains(current, input, newNoun);
+  if (!explicitFork && looksLikeDelta(message) && !nounIsNew) return { kind: "stay" };
+  if (!explicitFork && isSlotOnlyTurn(message) && !nounIsNew) return { kind: "stay" };
   const destChange = destinationChanged(message, input.modality);
   const correction = correctionReplacesSubject(message, current);
   const insteadOrNew = saidInsteadOrNewImage(message);
@@ -351,6 +376,24 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
   }
 
   if (!nounIsNew && !explicitFork && !destChange && !correction) return { kind: "stay" };
+
+  if (signalsDisagree(message, input, nounIsNew, current)) {
+    const tie = classifier({
+      userTurn: message,
+      draftSubject: current,
+      lastArtifactIds: input.lastArtifactIds || [],
+      pinNames: input.pinNames || [],
+    });
+    if (
+      !explicitFork &&
+      (tie?.intent === "iterate" ||
+        tie?.intent === "stay" ||
+        tie?.intent === "add-to-scene" ||
+        tie?.settlingSlot === "reference")
+    ) {
+      return { kind: "stay" };
+    }
+  }
 
   if (pinConflicts(input.pinNames, current, newNoun) && nounIsNew && !explicitFork) {
     return {

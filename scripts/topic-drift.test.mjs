@@ -422,6 +422,93 @@ test("mock pin conflict returns a structured fork pause", async () => {
   assert.deepEqual(data.questions || [], []);
 });
 
+test("correction uses the replacement noun", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "example-red-fox, no, example-blue-teapot instead",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+  assert.match(verdict.suggestion.newSubject, /example-blue-teapot/);
+});
+
+test("substring subject is not the same subject", () => {
+  const session = longSession({
+    goal: "cat still",
+    subject: "cat",
+    draft: {
+      status: "idle",
+      prompt: "a cat on a step",
+      modality: "picture",
+      lastArtifactId: "example-artifact-1",
+      interview: { answered: [], pending: [], notes: null },
+    },
+    messages: Array.from({ length: 14 }, (_, i) => ({ role: "user", content: `draw a cat ${i}` })),
+  });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "draw a cathedral",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+  assert.match(verdict.suggestion.newSubject, /cathedral/);
+});
+
+test("floral subject is not treated as adapter talk", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "floral teapot on a shelf",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+});
+
+test("explicit new chat is not blocked by a slot change", () => {
+  const session = longSession({ messages: [{ role: "user", content: "example-red-fox" }] });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "new chat with warmer lighting",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+});
+
+test("closer crop is not drift", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "closer crop",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("also-turn with a matching pin stays when the classifier adds to the scene", () => {
+  const session = longSession({
+    pinnedLoras: [{ name: "example-red-fox-pin", path: "loras/example-red-fox-pin.safetensors" }],
+  });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "also example-blue-teapot on the table",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
 test("mock chat does not suggest a fork for a same-subject iterate", async () => {
   const session = longSession();
   const data = await mockApi("/v1/chat", {
