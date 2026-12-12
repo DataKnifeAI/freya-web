@@ -1591,6 +1591,65 @@ function wantsGenerateAnyway(message) {
   ].some((k) => m.includes(k));
 }
 
+function mockSceneCues() {
+  return [
+    " standing ",
+    " sitting ",
+    " wearing ",
+    " in a ",
+    " in the ",
+    " portrait",
+    " pixel",
+    " sprite",
+    " game asset",
+    " lighting",
+    " forest",
+    " background",
+  ];
+}
+
+function looksLikeFinishedScene(lower) {
+  const words = String(lower || "").split(/\s+/).filter(Boolean).length;
+  const padded = ` ${lower} `;
+  const cues = mockSceneCues().filter((c) => padded.includes(c)).length;
+  return (words >= 12 && cues >= 2) || words >= 16;
+}
+
+function motionAskHasSubject(message) {
+  const lower = String(message || "").toLowerCase();
+  const stripped = lower
+    .replace(/\b(a|an|the|short|cinematic|video|gif|clip|mp4|webm|t2v|i2v|make|generate|create|please|me)\b/g, " ")
+    .replace(/[^\p{L}\p{N}-]+/gu, " ")
+    .trim();
+  return stripped.split(/\s+/).filter(Boolean).length > 0;
+}
+
+/** Collaborative open asks name a subject without assembling a finished scene. */
+function looksLikeOpenMediaRequest(lower) {
+  const m = String(lower || "");
+  const collaborative =
+    m.startsWith("let's make ") ||
+    m.startsWith("lets make ") ||
+    m.startsWith("let us make ") ||
+    m.startsWith("can we make ") ||
+    m.startsWith("could we make ") ||
+    m.includes("make some images") ||
+    m.includes("make some pictures") ||
+    m.includes("make some stills");
+  const refinement =
+    m.startsWith("let's make it ") ||
+    m.startsWith("lets make it ") ||
+    m.startsWith("let us make it ") ||
+    m.startsWith("can we make it ") ||
+    m.startsWith("could we make it ") ||
+    m.startsWith("let's make them ") ||
+    m.startsWith("lets make them ") ||
+    m.startsWith("let us make them ") ||
+    m.startsWith("can we make them ") ||
+    m.startsWith("could we make them ");
+  return collaborative && !refinement && !looksLikeFinishedScene(m);
+}
+
 function looksLikeSceneBrief(message) {
   const t = String(message || "").trim();
   if (!t || messageIsChatNotMedia(t)) return false;
@@ -1603,6 +1662,7 @@ function looksLikeSceneBrief(message) {
   ) {
     return false;
   }
+  if (looksLikeOpenMediaRequest(lower)) return false;
   const words = lower.split(/\s+/).filter(Boolean).length;
   if (words < 8) return false;
   const cues = [
@@ -1610,6 +1670,9 @@ function looksLikeSceneBrief(message) {
     " wearing ",
     " in a ",
     " in the ",
+    " on a ",
+    " on the ",
+    " photo",
     " portrait",
     " pixel",
     " sprite",
@@ -1648,14 +1711,29 @@ function classifyMockFlow(message, draft) {
     lower.startsWith("help me ") ||
     lower.startsWith("help us ") ||
     lower.includes("what should i") ||
-    lower.includes("what should we")
+    lower.includes("what should we") ||
+    looksLikeOpenMediaRequest(lower)
   ) {
     return "interview";
   }
   if ((draft?.lastArtifactId || (draft?.prompt || "").trim()) && looksLikeDelta(msg)) {
+    const pending = draft?.interview?.pending || [];
+    if (
+      draft?.status === "interviewing" &&
+      pending.length &&
+      !draft?.lastArtifactId
+    ) {
+      return "interview";
+    }
     return "iterate";
   }
   const mediaAsk = directMediaAsk(msg);
+  if (
+    (mediaAsk === "gif" || mediaAsk === "video") &&
+    !motionAskHasSubject(msg)
+  ) {
+    return "interview";
+  }
   if (mediaAsk === "picture" || mediaAsk === "series" || mediaAsk === "gif" || mediaAsk === "video") {
     return "generate";
   }
@@ -1770,10 +1848,11 @@ function applyMockDraft(draft, message, flow) {
       afterFinishedImage &&
       !looksLikeDelta(msg) &&
       !messageIsChatNotMedia(msg) &&
-      (helpMeAsk || shortSubject);
+      (helpMeAsk || shortSubject || looksLikeOpenMediaRequest(lower));
     if (freshAfterImage || !next.prompt.trim()) {
       next.prompt = msg;
       next.interview = { answered: [], pending: ["setting", "mood"], notes: null };
+      next.lastArtifactId = null;
       // Drop leftover gif/video/series modality from a prior turn unless this message sets one.
       if (mediaAsk === "none") next.modality = "picture";
     } else if (
@@ -1824,7 +1903,26 @@ function markMockGenerated(draft, prompt, artifactId) {
 
 function planChatActions(message, body) {
   const m = String(message || "").toLowerCase();
-  const draft = normalizeMockDraft(body?.session?.draft);
+  let draft = normalizeMockDraft(body?.session?.draft);
+  const afterFinishedImage =
+    Boolean(draft.lastArtifactId) &&
+    draft.status !== "interviewing" &&
+    draft.status !== "ready";
+  if (
+    afterFinishedImage &&
+    !looksLikeDelta(message) &&
+    (looksLikeOpenMediaRequest(m) ||
+      m.startsWith("help me ") ||
+      m.startsWith("help us "))
+  ) {
+    draft = {
+      ...draft,
+      prompt: "",
+      lastArtifactId: null,
+      status: "interviewing",
+      interview: { answered: [], pending: ["setting", "mood"], notes: null },
+    };
+  }
   const settingAnswer = isAnsweringMockSetting(message, draft);
   let flow = classifyMockFlow(message, draft);
   // Answering a Workspace setting (chip or Custom…) finishes the mock interview → generate.
@@ -1912,6 +2010,8 @@ function planChatActions(message, body) {
       prompt = `${prior.replace(/\.$/, "")}, ${message}`;
     } else if (prior && wantsGenerateAnyway(message)) {
       prompt = prior;
+    } else if (wantsGenerateAnyway(message)) {
+      prompt = message.replace(/\b(just generate|generate anyway|generate now)\b/gi, "").trim() || message;
     }
     // Setting answers honor draft.modality (series → run_session) like App generateActionForDraft.
     if (settingAnswer) {
@@ -1937,11 +2037,16 @@ function planChatActions(message, body) {
       flow === "iterate" ||
       wantsGenerateAnyway(message)
     ) {
-      if (mediaAsk === "gif" || mediaAsk === "video") {
-        actions.push({
-          type: "generate_video",
-          args: { prompt, modality: mediaAsk },
-        });
+      const continuesDraft =
+        flow === "iterate" || wantsGenerateAnyway(message) || Boolean(draft.lastArtifactId);
+      const modality =
+        mediaAsk !== "none"
+          ? mediaAsk
+          : continuesDraft
+            ? String(draft.modality || "picture").toLowerCase()
+            : "picture";
+      if (modality === "gif" || modality === "video" || modality === "series") {
+        actions.push(mockGenerateActionForPrompt(prompt, modality));
       } else {
         actions.push({
           type: "generate_image",
@@ -2107,7 +2212,7 @@ async function executeMockChatAction(action, body) {
   }
   if (ty === "run_session") {
     const goal = (args.goal || body.message || BEGINNER_EXAMPLE).trim();
-    const { batchPrompts } = sessionBatch(goal, body.session || {});
+    const { batchPrompts } = sessionBatch(goal, { ...(body.session || {}), goal });
     const results = batchPrompts.map((p) =>
       mockGenerateArtifact(p, { ...body, prompt: p, loras: body.loras || [] }),
     );
@@ -3023,7 +3128,12 @@ export async function mockApi(path, opts = {}) {
     const route = inferModality(message);
     const initial = !body.confirm && !(Array.isArray(body.messages) && body.messages.length);
     const lookups = initial ? initialLookupActions(message) : [];
-    if ((route.modality === "gif" || route.modality === "video") && !body.confirm) {
+    if (
+      (route.modality === "gif" || route.modality === "video") &&
+      !body.confirm &&
+      !looksLikeOpenMediaRequest(message.toLowerCase()) &&
+      motionAskHasSubject(message)
+    ) {
       const actionResults = [];
       for (const lookup of lookups) {
         actionResults.push(await executeMockChatAction(lookup, body));
