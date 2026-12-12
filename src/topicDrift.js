@@ -340,7 +340,7 @@ function pinMatchesSubject(pin, subject) {
     if (subjectTokens.every((tok, j) => pinTokens[i + j] === tok)) return true;
   }
   const head = subjectTokens[0];
-  if (!pinTokens.includes(head)) return false;
+  if (!head || !pinTokens.includes(head)) return false;
   const generic = new Set(["pin", "style", "lora", "character", "the"]);
   return pinTokens.every((token) => subjectTokens.includes(token) || generic.has(token));
 }

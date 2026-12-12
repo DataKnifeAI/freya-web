@@ -1023,6 +1023,21 @@ test("same chat skips a pin conflict", () => {
   assert.equal(verdict.kind, "stay");
 });
 
+test("a snow character pin stays behind when forking off snow leopard", () => {
+  const carried = pinsForFork(
+    [{ name: "Snow Character", path: "loras/example-snow.safetensors" }],
+    "snow leopard",
+    "teapot",
+  );
+  assert.equal(carried.skipped.length, 1);
+  const unrelated = pinsForFork(
+    [{ name: "Snow Fox Style", path: "loras/example-snow-fox.safetensors" }],
+    "snow leopard",
+    "teapot",
+  );
+  assert.equal(unrelated.kept.length, 1);
+});
+
 test("pin carry keeps a fox pin when the old scene is fox in fog", () => {
   const session = longSession({
     pinnedLoras: [{ name: "Fox Character", path: "loras/example-fox.safetensors" }],

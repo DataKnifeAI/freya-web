@@ -57,7 +57,10 @@ function pinConflictsWithSubject(pin, subject) {
   for (let i = 0; i <= pinTokens.length - subjectTokens.length; i += 1) {
     if (subjectTokens.every((tok, j) => pinTokens[i + j] === tok)) return true;
   }
-  return false;
+  const head = subjectTokens[0];
+  if (!head || !pinTokens.includes(head)) return false;
+  const generic = new Set(["pin", "style", "lora", "character", "the"]);
+  return pinTokens.every((token) => subjectTokens.includes(token) || generic.has(token));
 }
 
 /**
