@@ -1789,7 +1789,7 @@ function isAnsweringMockSetting(message, draft, answeredTopic = "") {
     pending.includes("mood") &&
     d.status === "interviewing" &&
     Boolean(msg) &&
-    (!topic || topic === "mood" || pending.includes(topic));
+    (topic === "setting" || topic === "mood" || pending.includes(topic));
   if (settingAnswered && !submittedCustomAnswer) return false;
   const pendingSetting =
     pending.includes("setting") ||

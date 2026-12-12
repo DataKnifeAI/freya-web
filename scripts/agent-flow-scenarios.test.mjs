@@ -356,6 +356,36 @@ test("subject-less animation asks interview instead of generating", async () => 
   }
 });
 
+test("custom setting answer is accepted after workspace marks setting answered", async () => {
+  const opened = await chat("Let's make a video of example-subject running", emptySession());
+  assert.equal(opened.flow, "interview");
+  const session = emptySession({
+    draft: {
+      ...(opened.draft || {}),
+      status: "interviewing",
+      interview: {
+        answered: ["setting"],
+        pending: ["mood"],
+        notes: null,
+      },
+    },
+    messages: [{ role: "user", content: "Let's make a video of example-subject running" }],
+  });
+  const data = await chat("misty meadow", session, { answeredTopic: "setting" });
+  assert.ok(
+    actionTypes(data).includes("generate_video"),
+    `custom setting answer should finish the video, got ${actionTypes(data).join(",")} flow=${data.flow}`,
+  );
+  assert.equal((data.draft?.interview?.pending || []).length, 0);
+  assertSubjectPreserved(generatePrompt(data), "example-subject");
+  assert.ok(String(generatePrompt(data) || "").toLowerCase().includes("misty meadow"));
+  const unbound = await chat("hold off for now", session);
+  assert.ok(
+    !actionTypes(unbound).includes("generate_video") && (unbound.artifacts || []).length === 0,
+    `untagged follow-up generated: ${actionTypes(unbound).join(",")}`,
+  );
+});
+
 test("custom mood answer is accepted when the word is already in the prompt", async () => {
   const session = emptySession({
     draft: {
@@ -443,7 +473,9 @@ test("custom setting answer finishes a video interview", async () => {
       notes: first.draft?.interview?.notes || null,
     },
   };
-  const data = await chat("misty meadow", emptySession({ draft: marked }));
+  const data = await chat("misty meadow", emptySession({ draft: marked }), {
+    answeredTopic: "setting",
+  });
   assert.ok(
     actionTypes(data).includes("generate_video"),
     `custom answer should finish the video, got ${actionTypes(data).join(",")} flow=${data.flow}`,
