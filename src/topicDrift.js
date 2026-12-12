@@ -12,7 +12,7 @@ const WINDOW_TURNS = 4;
 const STOP = new Set([
   "the", "and", "for", "with", "from", "that", "this", "then", "than", "into", "onto",
   "just", "please", "make", "draw", "show", "image", "picture", "video", "gif", "still", "photo",
-  "generate", "create", "want", "need", "help", "some", "more", "same", "like",
+  "generate", "create", "sketch", "illustrate", "illustration", "want", "need", "help", "some", "more", "same", "like",
   "keep", "only", "change", "new", "now", "also", "instead", "chat", "session", "anyway", "generate",
   "start", "over", "here", "going", "about", "after", "before", "while",
 ]);
@@ -113,6 +113,13 @@ function subjectPhrase(message) {
 function replacementNoun(message) {
   const raw = String(message || "");
   const lower = raw.toLowerCase();
+  const subjectTo = lower.indexOf("subject to ");
+  if (subjectTo >= 0) {
+    const rest = raw.slice(subjectTo + "subject to ".length);
+    const end = rest.toLowerCase().indexOf(" instead");
+    const noun = subjectPhrase(end >= 0 ? rest.slice(0, end) : rest);
+    if (noun) return noun;
+  }
   const fronted = /\binstead of\b[^,]*,\s*(.*)$/i.exec(raw);
   if (fronted && fronted[1].trim()) {
     const noun = subjectPhrase(fronted[1]);

@@ -1156,6 +1156,36 @@ test("crop directions, guidance, and label text stay out of a fork", () => {
   assert.equal(resumeHeldPrompt("İstanbul skyline, new chat"), "İstanbul skyline");
 });
 
+test("subject replacement names the new subject", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "Change the subject to a teapot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+  assert.equal(verdict.suggestion.newSubject, "teapot");
+});
+
+test("holding a new chat leaves the setting interview unanswered", async () => {
+  const session = longSession();
+  session.draft.status = "interviewing";
+  session.draft.interview = { answered: [], pending: ["setting", "mood"], notes: null };
+  const held = await mockApi("/v1/chat", {
+    method: "POST",
+    body: JSON.stringify({
+      message: "new chat for a teapot",
+      session,
+      messages: session.messages,
+    }),
+  });
+  assert.equal(held.forkSuggestion?.kind, "fork");
+  assert.deepEqual(held.draft.interview.answered, []);
+  assert.deepEqual(session.draft.interview.answered, []);
+});
+
 test("unicode and path-only pins still ask before a subject change", () => {
   const session = longSession({
     pinnedLoras: [{ name: "茶壺 Character", path: "loras/example.safetensors" }],

@@ -3288,12 +3288,14 @@ export async function mockApi(path, opts = {}) {
     let planned = plannedChat.actions;
     let flow = plannedChat.flow || "interview";
     const plannedQuestions = Array.isArray(plannedChat.questions) ? plannedChat.questions : [];
-    let draft = applyMockDraft(
-      plannedChat.draft || body?.session?.draft,
-      message,
-      flow,
-      body.answeredTopic,
-    );
+    let draft = holdForDrift
+      ? normalizeMockDraft(body?.session?.draft)
+      : applyMockDraft(
+          plannedChat.draft || body?.session?.draft,
+          message,
+          flow,
+          body.answeredTopic,
+        );
     if (holdForDrift) {
       planned = planned.filter(
         (a) =>
@@ -3303,7 +3305,6 @@ export async function mockApi(path, opts = {}) {
           a.type !== "pin_lora" &&
           a.type !== "unpin_lora",
       );
-      draft = normalizeMockDraft(body?.session?.draft);
       flow = "interview";
       if (drift.kind === "suggest") {
         plannedReply = drift.suggestion.text;
