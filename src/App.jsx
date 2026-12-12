@@ -18,6 +18,8 @@ import {
   applyPendingFavoriteRemovals,
   applyPendingSessionArchives,
   defaultWorkspaceUiPrefs,
+  coerceOptionalNumber,
+  coerceWorkspaceGeneration,
   mergeSessionsByUpdatedAt,
   normalizeWorkspaceSessionList,
   normalizeWorkspaceUiPrefs,
@@ -26,6 +28,7 @@ import {
   sessionUpdatedAtMs,
   withClearedConversation,
   workspaceIfMatchValue,
+  workspaceSaveFailureMessage,
 } from "./workspaceSync.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
@@ -4262,6 +4265,12 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   /** Live transcript line while a chat turn is in flight. */
   const [chatStatus, setChatStatus] = useState("");
+  const [workspaceSaveErr, setWorkspaceSaveErr] = useState("");
+  const workspaceSaveErrBearerRef = useRef("");
+  const clearWorkspaceSaveErr = () => {
+    workspaceSaveErrBearerRef.current = "";
+    setWorkspaceSaveErr("");
+  };
   const [error, setError] = useState("");
   const [result, setResult] = useState(() => bootSession.result ?? null);
   const [batchResults, setBatchResults] = useState(() =>
@@ -5283,11 +5292,11 @@ export default function App() {
     const s = data?.settings || data || {};
     const next = {
       sampler: s.sampler || "",
-      cfg: s.cfg ?? "",
-      steps: s.steps ?? "",
-      clipSkip: s.clipSkip ?? "",
+      cfg: coerceOptionalNumber(s.cfg),
+      steps: coerceOptionalNumber(s.steps),
+      clipSkip: coerceOptionalNumber(s.clipSkip),
       negativePrompt: s.negativePrompt || "",
-      seed: s.seed ?? "",
+      seed: coerceOptionalNumber(s.seed),
       size: s.size || "",
       quantity: s.quantity || 1,
       source: s.source || "",
@@ -5430,6 +5439,7 @@ export default function App() {
       workspaceHydratedRef.current = false;
       workspaceRevisionRef.current = null;
       hydratedBearerRef.current = "";
+      clearWorkspaceSaveErr();
       genMetaBearerRef.current = "";
       genMetaDirtyRef.current = false;
       genMetaWorkspacePendingRef.current = false;
@@ -5489,6 +5499,7 @@ export default function App() {
     workspaceHydratedRef.current = false;
     workspaceRevisionRef.current = null;
     hydratedBearerRef.current = "";
+    clearWorkspaceSaveErr();
     genMetaBearerRef.current = "";
     genMetaDirtyRef.current = false;
     genMetaWorkspacePendingRef.current = false;
@@ -5577,6 +5588,7 @@ export default function App() {
     const epochAtStart = sessionEpochRef.current;
     const bearerAtStart = readBrowserBearer();
     if (!bearerAtStart) return false;
+    if (prevBearer && prevBearer !== bearerAtStart) clearWorkspaceSaveErr();
     // Wait out another account's flight, then hydrate for the current bearer.
     if (workspaceHydrateInFlightRef.current && workspaceHydrateFlightRef.current) {
       await workspaceHydrateFlightRef.current;
@@ -6050,7 +6062,7 @@ export default function App() {
             automationMode: payload.automationMode,
             favorites: favoritesForPut,
             pinnedLoras: payload.pinnedLoras || [],
-            generation: generationForPut,
+            generation: coerceWorkspaceGeneration(generationForPut),
           },
           guidelinesAck: payload.guidelinesAcked,
           automationMode: payload.automationMode,
@@ -6174,6 +6186,7 @@ export default function App() {
       }
       lastSyncedSessionIdsRef.current = payloadIds;
       workspaceSaveGenRef.current += 1;
+      clearWorkspaceSaveErr();
     } catch (err) {
       if (!stillSameAccount()) return;
       if (
@@ -6187,6 +6200,11 @@ export default function App() {
           { conflictRecovery: true },
         );
         return;
+      }
+      const saveErr = workspaceSaveFailureMessage(err);
+      if (saveErr) {
+        workspaceSaveErrBearerRef.current = readBrowserBearer();
+        setWorkspaceSaveErr(saveErr);
       }
     } finally {
       workspaceSaveInFlightRef.current = false;
@@ -6320,10 +6338,18 @@ export default function App() {
   useEffect(() => {
     const onStorage = (e) => {
       if (e.key !== "freya.apiToken") return;
+      const nextBearer = readBrowserBearer();
+      let previousBearer = String(e.oldValue || "").trim();
+      if (!previousBearer) {
+        const baked =
+          (typeof import.meta !== "undefined" && import.meta.env?.VITE_FREYA_API_TOKEN) || "";
+        previousBearer = String(baked || "").trim();
+      }
       sessionEpochRef.current += 1;
       workspaceHydratedRef.current = false;
       workspaceRevisionRef.current = null;
       hydratedBearerRef.current = "";
+      if (previousBearer !== nextBearer) clearWorkspaceSaveErr();
       genMetaBearerRef.current = "";
       workspaceSaveAgainRef.current = false;
       pendingDeletedSessionIdsRef.current = new Set();
@@ -6692,6 +6718,7 @@ export default function App() {
             workspaceHydratedRef.current = false;
             workspaceRevisionRef.current = null;
             hydratedBearerRef.current = "";
+            clearWorkspaceSaveErr();
             sessionEpochRef.current += 1;
             setAuthCta(AUTH_SIGN_IN_HINT);
             setShowLogin(true);
@@ -7083,6 +7110,7 @@ export default function App() {
       workspaceHydratedRef.current = false;
       workspaceRevisionRef.current = null;
       hydratedBearerRef.current = "";
+      clearWorkspaceSaveErr();
       genMetaBearerRef.current = "";
       genMetaDirtyRef.current = false;
       genMetaWorkspacePendingRef.current = false;
@@ -7185,6 +7213,7 @@ export default function App() {
   /** Persist machine API token in this browser and reload catalogs. */
   const applyStudioToken = async () => {
     // Same-tab token change does not fire `storage` — drop prior-account pending mutations.
+    const previousBearer = readBrowserBearer();
     sessionEpochRef.current += 1;
     workspaceHydratedRef.current = false;
     workspaceRevisionRef.current = null;
@@ -7201,6 +7230,7 @@ export default function App() {
     lastSyncedSessionIdsRef.current = new Set();
     applyWorkspaceUiPrefs(defaultWorkspaceUiPrefs());
     persistStudioTokenLocal();
+    if (readBrowserBearer() !== previousBearer) clearWorkspaceSaveErr();
     setError("");
     setSavedMsg("");
     setSaveFlash(null);
@@ -7222,6 +7252,12 @@ export default function App() {
     setSaveFlash(null);
     try {
       persistStudioTokenLocal();
+      if (
+        workspaceSaveErrBearerRef.current &&
+        workspaceSaveErrBearerRef.current !== readBrowserBearer()
+      ) {
+        clearWorkspaceSaveErr();
+      }
       const st = await api("/v1/settings", {
         method: "PUT",
         body: JSON.stringify({ diffusionWorkerUrl: composedWorkerUrl() }),
@@ -8914,6 +8950,12 @@ export default function App() {
     const wroteCiv = Boolean(civKey);
     if (!wroteOr && !wroteCiv) return null;
     persistStudioTokenLocal();
+    if (
+      workspaceSaveErrBearerRef.current &&
+      workspaceSaveErrBearerRef.current !== readBrowserBearer()
+    ) {
+      clearWorkspaceSaveErr();
+    }
     const body = {};
     if (wroteOr) body.openrouterApiKey = orKey;
     if (wroteCiv) body.civitaiApiKey = civKey;
@@ -8956,6 +8998,12 @@ export default function App() {
     try {
       // Persist studio bearer first so the PUT below authenticates when FREYA_API_TOKEN is set.
       persistStudioTokenLocal();
+      if (
+        workspaceSaveErrBearerRef.current &&
+        workspaceSaveErrBearerRef.current !== readBrowserBearer()
+      ) {
+        clearWorkspaceSaveErr();
+      }
       const prefs = privacyAlignmentSnapshot({
         privacyZdr,
         privacyDataCollection,
@@ -9022,6 +9070,12 @@ export default function App() {
     setSavedMsg("");
     try {
       persistStudioTokenLocal();
+      if (
+        workspaceSaveErrBearerRef.current &&
+        workspaceSaveErrBearerRef.current !== readBrowserBearer()
+      ) {
+        clearWorkspaceSaveErr();
+      }
       const st = await api("/v1/settings", {
         method: "PUT",
         body: JSON.stringify({
@@ -9053,6 +9107,12 @@ export default function App() {
     setSavedMsg("");
     try {
       persistStudioTokenLocal();
+      if (
+        workspaceSaveErrBearerRef.current &&
+        workspaceSaveErrBearerRef.current !== readBrowserBearer()
+      ) {
+        clearWorkspaceSaveErr();
+      }
       const st = await api("/v1/settings", {
         method: "PUT",
         body: JSON.stringify({
@@ -9161,6 +9221,12 @@ export default function App() {
       prefsDebounceRef.current = null;
       try {
         persistStudioTokenLocal();
+      if (
+        workspaceSaveErrBearerRef.current &&
+        workspaceSaveErrBearerRef.current !== readBrowserBearer()
+      ) {
+        clearWorkspaceSaveErr();
+      }
         const st = await api("/v1/settings", {
           method: "PUT",
           body: JSON.stringify(snap),
@@ -9842,6 +9908,7 @@ export default function App() {
     pendingPlan,
     pendingQuestion,
     chatStatus,
+    workspaceSaveErr,
   ]);
 
   const hasTimeline =
@@ -11511,6 +11578,13 @@ export default function App() {
               </p>
             )}
 
+            {workspaceSaveErr &&
+            workspaceSaveErrBearerRef.current === readBrowserBearer() ? (
+              <p className="t-live-status" role="alert">
+                {workspaceSaveErr}
+              </p>
+            ) : null}
+
             {(session.draft?.status === "interviewing" ||
               session.draft?.status === "ready" ||
               session.draft?.prompt ||
@@ -12316,7 +12390,7 @@ export default function App() {
                 min="0"
                 max="30"
                 step="0.5"
-                value={genMeta.cfg}
+                value={genMeta.cfg ?? ""}
                 onChange={(e) => patchGenMeta({ cfg: e.target.value })}
                 onBlur={() => void flushGenMeta()}
               />
@@ -12328,7 +12402,7 @@ export default function App() {
                 min="1"
                 max="80"
                 step="1"
-                value={genMeta.steps}
+                value={genMeta.steps ?? ""}
                 onChange={(e) => patchGenMeta({ steps: e.target.value })}
                 onBlur={() => void flushGenMeta()}
               />
@@ -12340,7 +12414,7 @@ export default function App() {
                 min="1"
                 max="12"
                 step="1"
-                value={genMeta.clipSkip}
+                value={genMeta.clipSkip ?? ""}
                 onChange={(e) => patchGenMeta({ clipSkip: e.target.value })}
                 onBlur={() => void flushGenMeta()}
               />
@@ -12350,7 +12424,7 @@ export default function App() {
               <input
                 type="number"
                 placeholder="random"
-                value={genMeta.seed}
+                value={genMeta.seed ?? ""}
                 onChange={(e) => patchGenMeta({ seed: e.target.value })}
                 onBlur={() => void flushGenMeta()}
               />
