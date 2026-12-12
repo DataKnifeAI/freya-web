@@ -1,0 +1,285 @@
+/**
+ * Topic-drift heuristics, fork carry, and persist shape.
+ * Fixtures stay generic (example-*).
+ *
+ * Run: node --test scripts/topic-drift.test.mjs
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mockApi } from "../src/mockApi.js";
+import {
+  applyKeepGoing,
+  buildForkedSession,
+  carrySettings,
+  dismissForkSuggestion,
+  pinsForFork,
+} from "../src/sessionFork.js";
+import {
+  defaultDriftClassifier,
+  driftInputFromChat,
+  evaluateDrift,
+  FORK_TURN_THRESHOLD,
+  nounOverlap,
+} from "../src/topicDrift.js";
+import { withClearedConversation } from "../src/workspaceSync.js";
+
+function longSession(extra = {}) {
+  const messages = [];
+  for (let i = 0; i < FORK_TURN_THRESHOLD + 2; i += 1) {
+    messages.push({ role: "user", content: `example-red-fox closer crop ${i}` });
+    messages.push({ role: "assistant", content: "Updated the fox still." });
+  }
+  return {
+    goal: "example-red-fox still",
+    subject: "example-red-fox",
+    summary: "example-red-fox still",
+    pinnedLoras: extra.pinnedLoras || [],
+    messages,
+    draft: {
+      status: "idle",
+      prompt: "example-red-fox on a mossy log",
+      modality: "picture",
+      lastArtifactId: "example-artifact-1",
+      interview: { answered: [], pending: [], notes: null },
+    },
+    fork: { suggestion: null, declinedFor: "", dismissed: false },
+    ...extra,
+  };
+}
+
+test("lighting change is not drift", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "make the light warmer",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("long thread new subject suggests a fork", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "example-blue-teapot, studio light",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+  assert.match(verdict.suggestion.text, /Start a new chat with your pins and settings/);
+  assert.ok(verdict.suggestion.chips.some((c) => c.id === "dismiss"));
+  assert.ok(verdict.suggestion.chips.some((c) => c.label === "New chat"));
+});
+
+test("short thread new subject stays", () => {
+  const session = longSession({ messages: [{ role: "user", content: "example-red-fox" }] });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "example-blue-teapot, studio light",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("declined subject stays until a second new subject", () => {
+  const session = longSession({
+    fork: { suggestion: null, declinedFor: "example-blue-teapot", dismissed: true },
+  });
+  const same = evaluateDrift(
+    driftInputFromChat({
+      message: "example-blue-teapot, studio light",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(same.kind, "stay");
+  const next = evaluateDrift(
+    driftInputFromChat({
+      message: "example-stone-bridge in fog",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(next.kind, "suggest");
+  assert.match(next.suggestion.newSubject, /example-stone-bridge/);
+});
+
+test("classifier hook can keep a disagreeing also-turn on the current chat", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "also example-blue-teapot on the table",
+      session,
+      messages: session.messages,
+    }),
+    () => ({ intent: "stay", competingIntent: "new-subject", settlingSlot: "subject" }),
+  );
+  assert.equal(verdict.kind, "stay");
+  const tie = defaultDriftClassifier({
+    userTurn: "also example-blue-teapot on the table",
+    draftSubject: "example-red-fox",
+    lastArtifactIds: ["example-artifact-1"],
+    pinNames: [],
+  });
+  assert.equal(tie.settlingSlot, "subject");
+  assert.ok(!("prompt" in tie));
+});
+
+test("noun overlap drops on an unrelated subject", () => {
+  const score = nounOverlap("example-blue-teapot studio shelf", [
+    "example-red-fox moss log morning",
+    "example-red-fox closer crop",
+    "example-red-fox warmer light",
+    "example-red-fox keep pose",
+  ]);
+  assert.ok(score < 0.2, `overlap ${score}`);
+});
+
+test("forked chat carries pins and settings, not history or draft", () => {
+  const pins = [
+    {
+      name: "example-style-pin",
+      path: "loras/example-style-pin.safetensors",
+      scale: 1,
+    },
+    {
+      name: "example-red-fox-pin",
+      path: "loras/example-red-fox-pin.safetensors",
+      scale: 1,
+    },
+  ];
+  const { kept, skipped } = pinsForFork(pins, "example-red-fox", "example-blue-teapot");
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].name, "example-style-pin");
+  assert.equal(skipped[0].name, "example-red-fox-pin");
+
+  const settings = carrySettings({
+    generateBackend: "local",
+    automationMode: "auto",
+    videoModel: "example-video",
+    genMeta: { size: "1024x1024", locked: true, seed: 7 },
+  });
+  const forked = buildForkedSession({
+    makeSessionId: () => "example-session-fork",
+    emptySession: {
+      goal: "",
+      subject: "",
+      summary: "",
+      pinnedLoras: [],
+      turns: [],
+      messages: [],
+      sessionNote: "",
+      draft: { status: "idle", prompt: "", modality: "picture" },
+    },
+    pins,
+    suggestion: {
+      newSubject: "example-blue-teapot",
+      currentSubject: "example-red-fox",
+    },
+    settings,
+    now: "2026-01-01T00:00:00.000Z",
+  });
+  assert.equal(forked.id, "example-session-fork");
+  assert.deepEqual(forked.session.messages, []);
+  assert.deepEqual(forked.session.turns, []);
+  assert.equal(forked.session.draft.prompt, "");
+  assert.equal(forked.session.pinnedLoras.length, 1);
+  assert.equal(forked.session.carriedSettings.generateBackend, "local");
+  assert.equal(forked.session.carriedSettings.seed, 7);
+  assert.match(forked.session.sessionNote, /Pins and settings carried over/);
+  assert.equal(forked.session.handoff.newGoal, "example-blue-teapot");
+});
+
+test("keep going replaces the draft subject and dismiss records decline", () => {
+  const session = longSession();
+  const suggestion = {
+    newSubject: "example-blue-teapot",
+    currentSubject: "example-red-fox",
+  };
+  const kept = applyKeepGoing(session, suggestion, { unpin: false });
+  assert.equal(kept.draft.prompt, "example-blue-teapot");
+  assert.equal(kept.draft.lastArtifactId, null);
+  assert.equal(kept.fork.declinedFor, "example-blue-teapot");
+  assert.equal(kept.fork.suggestion, null);
+
+  const dismissed = dismissForkSuggestion({
+    ...session,
+    fork: { suggestion, declinedFor: "", dismissed: false },
+  });
+  assert.equal(dismissed.fork.dismissed, true);
+  assert.equal(dismissed.fork.declinedFor, "example-blue-teapot");
+  assert.equal(dismissed.draft.prompt, session.draft.prompt);
+});
+
+test("conversation clear resets persisted fork state", () => {
+  const entry = {
+    id: "example-session-a",
+    session: {
+      goal: "example-red-fox",
+      messages: [{ role: "user", content: "example-red-fox" }],
+      fork: {
+        suggestion: { newSubject: "example-blue-teapot", currentSubject: "example-red-fox" },
+        declinedFor: "",
+        dismissed: false,
+      },
+    },
+  };
+  const cleared = withClearedConversation(entry, {
+    now: "2026-01-01T00:00:00.000Z",
+    emptySession: {
+      goal: "",
+      subject: "",
+      summary: "",
+      pinnedLoras: [],
+      turns: [],
+      messages: [],
+      sessionNote: "",
+      draft: {},
+      fork: { suggestion: null, declinedFor: "", dismissed: false },
+    },
+  });
+  assert.equal(cleared.session.fork.suggestion, null);
+  assert.deepEqual(cleared.session.messages, []);
+});
+
+test("mock chat holds generate and returns a fork suggestion", async () => {
+  const session = longSession();
+  const data = await mockApi("/v1/chat", {
+    method: "POST",
+    body: JSON.stringify({
+      message: "example-blue-teapot, studio light, photo still",
+      automationMode: "auto",
+      session,
+      messages: session.messages,
+      loras: [],
+    }),
+  });
+  assert.ok(data.forkSuggestion, "expected forkSuggestion");
+  assert.match(data.forkSuggestion.text, /new subject, example-blue-teapot/);
+  assert.equal((data.artifacts || []).length, 0);
+  assert.ok(
+    !(data.actions || []).some(
+      (a) => a.type === "generate_image" && a.status === "executed",
+    ),
+  );
+});
+
+test("mock chat does not suggest a fork for a same-subject iterate", async () => {
+  const session = longSession();
+  const data = await mockApi("/v1/chat", {
+    method: "POST",
+    body: JSON.stringify({
+      message: "make the light warmer",
+      automationMode: "auto",
+      session,
+      messages: session.messages,
+      loras: [],
+    }),
+  });
+  assert.equal(data.forkSuggestion, null);
+});

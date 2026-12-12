@@ -1,5 +1,7 @@
 /** In-memory Freya API mock for UI design without backend. */
 
+import { driftInputFromChat, evaluateDrift } from "./topicDrift.js";
+
 function abortError() {
   const err = new Error("Aborted");
   err.name = "AbortError";
@@ -3205,7 +3207,17 @@ export async function mockApi(path, opts = {}) {
     const route = inferModality(message);
     const initial = !body.confirm && !(Array.isArray(body.messages) && body.messages.length);
     const lookups = initial ? initialLookupActions(message) : [];
+    const drift = evaluateDrift(
+      driftInputFromChat({
+        message,
+        session: body.session || {},
+        messages: body.messages || body.session?.messages || [],
+      }),
+    );
+    const holdForDrift =
+      !body.confirm && (drift.kind === "suggest" || drift.kind === "pin-conflict");
     if (
+      !holdForDrift &&
       (route.modality === "gif" || route.modality === "video") &&
       !body.confirm &&
       !looksLikeOpenMediaRequest(message.toLowerCase()) &&
@@ -3266,7 +3278,18 @@ export async function mockApi(path, opts = {}) {
       flow,
       body.answeredTopic,
     );
-    if (initial) {
+    if (holdForDrift) {
+      planned = planned.filter(
+        (a) => a.type !== "generate_image" && a.type !== "generate_video" && a.type !== "run_session",
+      );
+      draft = normalizeMockDraft(body?.session?.draft);
+      flow = "interview";
+      if (drift.kind === "suggest") {
+        plannedReply = drift.suggestion.text;
+      } else {
+        plannedReply = `A pinned resource still matches ${drift.currentSubject}, and this turn looks like ${drift.newSubject}. Keep the pin, switch subject, or unpin before generating?`;
+      }
+    } else if (initial) {
       planned = [...lookups, ...planned.filter((a) => a.type !== "search_civitai")];
     }
     let reply = plannedReply;
@@ -3374,6 +3397,7 @@ export async function mockApi(path, opts = {}) {
       automationMode: mode,
       flow,
       draft,
+      forkSuggestion: drift.kind === "suggest" ? drift.suggestion : null,
       route,
     };
   }

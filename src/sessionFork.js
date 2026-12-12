@@ -1,0 +1,205 @@
+/**
+ * Fork a chat onto a new session. Carry pinned resources and settings only.
+ * History, draft, interview answers, and complaints stay behind.
+ * Fixtures stay generic (example-*).
+ */
+
+import { buildForkSuggestion } from "./topicDrift.js";
+
+export function emptyForkState() {
+  return {
+    suggestion: null,
+    declinedFor: "",
+    dismissed: false,
+  };
+}
+
+export function normalizeForkState(raw) {
+  const base = emptyForkState();
+  if (!raw || typeof raw !== "object") return base;
+  const suggestion =
+    raw.suggestion && typeof raw.suggestion === "object"
+      ? {
+          kind: "fork",
+          newSubject: String(raw.suggestion.newSubject || "").trim(),
+          currentSubject: String(raw.suggestion.currentSubject || "").trim(),
+          text: String(raw.suggestion.text || "").trim(),
+          pinConflict: Boolean(raw.suggestion.pinConflict),
+          chips: Array.isArray(raw.suggestion.chips) ? raw.suggestion.chips : [],
+        }
+      : null;
+  return {
+    suggestion: suggestion && suggestion.newSubject ? suggestion : null,
+    declinedFor: String(raw.declinedFor || "").trim(),
+    dismissed: Boolean(raw.dismissed),
+  };
+}
+
+function pinConflictsWithSubject(pin, subject) {
+  const name = String(pin?.name || pin?.path || "").toLowerCase();
+  const sub = String(subject || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "");
+  if (!name || !sub) return false;
+  const compact = name.replace(/[^a-z0-9-]/g, "");
+  return compact.includes(sub) || sub.includes(compact);
+}
+
+/**
+ * Pins that may auto-carry. A character pin that still matches the old subject
+ * and not the new one stays behind.
+ */
+export function pinsForFork(pins, oldSubject, newSubject) {
+  const list = Array.isArray(pins) ? pins.filter((p) => p && (p.name || p.path)) : [];
+  const kept = [];
+  const skipped = [];
+  for (const pin of list) {
+    const hitsOld = pinConflictsWithSubject(pin, oldSubject);
+    const hitsNew = pinConflictsWithSubject(pin, newSubject);
+    if (hitsOld && !hitsNew) skipped.push(pin);
+    else kept.push(pin);
+  }
+  return { kept, skipped };
+}
+
+export function carrySettings({ generateBackend, automationMode, videoModel, genMeta, mode } = {}) {
+  const size = genMeta && typeof genMeta === "object" ? genMeta.size || "" : "";
+  const seedLocked = Boolean(genMeta?.locked);
+  const seed = seedLocked ? genMeta?.seed ?? null : null;
+  return {
+    generateBackend: generateBackend || "cloud",
+    automationMode: automationMode || mode || "auto",
+    videoModel: videoModel || "",
+    size: size || "",
+    seedLocked,
+    seed: seed === "" ? null : seed,
+  };
+}
+
+export function buildForkedSession({
+  makeSessionId,
+  emptySession,
+  pins,
+  suggestion,
+  settings,
+  now,
+} = {}) {
+  const id = typeof makeSessionId === "function" ? makeSessionId() : `s_example_${Date.now()}`;
+  const stamp = typeof now === "string" && now ? now : new Date().toISOString();
+  const newSubject = String(suggestion?.newSubject || "").trim();
+  const currentSubject = String(suggestion?.currentSubject || "").trim();
+  const { kept, skipped } = pinsForFork(pins, currentSubject, newSubject);
+  const sessionBody =
+    emptySession && typeof emptySession === "object" ? { ...emptySession } : {};
+  const noticeParts = ["Started from a new subject. Pins and settings carried over."];
+  if (kept.length) {
+    noticeParts.push(`Pins: ${kept.map((p) => p.name || p.path).join(", ")}.`);
+  }
+  if (skipped.length) {
+    noticeParts.push(
+      `A pin that belongs to the previous subject was left behind: ${skipped
+        .map((p) => p.name || p.path)
+        .join(", ")}.`,
+    );
+  }
+  return {
+    id,
+    title: newSubject || "Untitled session",
+    subject: newSubject,
+    summary: newSubject,
+    createdAt: stamp,
+    updatedAt: stamp,
+    archived: false,
+    prompt: "",
+    session: {
+      ...sessionBody,
+      goal: newSubject,
+      subject: newSubject,
+      summary: newSubject,
+      pinnedLoras: kept,
+      turns: [],
+      messages: [],
+      sessionNote: noticeParts.join(" "),
+      draft: sessionBody.draft || { status: "idle", prompt: "", modality: "picture" },
+      fork: emptyForkState(),
+      carriedSettings: settings || carrySettings(),
+      handoff: {
+        newGoal: newSubject,
+        fromSubject: currentSubject,
+      },
+    },
+    ideas: [],
+    workspaceQuestions: [],
+    workspaceQuestionTotal: 0,
+    selectedIdea: "",
+    suggestedLoras: [],
+    suggestNote: "",
+    civitaiQuery: "",
+    result: null,
+    results: [],
+    modelBrief: "",
+    pendingPlan: null,
+    pendingQuestion: null,
+    sessionLog: [],
+  };
+}
+
+export function applyKeepGoing(session, suggestion, { unpin = false } = {}) {
+  const next = session && typeof session === "object" ? { ...session } : {};
+  const newSubject = String(suggestion?.newSubject || "").trim();
+  const draft = next.draft && typeof next.draft === "object" ? { ...next.draft } : {};
+  return {
+    ...next,
+    goal: newSubject || next.goal || "",
+    subject: newSubject || next.subject || "",
+    summary: newSubject || next.summary || "",
+    pinnedLoras: unpin ? [] : Array.isArray(next.pinnedLoras) ? next.pinnedLoras : [],
+    draft: {
+      ...draft,
+      prompt: newSubject,
+      status: "interviewing",
+      lastArtifactId: null,
+      keepList: [],
+      interview: { answered: [], pending: [], notes: null },
+    },
+    fork: {
+      suggestion: null,
+      declinedFor: newSubject,
+      dismissed: false,
+    },
+  };
+}
+
+export function dismissForkSuggestion(session) {
+  const next = session && typeof session === "object" ? { ...session } : {};
+  const suggestion = next.fork?.suggestion;
+  const declinedFor = String(suggestion?.newSubject || next.fork?.declinedFor || "").trim();
+  return {
+    ...next,
+    fork: {
+      suggestion: null,
+      declinedFor,
+      dismissed: true,
+    },
+  };
+}
+
+export function withForkSuggestion(session, suggestion) {
+  const next = session && typeof session === "object" ? { ...session } : {};
+  const fork = normalizeForkState(next.fork);
+  if (!suggestion) {
+    return { ...next, fork: { ...fork, suggestion: null } };
+  }
+  const built =
+    suggestion.kind === "fork" && suggestion.text
+      ? suggestion
+      : buildForkSuggestion(suggestion.newSubject, suggestion.currentSubject, suggestion.pinConflict);
+  return {
+    ...next,
+    fork: {
+      ...fork,
+      suggestion: built,
+      dismissed: false,
+    },
+  };
+}

@@ -1129,6 +1129,14 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
 .workspace-head { margin: 0 0 0.55rem; }
 .workspace-head h3 { margin: 0; font-size: 0.98rem; font-weight: 700; font-style: italic; }
 .workspace-questions { margin-bottom: 0.75rem; }
+.fork-suggest {
+  margin: 0 0 0.65rem;
+  padding: 0.55rem 0.65rem 0.65rem;
+  border: 1px solid var(--line);
+  background: var(--celadon-tint);
+  display: grid;
+  gap: 0.4rem;
+}
 .workspace-question-page {
   padding: 0.55rem 0.65rem 0.65rem;
   border: 1px solid var(--line);

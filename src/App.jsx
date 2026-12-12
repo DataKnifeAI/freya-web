@@ -30,6 +30,15 @@ import {
   workspaceIfMatchValue,
   workspaceSaveFailureMessage,
 } from "./workspaceSync.js";
+import {
+  applyKeepGoing,
+  buildForkedSession,
+  carrySettings,
+  dismissForkSuggestion,
+  emptyForkState,
+  normalizeForkState,
+  withForkSuggestion,
+} from "./sessionFork.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -1260,6 +1269,7 @@ const emptySession = () => ({
   messages: [],
   sessionNote: "",
   draft: emptyDraft(),
+  fork: emptyForkState(),
 });
 
 function normalizeDraft(raw) {
@@ -1365,6 +1375,10 @@ function normalizeSession(raw) {
     messages,
     sessionNote: raw.sessionNote || "",
     draft: hydrateDraftFromTurns(raw.draft, turns, goal),
+    fork: normalizeForkState(raw.fork),
+    carriedSettings:
+      raw.carriedSettings && typeof raw.carriedSettings === "object" ? raw.carriedSettings : null,
+    handoff: raw.handoff && typeof raw.handoff === "object" ? raw.handoff : null,
   };
 }
 
@@ -4782,6 +4796,9 @@ export default function App() {
         // Must persist draft — without it, reload/workspace sync resets interview/ready
         // state and Auto continue / classify fall back to empty-draft loops.
         draft: normalizeDraft(session.draft),
+        fork: normalizeForkState(session.fork),
+        carriedSettings: session.carriedSettings || null,
+        handoff: session.handoff || null,
       },
       ideas,
       workspaceQuestions,
@@ -4828,6 +4845,9 @@ export default function App() {
     setSessionLog(Array.isArray(entry.sessionLog) ? entry.sessionLog : []);
     setError("");
     setSavedMsg("");
+    if (entry?.session?.carriedSettings) {
+      applyCarriedSettings(entry.session.carriedSettings);
+    }
   };
 
   const upsertSessionList = (snap, list = sessionsRef.current) => {
@@ -4869,6 +4889,123 @@ export default function App() {
       setTab("gallery");
     }
     setSavedMsg("Started a new session.");
+  };
+
+  const replaceActiveSessionBlob = (nextSession) => {
+    setSession(nextSession);
+    const snap = snapshotCurrent();
+    const merged = {
+      ...snap,
+      updatedAt: new Date().toISOString(),
+      title: (nextSession.subject || "").trim() || snap.title,
+      subject: (nextSession.subject || "").trim() || snap.subject,
+      summary: (nextSession.summary || "").trim() || snap.summary,
+      session: {
+        ...snap.session,
+        goal: nextSession.goal || "",
+        subject: nextSession.subject || "",
+        summary: nextSession.summary || "",
+        pinnedLoras: nextSession.pinnedLoras || [],
+        turns: nextSession.turns || [],
+        messages: nextSession.messages || [],
+        sessionNote: nextSession.sessionNote || "",
+        draft: normalizeDraft(nextSession.draft),
+        fork: normalizeForkState(nextSession.fork),
+        carriedSettings: nextSession.carriedSettings || null,
+        handoff: nextSession.handoff || null,
+      },
+    };
+    const list = upsertSessionList(merged);
+    persistAll(merged.id, list);
+    flushWorkspaceNow();
+    return merged;
+  };
+
+  const applyCarriedSettings = (carried) => {
+    if (!carried || typeof carried !== "object") return;
+    if (carried.generateBackend === "local" || carried.generateBackend === "cloud") {
+      setGenerateBackend(carried.generateBackend);
+      persistGenerateBackend(carried.generateBackend);
+    }
+    if (AUTOMATION_MODES.includes(carried.automationMode)) {
+      setAutomationMode(carried.automationMode);
+      try {
+        localStorage.setItem(AUTOMATION_STORAGE_KEY, carried.automationMode);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (typeof carried.videoModel === "string" && carried.videoModel.trim()) {
+      setVideoModel(carried.videoModel.trim());
+    }
+    if (carried.size || carried.seedLocked) {
+      setGenMeta((prev) => ({
+        ...prev,
+        size: carried.size || prev.size,
+        locked: Boolean(carried.seedLocked),
+        seed: carried.seedLocked ? carried.seed ?? prev.seed : prev.seed,
+      }));
+    }
+  };
+
+  const handleForkChoice = (choiceId) => {
+    const suggestion = normalizeForkState(session?.fork).suggestion;
+    if (!suggestion) return;
+    if (choiceId === "dismiss") {
+      replaceActiveSessionBlob(dismissForkSuggestion(session));
+      setSavedMsg("Suggestion dismissed. This chat stays as it is.");
+      return;
+    }
+    if (choiceId === "keep-here" || choiceId === "keep-unpin") {
+      const next = applyKeepGoing(session, suggestion, { unpin: choiceId === "keep-unpin" });
+      replaceActiveSessionBlob(next);
+      if (choiceId === "keep-unpin") void persistStudio({ pinnedLoras: [] });
+      setSavedMsg("Kept this chat and replaced the draft subject.");
+      return;
+    }
+    if (choiceId !== "new-chat") return;
+    setConfirmDeleteId(null);
+    const settings = carrySettings({
+      generateBackend,
+      automationMode,
+      videoModel,
+      genMeta,
+    });
+    const forked = buildForkedSession({
+      makeSessionId,
+      emptySession: emptySession(),
+      pins: session.pinnedLoras || [],
+      suggestion,
+      settings,
+    });
+    const oldSnap = snapshotCurrent();
+    const oldUpdated = {
+      ...oldSnap,
+      updatedAt: new Date().toISOString(),
+      session: {
+        ...oldSnap.session,
+        fork: {
+          suggestion: null,
+          declinedFor: suggestion.newSubject,
+          dismissed: false,
+        },
+      },
+    };
+    const list = [forked, ...upsertSessionList(oldUpdated).filter((s) => s.id !== forked.id)];
+    persistAll(forked.id, list);
+    setActiveSessionId(forked.id);
+    applySessionEntry(forked);
+    applyCarriedSettings(settings);
+    void persistStudio({ pinnedLoras: forked.session.pinnedLoras || [] });
+    flushWorkspaceNow();
+    setSavedMsg("Started a new chat with pins and settings.");
+    if (isPhoneRef.current) {
+      setSidebarOpen(false);
+      setPhoneSurface("chat");
+      setPhoneMoreOpen(false);
+      setTabState("gallery");
+      persistTab("gallery");
+    }
   };
 
   const switchSession = (id) => {
@@ -7685,6 +7822,13 @@ export default function App() {
         ? normalizeDraft(data.draft)
         : null;
 
+    const forkNext = data.forkSuggestion
+      ? withForkSuggestion(
+          { ...(session || {}), fork: session?.fork },
+          data.forkSuggestion,
+        ).fork
+      : normalizeForkState(session?.fork);
+
     if (artifactIds.length) {
       setSession((prev) =>
         withSessionSubjectSummary(
@@ -7696,6 +7840,9 @@ export default function App() {
               { prompt: userText, at, artifactIds },
               ...(prev.turns || []),
             ].slice(0, 12),
+            fork: data.forkSuggestion
+              ? withForkSuggestion(prev, data.forkSuggestion).fork
+              : normalizeForkState(prev.fork),
           },
           userText,
         ),
@@ -7706,12 +7853,14 @@ export default function App() {
           {
             ...prev,
             draft: nextDraft || prev.draft || emptyDraft(),
+            fork: data.forkSuggestion
+              ? withForkSuggestion(prev, data.forkSuggestion).fork
+              : normalizeForkState(prev.fork),
           },
           userText,
         ),
       );
     }
-
     if (
       actions.some((a) =>
         ["set_generation_meta", "recommend_generation_meta", "get_generation_meta", "generate_image", "generate_video", "run_session"].includes(
@@ -7750,6 +7899,7 @@ export default function App() {
         recentPrompts: (session.turns || []).slice(0, 5).map((t) => t.prompt),
         // Allow callers (Auto draft-continue) to pass a just-applied draft before React state flushes.
         draft: _sessionDraft || session.draft || emptyDraft(),
+        fork: normalizeForkState(session.fork),
       },
       loras: pinnedPayload(),
       toolContext: priorToolContext(session),
@@ -7901,7 +8051,8 @@ export default function App() {
         !data.question &&
         !hasWorkspaceQuestions &&
         !hasOpenIdeas &&
-        !hasQueuedIdea
+        !hasQueuedIdea &&
+        !data.forkSuggestion
       ) {
         const nextDraft =
           data.draft && typeof data.draft === "object" ? normalizeDraft(data.draft) : null;
@@ -11749,6 +11900,33 @@ export default function App() {
             )}
 
           </div>
+
+          {normalizeForkState(session?.fork).suggestion ? (
+            <aside className="fork-suggest" aria-label="New subject suggestion">
+              <div className="pending-plan-head">
+                <h3>New subject</h3>
+                <button type="button" className="ghost" onClick={() => handleForkChoice("dismiss")}>
+                  Dismiss
+                </button>
+              </div>
+              <p className="pending-ask-text">{normalizeForkState(session.fork).suggestion.text}</p>
+              <div className="pending-ask-choices">
+                {(normalizeForkState(session.fork).suggestion.chips || [])
+                  .filter((c) => c && c.id !== "dismiss")
+                  .map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={c.id === "new-chat" ? "primary" : "ghost"}
+                      disabled={busy}
+                      onClick={() => handleForkChoice(c.id)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+              </div>
+            </aside>
+          ) : null}
 
           <div className="compose">
             <div className="compose-head">

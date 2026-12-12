@@ -1,0 +1,410 @@
+/**
+ * Cheap topic-drift heuristics and a classifier hook for ties.
+ * Fixtures stay generic (example-*). Runtime subject labels come from the session.
+ */
+
+export const FORK_TURN_THRESHOLD = 12;
+export const OVERLAP_DROP = 0.2;
+const WINDOW_TURNS = 4;
+
+const STOP = new Set([
+  "the", "and", "for", "with", "from", "that", "this", "then", "than", "into", "onto",
+  "just", "please", "make", "draw", "show", "image", "picture", "still", "photo",
+  "generate", "create", "want", "need", "help", "some", "more", "same", "like",
+  "keep", "only", "change", "new", "now", "also", "instead", "chat", "session", "anyway", "generate",
+  "start", "over", "here", "going", "about", "after", "before", "while",
+]);
+
+const SLOT_WORDS = new Set([
+  "lighting", "light", "pose", "crop", "weather", "seed", "style", "framing",
+  "aspect", "mood", "setting", "background", "warmer", "darker", "brighter",
+  "closeup", "wide", "portrait", "night", "morning", "evening",
+  "install", "download", "trigger", "weight", "scale", "complaint",
+]);
+
+function tokens(text) {
+  return String(text || "")
+    .toLowerCase()
+    .split(/[^a-z0-9-]+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 3 && !STOP.has(w) && !SLOT_WORDS.has(w));
+}
+
+export function headNoun(message) {
+  const list = tokens(message);
+  return list[0] || "";
+}
+
+function normalizeToken(raw) {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "");
+}
+
+function subjectOverlap(a, b) {
+  const aa = normalizeToken(a);
+  const bb = normalizeToken(b);
+  if (!aa || !bb) return false;
+  return aa === bb || aa.includes(bb) || bb.includes(aa);
+}
+
+function bag(list) {
+  const map = new Map();
+  for (const t of list) map.set(t, (map.get(t) || 0) + 1);
+  return map;
+}
+
+function cosine(a, b) {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  const keys = new Set([...a.keys(), ...b.keys()]);
+  for (const v of a.values()) na += v * v;
+  for (const v of b.values()) nb += v * v;
+  for (const k of keys) dot += (a.get(k) || 0) * (b.get(k) || 0);
+  if (!na || !nb) return 0;
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+export function nounOverlap(message, recentTurns) {
+  const current = bag(tokens(message));
+  if (!current.size) return 1;
+  const window = new Map();
+  const start = Math.max(0, (recentTurns || []).length - WINDOW_TURNS);
+  for (const turn of (recentTurns || []).slice(start)) {
+    if (String(turn || "").trim().toLowerCase() === String(message || "").trim().toLowerCase()) {
+      continue;
+    }
+    for (const [k, v] of bag(tokens(turn))) window.set(k, (window.get(k) || 0) + v);
+  }
+  if (!window.size) return 1;
+  return cosine(current, window);
+}
+
+function looksLikeDelta(message) {
+  const m = String(message || "").toLowerCase();
+  const keys = [
+    "make it ", "make them ", "change the ", "change it ", "more like ", "less like ",
+    "same but ", "same, but", "but with ", "add a ", "add the ", "add more ",
+    "remove the ", "swap the ", "try a ", "try the ", "darker", "brighter",
+    "at night", "at dusk", "closer", "wider shot", "variation", "another angle",
+    "tweak", "refine", "iterate", "cfg ", "steps ", "seed ", "warmer",
+  ];
+  return keys.some((k) => m.includes(k));
+}
+
+function looksLikeAssetTalk(message) {
+  const m = String(message || "").toLowerCase();
+  return (
+    m.includes("install") ||
+    m.includes("download") ||
+    m.includes("pin ") ||
+    m.includes("unpin") ||
+    m.includes("lora") ||
+    m.includes("checkpoint")
+  );
+}
+
+function isChatOrToolTurn(message) {
+  const m = String(message || "").toLowerCase();
+  if (looksLikeAssetTalk(message)) return true;
+  if (
+    m.includes("generate anyway") ||
+    m.includes("just generate") ||
+    m.includes("generate now") ||
+    /^(go|yes|y|ok|okay|do it|generate|run it|confirm)$/i.test(String(message || "").trim())
+  ) {
+    return true;
+  }
+  const keys = ["try again", "that's wrong", "thats wrong", "make it better", "fix it", "try harder"];
+  return keys.some((k) => m.includes(k));
+}
+
+function isSlotOnlyTurn(message) {
+  const m = String(message || "").toLowerCase();
+  return ["lighting", "warmer", "cooler", "pose", "crop", "weather", "seed", "wrong", "complaint"].some(
+    (k) => m.includes(k),
+  );
+}
+
+function wantsNewChat(message) {
+  const m = String(message || "").toLowerCase();
+  return [
+    "new chat",
+    "start over",
+    "different project",
+    "ignore the last images",
+    "ignore the last image",
+    "fresh chat",
+    "new session",
+  ].some((k) => m.includes(k));
+}
+
+function saidInsteadOrNewImage(message) {
+  const m = String(message || "").toLowerCase();
+  return m.includes("instead") || m.includes("new image") || m.includes("from scratch");
+}
+
+function saidKeepThisChat(message) {
+  const m = String(message || "").toLowerCase();
+  return m.includes("keep this chat") || m.includes("same chat");
+}
+
+function destinationOf(message) {
+  const m = ` ${String(message || "").toLowerCase()} `;
+  if (m.includes(" storyboard ") || m.includes(" panels ")) return "series";
+  if (m.includes(" logo ") || m.includes(" wordmark ")) return "logo";
+  if (m.includes(" gif ")) return "gif";
+  if (m.includes(" video ") || m.includes(" clip ")) return "video";
+  if (m.includes(" icon ")) return "icon";
+  return "";
+}
+
+function destinationChanged(message, modality) {
+  const dest = destinationOf(message);
+  if (!dest) return false;
+  const current = String(modality || "picture").toLowerCase();
+  if (dest === "series") return current !== "series";
+  if (dest === "gif") return current !== "gif";
+  if (dest === "video") return current !== "video";
+  if (dest === "logo" || dest === "icon") return current === "video" || current === "gif";
+  return false;
+}
+
+function looksLikePronounOrOrdinal(message) {
+  const m = ` ${String(message || "").toLowerCase()} `;
+  return [
+    " it ", " that ", " this ", " that one ", " this one ", " the second ",
+    " the first ", " image 1 ", " image 2 ", " image 3 ", " image 4 ",
+  ].some((k) => m.includes(k));
+}
+
+function correctionReplacesSubject(message, current) {
+  const m = String(message || "").toLowerCase();
+  const marker =
+    m.includes(", no,") || m.includes(" no, a ") || m.includes(" no, an ") || m.includes("instead");
+  if (!marker) return false;
+  const noun = headNoun(message);
+  return Boolean(noun) && !subjectOverlap(noun, current);
+}
+
+function currentSubjectLabel(draftPrompt, goal, subject) {
+  for (const raw of [subject, draftPrompt, goal]) {
+    const t = String(raw || "").trim();
+    if (!t) continue;
+    return headNoun(t) || t.slice(0, 40);
+  }
+  return "";
+}
+
+function subjectBlobContains(current, input, noun) {
+  if (subjectOverlap(noun, current)) return true;
+  if (
+    subjectOverlap(noun, input.draftPrompt) ||
+    subjectOverlap(noun, input.goal) ||
+    subjectOverlap(noun, input.subject)
+  ) {
+    return true;
+  }
+  return (input.keepList || []).some((k) => subjectOverlap(noun, k));
+}
+
+function pinMatchesSubject(pin, subject) {
+  const p = normalizeToken(pin);
+  const s = normalizeToken(subject);
+  if (!p || !s) return false;
+  return p.includes(s) || s.includes(p);
+}
+
+function pinConflicts(pinNames, current, newNoun) {
+  if (!newNoun) return false;
+  return (pinNames || []).some(
+    (p) => pinMatchesSubject(p, current) && !pinMatchesSubject(p, newNoun),
+  );
+}
+
+function signalsDisagree(message, input, nounIsNew, current) {
+  const lower = String(message || "").toLowerCase();
+  const alsoNew = lower.includes("also") && nounIsNew;
+  const pronounAndNoun = looksLikePronounOrOrdinal(message) && nounIsNew;
+  const pinOldNewNoun =
+    (input.pinNames || []).some((p) => pinMatchesSubject(p, current)) && nounIsNew;
+  return alsoNew || pronounAndNoun || pinOldNewNoun;
+}
+
+/** Cheap default classifier. No model call. Does not write a generate prompt. */
+export function defaultDriftClassifier(input) {
+  const lower = String(input?.userTurn || "").toLowerCase();
+  const newNoun = headNoun(input?.userTurn);
+  const old = currentSubjectLabel(input?.draftSubject, "", "");
+  if (looksLikePronounOrOrdinal(input?.userTurn) && newNoun) {
+    return { intent: "iterate", competingIntent: "new-subject", settlingSlot: "reference" };
+  }
+  if (lower.includes("also") && newNoun) {
+    return { intent: "add-to-scene", competingIntent: "new-subject", settlingSlot: "subject" };
+  }
+  const pinHitsOld = (input?.pinNames || []).some((p) => pinMatchesSubject(p, old));
+  if (pinHitsOld && newNoun && !subjectOverlap(newNoun, old)) {
+    return { intent: "new-subject", competingIntent: "keep-pin-subject", settlingSlot: "pin" };
+  }
+  return { intent: "stay", competingIntent: "new-subject", settlingSlot: "subject" };
+}
+
+export function forkSuggestionText(newSubject, currentSubject) {
+  return `This looks like a new subject, ${newSubject}. The current chat is still on ${currentSubject}. Start a new chat with your pins and settings, or keep going here and replace the draft?`;
+}
+
+export function forkChips() {
+  return [
+    { id: "new-chat", label: "New chat", value: "new-chat" },
+    { id: "keep-here", label: "Keep going here", value: "keep-here" },
+    { id: "keep-unpin", label: "Keep going and unpin", value: "keep-unpin" },
+    { id: "dismiss", label: "Dismiss", value: "dismiss" },
+  ];
+}
+
+export function buildForkSuggestion(newSubject, currentSubject, pinConflict = false) {
+  return {
+    kind: "fork",
+    newSubject,
+    currentSubject,
+    text: forkSuggestionText(newSubject, currentSubject),
+    pinConflict: Boolean(pinConflict),
+    chips: forkChips(),
+  };
+}
+
+export function recentUserTurns(messages, current) {
+  const turns = (Array.isArray(messages) ? messages : [])
+    .filter((m) => String(m?.role || "").toLowerCase() === "user")
+    .map((m) => String(m?.content || ""));
+  if (!turns.length || turns[turns.length - 1].trim() !== String(current || "").trim()) {
+    turns.push(String(current || ""));
+  }
+  const start = Math.max(0, turns.length - (WINDOW_TURNS + 1));
+  return turns.slice(start);
+}
+
+export function userTurnCount(messages, current) {
+  const list = Array.isArray(messages) ? messages : [];
+  let n = list.filter((m) => String(m?.role || "").toLowerCase() === "user").length;
+  const already = list.some(
+    (m) =>
+      String(m?.role || "").toLowerCase() === "user" &&
+      String(m?.content || "").trim() === String(current || "").trim(),
+  );
+  if (!already) n += 1;
+  return n;
+}
+
+export function keepListFromSession(session) {
+  const out = [];
+  const push = (raw) => {
+    if (!Array.isArray(raw)) return;
+    for (const item of raw) {
+      const s = String(item || "").trim();
+      if (s) out.push(s);
+    }
+  };
+  push(session?.keepList);
+  push(session?.draft?.keepList);
+  return out;
+}
+
+/**
+ * @returns {{ kind: "stay" } | { kind: "suggest", suggestion } | { kind: "pin-conflict", newSubject, currentSubject }}
+ */
+export function evaluateDrift(input, classifier = defaultDriftClassifier) {
+  const message = String(input?.message || "").trim();
+  if (!message) return { kind: "stay" };
+  if (isChatOrToolTurn(message)) return { kind: "stay" };
+
+  const current = currentSubjectLabel(input.draftPrompt, input.goal, input.subject);
+  if (!current) return { kind: "stay" };
+
+  const newNoun = headNoun(message);
+  const nounIsNew = Boolean(newNoun) && !subjectBlobContains(current, input, newNoun);
+  if (looksLikeDelta(message) && !nounIsNew) return { kind: "stay" };
+  if (isSlotOnlyTurn(message) && !nounIsNew) return { kind: "stay" };
+  const explicitFork = wantsNewChat(message);
+  const destChange = destinationChanged(message, input.modality);
+  const correction = correctionReplacesSubject(message, current);
+  const insteadOrNew = saidInsteadOrNewImage(message);
+  const keepThisChat = saidKeepThisChat(message);
+  const overlap = nounOverlap(message, input.recentUserTurns || []);
+  const overlapDrop =
+    overlap < OVERLAP_DROP && !looksLikePronounOrOrdinal(message) && !looksLikeDelta(message);
+  const turnCount = Number(input.turnCount) || 0;
+  const seriesOpen = Boolean(input.seriesOpen);
+
+  const declined = String(input.declinedFor || "").trim();
+  if (declined) {
+    const sameDeclined =
+      (newNoun && subjectOverlap(newNoun, declined)) || subjectOverlap(message, declined);
+    const secondNew =
+      newNoun && !subjectOverlap(newNoun, declined) && !subjectBlobContains(declined, input, newNoun);
+    if (sameDeclined && !secondNew) return { kind: "stay" };
+  }
+
+  if (!nounIsNew && !explicitFork && !destChange && !correction) return { kind: "stay" };
+
+  if (pinConflicts(input.pinNames, current, newNoun) && nounIsNew && !explicitFork) {
+    return {
+      kind: "pin-conflict",
+      newSubject: newNoun || message,
+      currentSubject: current,
+    };
+  }
+
+  if (insteadOrNew && !keepThisChat && !explicitFork && turnCount <= FORK_TURN_THRESHOLD && !seriesOpen) {
+    return { kind: "stay" };
+  }
+
+  let shouldFork = false;
+  if (explicitFork) shouldFork = true;
+  else if (nounIsNew && (turnCount > FORK_TURN_THRESHOLD || seriesOpen)) shouldFork = true;
+  else if (destChange && nounIsNew && turnCount > FORK_TURN_THRESHOLD) shouldFork = true;
+  else if (correction && turnCount > FORK_TURN_THRESHOLD) shouldFork = true;
+  else if (overlapDrop && nounIsNew && turnCount > FORK_TURN_THRESHOLD) shouldFork = true;
+
+  if (signalsDisagree(message, input, nounIsNew, current)) {
+    const tie = classifier({
+      userTurn: message,
+      draftSubject: current,
+      lastArtifactIds: input.lastArtifactIds || [],
+      pinNames: input.pinNames || [],
+    });
+    if (tie?.intent === "iterate" || tie?.intent === "stay" || tie?.settlingSlot === "reference") {
+      shouldFork = false;
+    } else if (tie?.intent === "new-subject" && (turnCount > FORK_TURN_THRESHOLD || seriesOpen)) {
+      shouldFork = true;
+    }
+  }
+
+  if (!shouldFork) return { kind: "stay" };
+  const newSubject = newNoun || message.slice(0, 40);
+  return { kind: "suggest", suggestion: buildForkSuggestion(newSubject, current, false) };
+}
+
+export function driftInputFromChat({ message, session, messages }) {
+  const draft = session?.draft || {};
+  const pinNames = (session?.pinnedLoras || []).map((p) => p?.name).filter(Boolean);
+  const lastArtifactIds = draft.lastArtifactId ? [draft.lastArtifactId] : [];
+  return {
+    message,
+    draftPrompt: draft.prompt || "",
+    goal: session?.goal || "",
+    subject: session?.subject || "",
+    keepList: keepListFromSession(session),
+    recentUserTurns: recentUserTurns(messages, message),
+    turnCount: userTurnCount(messages, message),
+    modality: draft.modality || "picture",
+    pinNames,
+    lastArtifactIds,
+    declinedFor: session?.fork?.declinedFor || "",
+    seriesOpen:
+      String(draft.modality || "").toLowerCase() === "series" ||
+      keepListFromSession(session).length > 0 ||
+      String(message || "").toLowerCase().includes("panel"),
+  };
+}
