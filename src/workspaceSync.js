@@ -330,3 +330,58 @@ export function mergeFavoritesForPut(localList, serverList, pendingRemovedKeys, 
   const source = local.length || pendingRemovedKeys?.size ? local : base;
   return applyPendingFavoriteRemovals(source, pendingRemovedKeys, keysForItem);
 }
+
+/**
+ * Empty / missing numeric form fields become null for typed workspace PUT.
+ * Finite numbers (including numeric strings) stay numbers.
+ */
+export function coerceOptionalNumber(value) {
+  if (value === "" || value == null) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Workspace PUT generation block. Typed API fields reject empty strings.
+ * Non-numeric keys pass through unchanged.
+ */
+export function coerceWorkspaceGeneration(form) {
+  const src = form && typeof form === "object" ? form : {};
+  const quantity = coerceOptionalNumber(src.quantity);
+  return {
+    ...src,
+    cfg: coerceOptionalNumber(src.cfg),
+    steps: coerceOptionalNumber(src.steps),
+    clipSkip: coerceOptionalNumber(src.clipSkip),
+    seed: coerceOptionalNumber(src.seed),
+    lastSeed:
+      src.lastSeed === "" || src.lastSeed == null
+        ? null
+        : coerceOptionalNumber(src.lastSeed),
+    quantity: quantity == null ? 1 : quantity,
+  };
+}
+
+/**
+ * User-visible workspace save failure. 412/409 stay silent here because the
+ * caller rehydrates on revision conflict. Other failures (including 422) must
+ * not be swallowed.
+ */
+export function workspaceSaveFailureMessage(err) {
+  const status = Number(err?.status);
+  if (status === 412 || status === 409) return null;
+  if (
+    err?.code === "workspace_revision_conflict" ||
+    err?.code === "workspace_conflict"
+  ) {
+    return null;
+  }
+  if (Number.isFinite(status) && status > 0) {
+    return `Workspace save failed (${status}). Changes stay on this device until the next successful save.`;
+  }
+  const detail = typeof err?.message === "string" ? err.message.trim() : "";
+  return detail
+    ? `Workspace save failed: ${detail}`
+    : "Workspace save failed. Changes stay on this device until the next successful save.";
+}

@@ -18,6 +18,8 @@ import {
   applyPendingFavoriteRemovals,
   applyPendingSessionArchives,
   defaultWorkspaceUiPrefs,
+  coerceOptionalNumber,
+  coerceWorkspaceGeneration,
   mergeSessionsByUpdatedAt,
   normalizeWorkspaceSessionList,
   normalizeWorkspaceUiPrefs,
@@ -26,6 +28,7 @@ import {
   sessionUpdatedAtMs,
   withClearedConversation,
   workspaceIfMatchValue,
+  workspaceSaveFailureMessage,
 } from "./workspaceSync.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
@@ -4262,6 +4265,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   /** Live transcript line while a chat turn is in flight. */
   const [chatStatus, setChatStatus] = useState("");
+  const [workspaceSaveErr, setWorkspaceSaveErr] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState(() => bootSession.result ?? null);
   const [batchResults, setBatchResults] = useState(() =>
@@ -5283,11 +5287,11 @@ export default function App() {
     const s = data?.settings || data || {};
     const next = {
       sampler: s.sampler || "",
-      cfg: s.cfg ?? "",
-      steps: s.steps ?? "",
-      clipSkip: s.clipSkip ?? "",
+      cfg: coerceOptionalNumber(s.cfg),
+      steps: coerceOptionalNumber(s.steps),
+      clipSkip: coerceOptionalNumber(s.clipSkip),
       negativePrompt: s.negativePrompt || "",
-      seed: s.seed ?? "",
+      seed: coerceOptionalNumber(s.seed),
       size: s.size || "",
       quantity: s.quantity || 1,
       source: s.source || "",
@@ -6050,7 +6054,7 @@ export default function App() {
             automationMode: payload.automationMode,
             favorites: favoritesForPut,
             pinnedLoras: payload.pinnedLoras || [],
-            generation: generationForPut,
+            generation: coerceWorkspaceGeneration(generationForPut),
           },
           guidelinesAck: payload.guidelinesAcked,
           automationMode: payload.automationMode,
@@ -6174,6 +6178,7 @@ export default function App() {
       }
       lastSyncedSessionIdsRef.current = payloadIds;
       workspaceSaveGenRef.current += 1;
+      setWorkspaceSaveErr("");
     } catch (err) {
       if (!stillSameAccount()) return;
       if (
@@ -6188,6 +6193,8 @@ export default function App() {
         );
         return;
       }
+      const saveErr = workspaceSaveFailureMessage(err);
+      if (saveErr) setWorkspaceSaveErr(saveErr);
     } finally {
       workspaceSaveInFlightRef.current = false;
       if (workspaceSaveAgainRef.current && workspaceHydratedRef.current) {
@@ -11511,6 +11518,12 @@ export default function App() {
               </p>
             )}
 
+            {workspaceSaveErr ? (
+              <p className="t-live-status" role="alert">
+                {workspaceSaveErr}
+              </p>
+            ) : null}
+
             {(session.draft?.status === "interviewing" ||
               session.draft?.status === "ready" ||
               session.draft?.prompt ||
@@ -12316,7 +12329,7 @@ export default function App() {
                 min="0"
                 max="30"
                 step="0.5"
-                value={genMeta.cfg}
+                value={genMeta.cfg ?? ""}
                 onChange={(e) => patchGenMeta({ cfg: e.target.value })}
                 onBlur={() => void flushGenMeta()}
               />
@@ -12328,7 +12341,7 @@ export default function App() {
                 min="1"
                 max="80"
                 step="1"
-                value={genMeta.steps}
+                value={genMeta.steps ?? ""}
                 onChange={(e) => patchGenMeta({ steps: e.target.value })}
                 onBlur={() => void flushGenMeta()}
               />
@@ -12340,7 +12353,7 @@ export default function App() {
                 min="1"
                 max="12"
                 step="1"
-                value={genMeta.clipSkip}
+                value={genMeta.clipSkip ?? ""}
                 onChange={(e) => patchGenMeta({ clipSkip: e.target.value })}
                 onBlur={() => void flushGenMeta()}
               />
@@ -12350,7 +12363,7 @@ export default function App() {
               <input
                 type="number"
                 placeholder="random"
-                value={genMeta.seed}
+                value={genMeta.seed ?? ""}
                 onChange={(e) => patchGenMeta({ seed: e.target.value })}
                 onBlur={() => void flushGenMeta()}
               />
