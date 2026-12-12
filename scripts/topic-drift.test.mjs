@@ -20,6 +20,7 @@ import {
   evaluateDrift,
   FORK_TURN_THRESHOLD,
   nounOverlap,
+  userTurnCount,
 } from "../src/topicDrift.js";
 import { withClearedConversation } from "../src/workspaceSync.js";
 
@@ -267,6 +268,75 @@ test("mock chat holds generate and returns a fork suggestion", async () => {
       (a) => a.type === "generate_image" && a.status === "executed",
     ),
   );
+});
+
+test("cooler light is not drift", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "make the light cooler",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("explicit new chat with a reference still suggests a fork", () => {
+  const session = longSession({ messages: [{ role: "user", content: "example-red-fox" }] });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "new chat for this example-blue-teapot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+});
+
+test("a repeated earlier turn still counts toward the fork threshold", () => {
+  const current = "example-blue-teapot, studio light";
+  const messages = [];
+  for (let i = 0; i < 12; i += 1) {
+    messages.push({ role: "user", content: `example-red-fox closer crop ${i}` });
+  }
+  messages.splice(1, 0, { role: "user", content: current });
+  assert.equal(userTurnCount(messages, current), 14);
+  messages.push({ role: "user", content: current });
+  assert.equal(userTurnCount(messages, current), 14);
+});
+
+test("keep going marks the last artifact as explicitly cleared", () => {
+  const session = longSession();
+  const kept = applyKeepGoing(session, {
+    newSubject: "example-blue-teapot",
+    currentSubject: "example-red-fox",
+  });
+  assert.equal(kept.draft.lastArtifactId, null);
+  assert.equal(kept.draft.lastArtifactCleared, true);
+  assert.equal(kept.turns?.length || session.turns?.length || 0, session.turns?.length || 0);
+});
+
+test("mock pin conflict returns a structured fork pause", async () => {
+  const session = longSession({
+    pinnedLoras: [{ name: "example-red-fox-pin", path: "loras/example-red-fox-pin.safetensors" }],
+  });
+  const data = await mockApi("/v1/chat", {
+    method: "POST",
+    body: JSON.stringify({
+      message: "example-blue-teapot, studio light, photo still",
+      automationMode: "auto",
+      session,
+      messages: session.messages,
+      loras: session.pinnedLoras,
+    }),
+  });
+  assert.ok(data.forkSuggestion, "expected pin-conflict forkSuggestion");
+  assert.equal(data.forkSuggestion.pinConflict, true);
+  assert.match(data.forkSuggestion.text, /pinned resource still matches/);
+  assert.equal((data.artifacts || []).length, 0);
+  assert.notEqual(data.draft?.status, "interviewing");
+  assert.deepEqual(data.questions || [], []);
 });
 
 test("mock chat does not suggest a fork for a same-subject iterate", async () => {

@@ -1159,6 +1159,7 @@ const emptyDraft = () => ({
   styleRef: null,
   backend: "auto",
   lastArtifactId: null,
+  lastArtifactCleared: false,
   interview: { answered: [], pending: [], notes: null },
 });
 
@@ -1295,6 +1296,7 @@ function normalizeDraft(raw) {
     styleRef: raw.styleRef || null,
     backend: typeof raw.backend === "string" && raw.backend ? raw.backend : "auto",
     lastArtifactId: raw.lastArtifactId || null,
+    lastArtifactCleared: Boolean(raw.lastArtifactCleared),
     interview,
   };
 }
@@ -1329,7 +1331,7 @@ function hydrateDraftFromTurns(draft, turns, goal) {
     if (fromTurn) next.prompt = fromTurn;
     else if (fromGoal) next.prompt = fromGoal;
   }
-  if (!next.lastArtifactId) {
+  if (!next.lastArtifactId && !next.lastArtifactCleared) {
     const art = list.find((t) => Array.isArray(t?.artifactIds) && t.artifactIds[0]);
     if (art?.artifactIds?.[0]) {
       next.lastArtifactId = art.artifactIds[0];
@@ -4818,7 +4820,10 @@ export default function App() {
 
   const applySessionEntry = (entry) => {
     setPrompt(entry.prompt || "");
-    setSession(normalizeSession(entry.session));
+    const restored = normalizeSession(entry.session);
+    const carried = restored.carriedSettings;
+    if (carried) restored.carriedSettings = null;
+    setSession(restored);
     setIdeas(Array.isArray(entry.ideas) ? entry.ideas : []);
     const entryQuestions = normalizeChatQuestions(entry.workspaceQuestions);
     setWorkspaceQuestions(entryQuestions);
@@ -4845,8 +4850,8 @@ export default function App() {
     setSessionLog(Array.isArray(entry.sessionLog) ? entry.sessionLog : []);
     setError("");
     setSavedMsg("");
-    if (entry?.session?.carriedSettings) {
-      applyCarriedSettings(entry.session.carriedSettings);
+    if (carried) {
+      applyCarriedSettings(carried);
     }
   };
 
@@ -4939,12 +4944,16 @@ export default function App() {
       setVideoModel(carried.videoModel.trim());
     }
     if (carried.size || carried.seedLocked) {
-      setGenMeta((prev) => ({
+      const prev = genMetaRef.current || {};
+      const next = {
         ...prev,
         size: carried.size || prev.size,
         locked: Boolean(carried.seedLocked),
         seed: carried.seedLocked ? carried.seed ?? prev.seed : prev.seed,
-      }));
+      };
+      genMetaRef.current = next;
+      genMetaDirtyRef.current = true;
+      setGenMeta(next);
     }
   };
 

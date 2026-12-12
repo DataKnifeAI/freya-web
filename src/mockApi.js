@@ -1,6 +1,6 @@
 /** In-memory Freya API mock for UI design without backend. */
 
-import { driftInputFromChat, evaluateDrift } from "./topicDrift.js";
+import { driftInputFromChat, evaluateDrift, pinConflictSuggestion } from "./topicDrift.js";
 
 function abortError() {
   const err = new Error("Aborted");
@@ -3280,14 +3280,19 @@ export async function mockApi(path, opts = {}) {
     );
     if (holdForDrift) {
       planned = planned.filter(
-        (a) => a.type !== "generate_image" && a.type !== "generate_video" && a.type !== "run_session",
+        (a) =>
+          a.type !== "generate_image" &&
+          a.type !== "generate_video" &&
+          a.type !== "run_session" &&
+          a.type !== "pin_lora" &&
+          a.type !== "unpin_lora",
       );
       draft = normalizeMockDraft(body?.session?.draft);
       flow = "interview";
       if (drift.kind === "suggest") {
         plannedReply = drift.suggestion.text;
       } else {
-        plannedReply = `A pinned resource still matches ${drift.currentSubject}, and this turn looks like ${drift.newSubject}. Keep the pin, switch subject, or unpin before generating?`;
+        plannedReply = pinConflictSuggestion(drift.newSubject, drift.currentSubject).text;
       }
     } else if (initial) {
       planned = [...lookups, ...planned.filter((a) => a.type !== "search_civitai")];
@@ -3380,9 +3385,16 @@ export async function mockApi(path, opts = {}) {
         artifacts[0]?.prompt || draft.prompt || message,
         artifacts[0]?.artifactId,
       );
-    } else if (flow === "interview") {
+    } else if (flow === "interview" && !holdForDrift) {
       draft.status = "interviewing";
     }
+
+    const forkSuggestion =
+      drift.kind === "suggest"
+        ? drift.suggestion
+        : drift.kind === "pin-conflict"
+          ? pinConflictSuggestion(drift.newSubject, drift.currentSubject)
+          : null;
 
     return {
       reply,
@@ -3390,14 +3402,14 @@ export async function mockApi(path, opts = {}) {
       pendingConfirmation,
       question,
       ideas,
-      questions: artifacts.length || pendingConfirmation ? [] : plannedQuestions,
+      questions: artifacts.length || pendingConfirmation || holdForDrift ? [] : plannedQuestions,
       loras,
       civitaiQuery: civitaiQuery || null,
       artifacts,
       automationMode: mode,
       flow,
       draft,
-      forkSuggestion: drift.kind === "suggest" ? drift.suggestion : null,
+      forkSuggestion,
       route,
     };
   }

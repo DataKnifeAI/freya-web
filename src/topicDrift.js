@@ -17,7 +17,7 @@ const STOP = new Set([
 
 const SLOT_WORDS = new Set([
   "lighting", "light", "pose", "crop", "weather", "seed", "style", "framing",
-  "aspect", "mood", "setting", "background", "warmer", "darker", "brighter",
+  "aspect", "mood", "setting", "background", "warmer", "cooler", "darker", "brighter",
   "closeup", "wide", "portrait", "night", "morning", "evening",
   "install", "download", "trigger", "weight", "scale", "complaint",
 ]);
@@ -288,12 +288,10 @@ export function recentUserTurns(messages, current) {
 export function userTurnCount(messages, current) {
   const list = Array.isArray(messages) ? messages : [];
   let n = list.filter((m) => String(m?.role || "").toLowerCase() === "user").length;
-  const already = list.some(
-    (m) =>
-      String(m?.role || "").toLowerCase() === "user" &&
-      String(m?.content || "").trim() === String(current || "").trim(),
-  );
-  if (!already) n += 1;
+  const lastUser = [...list]
+    .reverse()
+    .find((m) => String(m?.role || "").toLowerCase() === "user");
+  if (String(lastUser?.content || "").trim() !== String(current || "").trim()) n += 1;
   return n;
 }
 
@@ -375,7 +373,7 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
       pinNames: input.pinNames || [],
     });
     if (tie?.intent === "iterate" || tie?.intent === "stay" || tie?.settlingSlot === "reference") {
-      shouldFork = false;
+      if (!explicitFork) shouldFork = false;
     } else if (tie?.intent === "new-subject" && (turnCount > FORK_TURN_THRESHOLD || seriesOpen)) {
       shouldFork = true;
     }
@@ -384,6 +382,12 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
   if (!shouldFork) return { kind: "stay" };
   const newSubject = newNoun || message.slice(0, 40);
   return { kind: "suggest", suggestion: buildForkSuggestion(newSubject, current, false) };
+}
+
+export function pinConflictSuggestion(newSubject, currentSubject) {
+  const suggestion = buildForkSuggestion(newSubject, currentSubject, true);
+  suggestion.text = `A pinned resource still matches ${currentSubject}, and this turn looks like ${newSubject}. Keep the pin, switch subject, or unpin before generating?`;
+  return suggestion;
 }
 
 export function driftInputFromChat({ message, session, messages }) {

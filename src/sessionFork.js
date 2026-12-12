@@ -159,6 +159,7 @@ export function applyKeepGoing(session, suggestion, { unpin = false } = {}) {
       prompt: newSubject,
       status: "interviewing",
       lastArtifactId: null,
+      lastArtifactCleared: true,
       keepList: [],
       interview: { answered: [], pending: [], notes: null },
     },
