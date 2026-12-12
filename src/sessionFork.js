@@ -46,7 +46,7 @@ export function normalizeForkState(raw) {
 function wordTokens(raw) {
   return String(raw || "")
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
+    .split(/[^\p{L}\p{N}]+/u)
     .filter((tok) => tok.length >= 1);
 }
 
@@ -100,8 +100,8 @@ function quotedAt(text, index) {
     const ch = text[i];
     if (quote) {
       if (ch === quote) quote = "";
-    } else if (ch === '"') {
-      quote = ch;
+    } else if (ch === '"' || ch === "“" || ch === "”") {
+      quote = ch === "“" ? "”" : ch;
     } else if (ch === "'" && !/[A-Za-z]/.test(text[i - 1] || "")) {
       quote = ch;
     }
@@ -124,27 +124,32 @@ export function resumeHeldPrompt(raw) {
   let changed = true;
   while (changed && text) {
     changed = false;
-    const lower = text.toLowerCase();
     for (const key of FORK_COMMANDS) {
       let idx = -1;
+      let matched = 0;
       let from = 0;
-      while (from < lower.length) {
-        const at = lower.indexOf(key, from);
-        if (at < 0) break;
-        const beforeCh = at === 0 ? "" : lower[at - 1];
-        const afterCh = lower[at + key.length] || "";
+      const pattern = new RegExp(key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+"), "iu");
+      while (from < text.length) {
+        pattern.lastIndex = 0;
+        const slice = text.slice(from);
+        const found = pattern.exec(slice);
+        if (!found) break;
+        const at = from + found.index;
+        const beforeCh = at === 0 ? "" : text[at - 1];
+        const afterCh = text[at + found[0].length] || "";
         const bounded = !/[\p{L}\p{N}]/u.test(beforeCh) && !/[\p{L}\p{N}]/u.test(afterCh);
         if (bounded && !quotedAt(text, at)) {
           idx = at;
+          matched = found[0].length;
           break;
         }
-        from = at + key.length;
+        from = at + Math.max(found[0].length, 1);
       }
       if (idx < 0) continue;
       let before = text.slice(0, idx).trim();
       if (/^(?:let'?s\s+)?please$/i.test(before) || /^let'?s$/i.test(before)) before = "";
       before = before.replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, "").trim();
-      const after = text.slice(idx + key.length).replace(/^[\s,.:;-]+/, "").trim();
+      const after = text.slice(idx + matched).replace(/^[\s,.:;-]+/, "").trim();
       text = [before, after].filter(Boolean).join(" ").trim();
       changed = true;
       break;

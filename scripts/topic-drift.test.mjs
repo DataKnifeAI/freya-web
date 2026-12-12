@@ -1087,3 +1087,112 @@ test("a held assistant turn does not offer timeline Generate", () => {
   );
   assert.equal(proposed?.type, "generate_image");
 });
+
+test("this time still asks before dropping a matching pin", () => {
+  const session = longSession({
+    pinnedLoras: [{ name: "fox-pin", path: "loras/example-fox.safetensors" }],
+  });
+  session.subject = "fox cub";
+  session.goal = "fox cub";
+  session.draft.prompt = "fox cub";
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "Draw a teapot instead this time",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "pin-conflict");
+  assert.match(verdict.newSubject, /teapot/);
+});
+
+test("polite paint keeps the fox and names the teapot", () => {
+  const session = longSession();
+  session.subject = "fox";
+  session.goal = "fox";
+  session.draft.prompt = "fox";
+  const same = evaluateDrift(
+    driftInputFromChat({
+      message: "Could you paint the fox",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(same.kind, "stay");
+  const next = evaluateDrift(
+    driftInputFromChat({
+      message: "Could you paint the teapot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(next.kind, "suggest");
+  assert.match(next.suggestion.newSubject, /teapot/);
+});
+
+test("crop directions, guidance, and label text stay out of a fork", () => {
+  const session = longSession();
+  assert.equal(
+    evaluateDrift(driftInputFromChat({ message: "crop to the left edge", session, messages: session.messages })).kind,
+    "stay",
+  );
+  assert.equal(
+    evaluateDrift(driftInputFromChat({ message: "What is a teapot?", session, messages: session.messages })).kind,
+    "stay",
+  );
+  const short = longSession();
+  short.messages = short.messages.slice(0, 4);
+  assert.equal(
+    evaluateDrift(
+      driftInputFromChat({
+        message: "Draw a teapot with “new chat” on its label",
+        session: short,
+        messages: short.messages,
+      }),
+    ).kind,
+    "stay",
+  );
+  assert.equal(resumeHeldPrompt("Draw a teapot with “new chat” on its label"), "Draw a teapot with “new chat” on its label");
+  assert.equal(resumeHeldPrompt("İstanbul skyline, new chat"), "İstanbul skyline");
+});
+
+test("unicode and path-only pins still ask before a subject change", () => {
+  const session = longSession({
+    pinnedLoras: [{ name: "茶壺 Character", path: "loras/example.safetensors" }],
+  });
+  session.subject = "茶壺";
+  session.goal = "茶壺";
+  session.draft.prompt = "茶壺";
+  const verdict = evaluateDrift(
+    driftInputFromChat({ message: "Draw a teapot", session, messages: session.messages }),
+  );
+  assert.equal(verdict.kind, "pin-conflict");
+  const carried = pinsForFork(session.pinnedLoras, "茶壺", "fox");
+  assert.equal(carried.skipped.length, 1);
+  const pathPin = longSession({ pinnedLoras: [{ path: "loras/example-red-fox.safetensors" }] });
+  const pathVerdict = evaluateDrift(
+    driftInputFromChat({ message: "Draw a teapot", session: pathPin, messages: pathPin.messages }),
+  );
+  assert.equal(pathVerdict.kind, "pin-conflict");
+});
+
+test("don't open a new chat does not fork", () => {
+  const session = longSession();
+  session.messages = session.messages.slice(0, 4);
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "Draw a teapot; please don't open a new chat",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+  const still = evaluateDrift(
+    driftInputFromChat({
+      message: "Draw a teapot without a lid in a new chat",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(still.kind, "suggest");
+});

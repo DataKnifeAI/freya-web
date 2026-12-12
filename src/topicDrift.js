@@ -3,7 +3,7 @@
  * Fixtures stay generic (example-*). Runtime subject labels come from the session.
  */
 
-import { directMediaAsk } from "./mockApi.js";
+import { directMediaAsk, messageIsChatNotMedia } from "./mockApi.js";
 
 export const FORK_TURN_THRESHOLD = 12;
 export const OVERLAP_DROP = 0.2;
@@ -42,8 +42,35 @@ const ADJECTIVES = new Set([
   "old", "young", "soft", "hard", "warm", "cool", "dark", "pale", "bright",
 ]);
 
+function stripPoliteLead(message) {
+  let text = String(message || "").trim().toLowerCase();
+  const leads = [
+    "could you please ",
+    "can you please ",
+    "would you please ",
+    "will you please ",
+    "could you ",
+    "can you ",
+    "would you ",
+    "will you ",
+    "please ",
+  ];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const lead of leads) {
+      if (text.startsWith(lead) && text.length > lead.length) {
+        text = text.slice(lead.length).trim();
+        changed = true;
+        break;
+      }
+    }
+  }
+  return text;
+}
+
 export function headNoun(message) {
-  const list = tokens(message);
+  const list = tokens(stripPoliteLead(message));
   return list.find((w) => !ADJECTIVES.has(w)) || list[0] || "";
 }
 
@@ -70,8 +97,8 @@ function subjectOverlap(a, b) {
 }
 
 function subjectPhrase(message) {
-  const raw = String(message || "");
-  const lower = raw.toLowerCase();
+  const raw = stripPoliteLead(message);
+  const lower = raw;
   const cut = [" with ", " on ", " in ", " at ", " under ", " beside "]
     .map((prep) => lower.indexOf(prep))
     .filter((idx) => idx >= 0)
@@ -79,7 +106,6 @@ function subjectPhrase(message) {
   const slice = cut == null ? raw : raw.slice(0, cut);
   const phrase = tokens(slice)
     .filter((word) => !ADJECTIVES.has(word) && !ACTION_WORDS.has(word))
-    .slice(0, 2)
     .join(" ");
   return phrase || headNoun(slice);
 }
@@ -196,7 +222,7 @@ function isSlotOnlyTurn(message) {
 }
 
 const SLOT_RESIDUE = new Set([
-  "left", "right", "top", "bottom", "center", "middle", "upper", "lower", "side", "set",
+  "left", "right", "top", "bottom", "center", "middle", "upper", "lower", "side", "set", "edge", "frame",
 ]);
 
 /** Tokens left after a slot command, ignoring directions, numbers, and the slot words themselves. */
@@ -224,6 +250,7 @@ function isPureSlotCommand(message) {
 function withoutQuoted(message) {
   return String(message || "")
     .replace(/"[^"]*"/g, " ")
+    .replace(/“[^”]*”/g, " ")
     .replace(/(^|[^A-Za-z])'([^']*)'(?=[^A-Za-z]|$)/g, "$1 ");
 }
 
@@ -233,16 +260,83 @@ function hasCommand(message, key) {
   return re.test(m);
 }
 
-function wantsNewChat(message) {
-  return [
-    "new chat",
-    "start over",
-    "different project",
-    "ignore the last images",
-    "ignore the last image",
-    "fresh chat",
-    "new session",
-  ].some((k) => hasCommand(message, k));
+const NEW_CHAT_KEYS = [
+  "new chat",
+  "start over",
+  "different project",
+  "ignore the last images",
+  "ignore the last image",
+  "fresh chat",
+  "new session",
+];
+
+function chatPhraseNegated(clause) {
+  const tail = String(clause || "").trimEnd();
+  const markers = [
+    "no need for a",
+    "do not want to start a",
+    "don't want to start a",
+    "dont want to start a",
+    "do not want a",
+    "don't want a",
+    "dont want a",
+    "do not start a",
+    "don't start a",
+    "dont start a",
+    "never start a",
+    "do not start",
+    "don't start",
+    "dont start",
+    "never start",
+    "without starting a",
+    "without a",
+    "do not",
+    "don't",
+    "dont",
+    "never",
+    "not a",
+    "not",
+    "no",
+  ];
+  if (markers.some((marker) => tail === marker || tail.endsWith(` ${marker}`) || tail.endsWith(marker) && (tail.length === marker.length || !/[\p{L}\p{N}]$/u.test(tail.slice(0, -marker.length))))) {
+    return true;
+  }
+  const filler = new Set(["please", "open", "start", "a", "an", "the", "to", "want", "need", "for", "in"]);
+  for (const neg of ["do not", "don't", "dont", "never", "not"]) {
+    const at = tail.lastIndexOf(neg);
+    if (at < 0) continue;
+    const beforeOk = at === 0 || !/[\p{L}\p{N}]/u.test(tail[at - 1]);
+    const after = at + neg.length;
+    const afterOk = after >= tail.length || !/[\p{L}\p{N}]/u.test(tail[after]);
+    if (!beforeOk || !afterOk) continue;
+    const rest = tail.slice(after).trim();
+    if (rest && rest.split(/\s+/).every((word) => filler.has(word))) return true;
+  }
+  return false;
+}
+
+function chatCommandMatch(message, key, wantNegated) {
+  const haystack = withoutQuoted(message).toLowerCase().replace(/[’‘]/g, "'");
+  let from = 0;
+  while (from <= haystack.length) {
+    const idx = haystack.indexOf(key, from);
+    if (idx < 0) return false;
+    const beforeOk = idx === 0 || !/[\p{L}\p{N}]/u.test(haystack[idx - 1]);
+    const after = idx + key.length;
+    const afterOk = after >= haystack.length || !/[\p{L}\p{N}]/u.test(haystack[after]);
+    if (!beforeOk || !afterOk) {
+      from = idx + key.length;
+      continue;
+    }
+    const clause = haystack.slice(0, idx).split(/[.;!?]/).pop() || "";
+    if (chatPhraseNegated(clause) === wantNegated) return true;
+    from = idx + key.length;
+  }
+  return false;
+}
+
+export function wantsNewChat(message) {
+  return NEW_CHAT_KEYS.some((k) => chatCommandMatch(message, k, false));
 }
 
 function saidInsteadOrNewImage(message) {
@@ -251,7 +345,11 @@ function saidInsteadOrNewImage(message) {
 }
 
 function saidKeepThisChat(message) {
-  return hasCommand(message, "keep this chat") || hasCommand(message, "same chat");
+  return (
+    hasCommand(message, "keep this chat") ||
+    hasCommand(message, "same chat") ||
+    NEW_CHAT_KEYS.some((k) => chatCommandMatch(message, k, true))
+  );
 }
 
 function destinationOf(message) {
@@ -276,7 +374,9 @@ function destinationChanged(message, modality) {
 }
 
 function looksLikePronounOrOrdinal(message) {
-  const raw = String(message || "").toLowerCase();
+  const raw = String(message || "")
+    .toLowerCase()
+    .replace(/\b(this|that) (time|turn)\b/g, " ");
   if (/\b(this|that) style\b/.test(raw)) return false;
   const m = ` ${raw} `;
   return [
@@ -328,7 +428,7 @@ function subjectBlobContains(current, input, noun) {
 function pinParts(raw) {
   return String(raw || "")
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
+    .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 }
 
@@ -461,6 +561,7 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
   if (!message) return { kind: "stay" };
   const explicitFork = wantsNewChat(message);
   if (isChatOrToolTurn(message) && !explicitFork) return { kind: "stay" };
+  if (!explicitFork && messageIsChatNotMedia(message)) return { kind: "stay" };
 
   const current = currentSubjectLabel(input.draftPrompt, input.goal, input.subject);
   if (!current) return { kind: "stay" };
@@ -477,7 +578,13 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
     newNoun !== current;
   if (!explicitFork && looksLikeDelta(message) && !nounIsNew) return { kind: "stay" };
   if (!explicitFork && isSlotOnlyTurn(message) && !nounIsNew) return { kind: "stay" };
-  if (!explicitFork && isSceneEdit(message) && !correctionReplacesSubject(message, current)) {
+  const subjectReplace = /\b(change|replace) the subject\b/i.test(message);
+  if (
+    !explicitFork &&
+    isSceneEdit(message) &&
+    !correctionReplacesSubject(message, current) &&
+    !subjectReplace
+  ) {
     return { kind: "stay" };
   }
   const destChange = destinationChanged(message, input.modality);
@@ -582,7 +689,7 @@ export function pinConflictSuggestion(newSubject, currentSubject, held = {}) {
 
 export function driftInputFromChat({ message, session, messages }) {
   const draft = session?.draft || {};
-  const pinNames = (session?.pinnedLoras || []).map((p) => p?.name).filter(Boolean);
+  const pinNames = (session?.pinnedLoras || []).map((p) => p?.name || p?.path).filter(Boolean);
   const lastArtifactIds = draft.lastArtifactId ? [draft.lastArtifactId] : [];
   return {
     message,

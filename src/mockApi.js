@@ -1,6 +1,6 @@
 /** In-memory Freya API mock for UI design without backend. */
 
-import { driftInputFromChat, evaluateDrift, pinConflictSuggestion } from "./topicDrift.js";
+import { driftInputFromChat, evaluateDrift, pinConflictSuggestion, wantsNewChat } from "./topicDrift.js";
 
 function abortError() {
   const err = new Error("Aborted");
@@ -3206,7 +3206,11 @@ export async function mockApi(path, opts = {}) {
     const message = (body.message || "").trim() || BEGINNER_EXAMPLE;
     const mode = String(body.automationMode || "auto").toLowerCase();
     const route = inferModality(message);
-    const priorMessages = (Array.isArray(body.messages) ? body.messages : []).some((m) => {
+    const history =
+      Array.isArray(body.messages) && body.messages.length
+        ? body.messages
+        : body.session?.messages || [];
+    const priorMessages = history.some((m) => {
       const role = String(m?.role || "").toLowerCase();
       if (role === "assistant") return true;
       return role === "user" && String(m?.content || "").trim() !== message;
@@ -3217,7 +3221,7 @@ export async function mockApi(path, opts = {}) {
       driftInputFromChat({
         message,
         session: body.session || {},
-        messages: body.messages || body.session?.messages || [],
+        messages: history,
       }),
     );
     const workspaceAnswer =
@@ -3226,7 +3230,7 @@ export async function mockApi(path, opts = {}) {
       isAnsweringMockSetting(message, body?.session?.draft, body.answeredTopic);
     const holdForDrift =
       !body.confirm &&
-      !workspaceAnswer &&
+      (!workspaceAnswer || wantsNewChat(message)) &&
       (drift.kind === "suggest" || drift.kind === "pin-conflict");
     if (
       !holdForDrift &&
