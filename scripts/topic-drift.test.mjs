@@ -270,6 +270,89 @@ test("mock chat holds generate and returns a fork suggestion", async () => {
   );
 });
 
+test("softer light is not drift", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "make the light softer",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("shared adjective does not hide a new subject", () => {
+  const session = longSession({
+    goal: "red fox still",
+    subject: "red fox",
+    draft: {
+      status: "idle",
+      prompt: "red fox on a mossy log",
+      modality: "picture",
+      lastArtifactId: "example-artifact-1",
+      interview: { answered: [], pending: [], notes: null },
+    },
+  });
+  const next = evaluateDrift(
+    driftInputFromChat({
+      message: "red teapot on a shelf",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(next.kind, "suggest");
+  assert.match(next.suggestion.newSubject, /teapot/);
+  const same = evaluateDrift(
+    driftInputFromChat({
+      message: "red fox closer crop",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(same.kind, "stay");
+});
+
+test("default classifier keeps an also-turn on the current chat", () => {
+  const session = longSession();
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "also example-blue-teapot on the table",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("explicit new chat overrides an earlier decline", () => {
+  const session = longSession({
+    fork: { suggestion: null, declinedFor: "example-blue-teapot", dismissed: true },
+  });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "new chat for example-blue-teapot",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+});
+
+test("keep going and unpin clears draft adapters", () => {
+  const session = longSession({
+    pinnedLoras: [{ name: "example-red-fox-pin", path: "loras/example-red-fox-pin.safetensors" }],
+  });
+  session.draft.loras = session.pinnedLoras;
+  const kept = applyKeepGoing(
+    session,
+    { newSubject: "example-blue-teapot", currentSubject: "example-red-fox" },
+    { unpin: true },
+  );
+  assert.deepEqual(kept.pinnedLoras, []);
+  assert.deepEqual(kept.draft.loras, []);
+});
+
 test("cooler light is not drift", () => {
   const session = longSession();
   const verdict = evaluateDrift(

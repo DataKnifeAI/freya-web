@@ -17,7 +17,8 @@ const STOP = new Set([
 
 const SLOT_WORDS = new Set([
   "lighting", "light", "pose", "crop", "weather", "seed", "style", "framing",
-  "aspect", "mood", "setting", "background", "warmer", "cooler", "darker", "brighter",
+  "aspect", "mood", "setting", "background", "warmer", "cooler", "softer", "harsher",
+  "darker", "brighter",
   "closeup", "wide", "portrait", "night", "morning", "evening",
   "install", "download", "trigger", "weight", "scale", "complaint",
 ]);
@@ -30,9 +31,14 @@ function tokens(text) {
     .filter((w) => w.length >= 3 && !STOP.has(w) && !SLOT_WORDS.has(w));
 }
 
+const ADJECTIVES = new Set([
+  "red", "blue", "green", "black", "white", "gold", "silver", "small", "large",
+  "old", "young", "soft", "hard", "warm", "cool", "dark", "pale", "bright",
+]);
+
 export function headNoun(message) {
   const list = tokens(message);
-  return list[0] || "";
+  return list.find((w) => !ADJECTIVES.has(w)) || list[0] || "";
 }
 
 function normalizeToken(raw) {
@@ -341,7 +347,7 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
       (newNoun && subjectOverlap(newNoun, declined)) || subjectOverlap(message, declined);
     const secondNew =
       newNoun && !subjectOverlap(newNoun, declined) && !subjectBlobContains(declined, input, newNoun);
-    if (sameDeclined && !secondNew) return { kind: "stay" };
+    if (sameDeclined && !explicitFork && !secondNew) return { kind: "stay" };
   }
 
   if (!nounIsNew && !explicitFork && !destChange && !correction) return { kind: "stay" };
@@ -372,7 +378,12 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
       lastArtifactIds: input.lastArtifactIds || [],
       pinNames: input.pinNames || [],
     });
-    if (tie?.intent === "iterate" || tie?.intent === "stay" || tie?.settlingSlot === "reference") {
+    if (
+      tie?.intent === "iterate" ||
+      tie?.intent === "stay" ||
+      tie?.intent === "add-to-scene" ||
+      tie?.settlingSlot === "reference"
+    ) {
       if (!explicitFork) shouldFork = false;
     } else if (tie?.intent === "new-subject" && (turnCount > FORK_TURN_THRESHOLD || seriesOpen)) {
       shouldFork = true;

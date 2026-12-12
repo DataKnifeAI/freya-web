@@ -160,6 +160,7 @@ export function applyKeepGoing(session, suggestion, { unpin = false } = {}) {
       status: "interviewing",
       lastArtifactId: null,
       lastArtifactCleared: true,
+      loras: unpin ? [] : Array.isArray(draft.loras) ? draft.loras : [],
       keepList: [],
       interview: { answered: [], pending: [], notes: null },
     },
