@@ -219,6 +219,176 @@ test("finished collaborative scene still generates", async () => {
   assertSubjectPreserved(generatePrompt(data), "example-slime");
 });
 
+test("open request with a delta word starts a fresh interview", async () => {
+  const first = await chat(
+    "example-subject running in a sunny race, motion blur, side view, track background",
+    emptySession(),
+  );
+  assert.ok((first.artifacts || []).length >= 1);
+  const data = await chat(
+    "Let's make some images of example-hero at night",
+    emptySession({ draft: first.draft }),
+  );
+  assert.equal(data.flow, "interview");
+  assert.equal((data.artifacts || []).length, 0);
+  assert.ok(askedOrSuggested(data), "fresh open request should ask a question");
+  assert.equal(data.draft?.lastArtifactId ?? null, null);
+  assert.ok(String(data.draft?.prompt || "").toLowerCase().includes("example-hero"));
+  assert.ok(
+    !String(data.draft?.prompt || "").toLowerCase().includes("example-subject"),
+    `delta word kept the prior subject: ${data.draft?.prompt}`,
+  );
+});
+
+test("subject-less video ask after an image starts a fresh interview", async () => {
+  const first = await chat(
+    "example-subject running in a sunny race, motion blur, side view, track background",
+    emptySession(),
+  );
+  const data = await chat("make a video", emptySession({ draft: first.draft }));
+  assert.equal(data.flow, "interview");
+  assert.equal((data.artifacts || []).length, 0);
+  assert.ok(askedOrSuggested(data), "vague video ask should ask a question");
+  assert.equal(data.draft?.lastArtifactId ?? null, null);
+  assert.equal(data.draft?.modality, "video");
+  assert.ok(
+    !String(data.draft?.prompt || "").toLowerCase().includes("example-subject"),
+    `vague video ask kept the prior subject: ${data.draft?.prompt}`,
+  );
+});
+
+test("new scene after a video stays a picture", async () => {
+  const video = await chat("make a short video of example-subject running", emptySession());
+  assert.ok(
+    actionTypes(video).includes("generate_video"),
+    `setup should generate video, got ${actionTypes(video).join(",")}`,
+  );
+  const data = await chat(
+    "example-red-fox resting in a quiet den beside a warm fire",
+    emptySession({ draft: video.draft }),
+  );
+  assert.ok(
+    actionTypes(data).includes("generate_image"),
+    `new scene should be a picture, got ${actionTypes(data).join(",")}`,
+  );
+  assert.ok(!actionTypes(data).includes("generate_video"));
+  assertSubjectPreserved(generatePrompt(data), "example-red-fox");
+});
+
+test("video iteration keeps the video modality", async () => {
+  const video = await chat("make a short video of example-subject running", emptySession());
+  const data = await chat("make it darker", emptySession({ draft: video.draft }));
+  assert.ok(
+    actionTypes(data).includes("generate_video"),
+    `iteration should stay video, got ${actionTypes(data).join(",")}`,
+  );
+  assert.ok(!actionTypes(data).includes("generate_image"));
+  assertSubjectPreserved(generatePrompt(data), "example-subject");
+});
+
+test("generate anyway keeps series on run_session", async () => {
+  const first = await chat("Let's make a series of images of example-hero", emptySession());
+  assert.equal(first.flow, "interview");
+  assert.equal(first.draft?.modality, "series");
+  const data = await chat("generate anyway", emptySession({ draft: first.draft }));
+  assert.ok(
+    actionTypes(data).includes("run_session"),
+    `series waiver should run a session, got ${actionTypes(data).join(",")}`,
+  );
+  assert.ok(!actionTypes(data).includes("generate_image"));
+  assert.equal(data.draft?.modality, "series");
+  assertSubjectPreserved(generatePrompt(data), "example-hero");
+});
+
+test("generate anyway keeps an open video on generate_video", async () => {
+  const first = await chat("Let's make a video of example-subject running", emptySession());
+  assert.equal(first.flow, "interview");
+  assert.equal(first.draft?.modality, "video");
+  const data = await chat("generate anyway", emptySession({ draft: first.draft }));
+  assert.ok(
+    actionTypes(data).includes("generate_video"),
+    `video waiver should generate video, got ${actionTypes(data).join(",")}`,
+  );
+  assert.ok(!actionTypes(data).includes("generate_image"));
+  assert.equal(data.draft?.modality, "video");
+  assertSubjectPreserved(generatePrompt(data), "example-subject");
+});
+
+test("variations keep the subject scene", async () => {
+  const first = await chat(
+    "example-subject running in a sunny race, motion blur, side view, track background",
+    emptySession(),
+  );
+  const data = await chat("variations", emptySession({ draft: first.draft }));
+  const sessionAction = (data.actions || []).find((action) => action.type === "run_session");
+  assert.ok(sessionAction, `variations should run a session, got ${actionTypes(data).join(",")}`);
+  const prompts = [
+    sessionAction.args?.goal,
+    ...(sessionAction.result?.batchPrompts || []),
+    ...((data.artifacts || []).map((item) => item.meta?.prompt || item.enhancedPrompt || "")),
+  ].join("\n");
+  assertSubjectPreserved(prompts, "example-subject");
+  assert.ok(
+    (sessionAction.result?.batchPrompts || []).length >= 1,
+    "variation batch should produce prompts",
+  );
+  for (const batchPrompt of sessionAction.result?.batchPrompts || []) {
+    assertSubjectPreserved(batchPrompt, "example-subject");
+  }
+});
+
+test("a new series goal replaces the prior scene", async () => {
+  const first = await chat(
+    "example-subject running in a sunny race, motion blur, side view, track background",
+    emptySession(),
+  );
+  const data = await chat(
+    "a series of images of example-fox standing in a mossy forest clearing",
+    emptySession({ draft: first.draft }),
+  );
+  const sessionAction = (data.actions || []).find((action) => action.type === "run_session");
+  assert.ok(sessionAction, `new series should run a session, got ${actionTypes(data).join(",")}`);
+  assertSubjectPreserved(sessionAction.args?.goal, "example-fox");
+  assert.ok(
+    !String(sessionAction.args?.goal || "").toLowerCase().includes("example-subject"),
+    `new series goal kept the prior subject: ${sessionAction.args?.goal}`,
+  );
+});
+
+test("run session after an image keeps the subject scene", async () => {
+  const first = await chat(
+    "example-subject running in a sunny race, motion blur, side view, track background",
+    emptySession(),
+  );
+  const data = await chat("run a session", emptySession({ draft: first.draft }));
+  const sessionAction = (data.actions || []).find((action) => action.type === "run_session");
+  assert.ok(sessionAction, `run session should batch, got ${actionTypes(data).join(",")}`);
+  for (const batchPrompt of sessionAction.result?.batchPrompts || []) {
+    assertSubjectPreserved(batchPrompt, "example-subject");
+  }
+});
+
+test("custom setting answer finishes a video interview", async () => {
+  const first = await chat("Let's make a video of example-subject running", emptySession());
+  assert.equal(first.flow, "interview");
+  const marked = {
+    ...first.draft,
+    interview: {
+      answered: ["setting"],
+      pending: ["mood"],
+      notes: first.draft?.interview?.notes || null,
+    },
+  };
+  const data = await chat("misty meadow", emptySession({ draft: marked }));
+  assert.ok(
+    actionTypes(data).includes("generate_video"),
+    `custom answer should finish the video, got ${actionTypes(data).join(",")} flow=${data.flow}`,
+  );
+  assert.equal((data.draft?.interview?.pending || []).length, 0);
+  assertSubjectPreserved(generatePrompt(data), "example-subject");
+  assert.ok(String(generatePrompt(data) || "").toLowerCase().includes("misty meadow"));
+});
+
 test("open request after an image starts a fresh interview", async () => {
   const first = await chat(
     "example-subject running in a sunny race, motion blur, side view, track background",

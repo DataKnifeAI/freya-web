@@ -1061,6 +1061,8 @@ export function directMediaAsk(message) {
   ) {
     return "series";
   }
+  // "generate anyway" continues the current draft. It is not a new picture ask.
+  if (waiverLeavesModality(message)) return "none";
   if (
     containsAny(lower, [
       "generate",
@@ -1591,6 +1593,28 @@ function wantsGenerateAnyway(message) {
   ].some((k) => m.includes(k));
 }
 
+/** Waiver with no new subject, such as "generate anyway". Keep the draft modality. */
+function waiverLeavesModality(message) {
+  if (!wantsGenerateAnyway(message)) return false;
+  const stripped = String(message || "")
+    .replace(
+      /\b(just generate|generate anyway|generate now|that's enough|thats enough|skip the questions|no more questions|please|thanks|thank you)\b/gi,
+      " ",
+    )
+    .replace(/[^\p{L}\p{N}-]+/gu, " ")
+    .trim();
+  return stripped.length === 0;
+}
+
+function bareVariationCommand(message) {
+  return /^(variations?|run a session|run session|batch)$/i.test(String(message || "").trim());
+}
+
+function subjectlessMotionAsk(message) {
+  const ask = directMediaAsk(message);
+  return (ask === "gif" || ask === "video") && !motionAskHasSubject(message);
+}
+
 function mockSceneCues() {
   return [
     " standing ",
@@ -1752,20 +1776,40 @@ function isMockSettingChip(message) {
 function isAnsweringMockSetting(message, draft) {
   if (isMockSettingChip(message)) return true;
   const d = normalizeMockDraft(draft);
-  if ((d.interview?.answered || []).includes("setting")) return false;
+  const answered = d.interview?.answered || [];
   const pending = d.interview?.pending || [];
+  const msg = String(message || "").trim();
+  const settingAnswered = answered.includes("setting");
+  // Workspace marks setting answered before send and can leave mood pending.
+  // Accept that reply once; a prompt that already contains it was incorporated.
+  const submittedCustomAnswer =
+    settingAnswered &&
+    pending.includes("mood") &&
+    d.status === "interviewing" &&
+    Boolean(msg) &&
+    !String(d.prompt || "").toLowerCase().includes(msg.toLowerCase());
+  if (settingAnswered && !submittedCustomAnswer) return false;
   const pendingSetting =
     pending.includes("setting") ||
-    (d.status === "interviewing" && !(d.interview?.answered || []).length);
-  if (!pendingSetting) return false;
+    (d.status === "interviewing" && !answered.length);
+  if (!pendingSetting && !submittedCustomAnswer) return false;
   // First interview turn establishes the goal; only later replies answer setting.
   if (!String(d.prompt || "").trim()) return false;
-  const msg = String(message || "").trim();
   if (!msg) return false;
   if (directMediaAsk(msg) !== "none") return false;
   if (/^(go|yes|ok|okay|y|do it|generate|run it|confirm)$/i.test(msg)) return false;
   if (messageIsChatNotMedia(msg)) return false;
   const lower = msg.toLowerCase();
+  if (
+    submittedCustomAnswer &&
+    (looksLikeOpenMediaRequest(lower) ||
+      lower.startsWith("help me ") ||
+      lower.startsWith("help us ") ||
+      lower.startsWith("i want help") ||
+      lower.startsWith("can you help"))
+  ) {
+    return false;
+  }
   // Tool / brainstorm turns are not Custom… setting answers.
   if (
     lower.includes("civitai") ||
@@ -1806,7 +1850,10 @@ function applyMockDraft(draft, message, flow) {
   const msg = String(message || "").trim();
   if (!msg) return next;
   const mediaAsk = directMediaAsk(msg);
-  if (mediaAsk === "gif" || mediaAsk === "video" || mediaAsk === "series" || mediaAsk === "picture") {
+  if (
+    !waiverLeavesModality(msg) &&
+    (mediaAsk === "gif" || mediaAsk === "video" || mediaAsk === "series" || mediaAsk === "picture")
+  ) {
     next.modality = mediaAsk === "series" ? "series" : mediaAsk;
   }
   // Chip or Custom… answer: merge into scene, mark setting answered, become ready.
@@ -1844,11 +1891,14 @@ function applyMockDraft(draft, message, flow) {
       !looksLikeDelta(msg) &&
       msg.split(/\s+/).filter(Boolean).length <= 6 &&
       directMediaAsk(msg) === "none";
+    const openRequest = looksLikeOpenMediaRequest(lower);
+    const vagueMotion = subjectlessMotionAsk(msg);
     const freshAfterImage =
       afterFinishedImage &&
-      !looksLikeDelta(msg) &&
       !messageIsChatNotMedia(msg) &&
-      (helpMeAsk || shortSubject || looksLikeOpenMediaRequest(lower));
+      (openRequest ||
+        vagueMotion ||
+        (!looksLikeDelta(msg) && (helpMeAsk || shortSubject)));
     if (freshAfterImage || !next.prompt.trim()) {
       next.prompt = msg;
       next.interview = { answered: [], pending: ["setting", "mood"], notes: null };
@@ -1908,12 +1958,14 @@ function planChatActions(message, body) {
     Boolean(draft.lastArtifactId) &&
     draft.status !== "interviewing" &&
     draft.status !== "ready";
+  const openRequest = looksLikeOpenMediaRequest(m);
+  const vagueMotion = subjectlessMotionAsk(message);
   if (
     afterFinishedImage &&
-    !looksLikeDelta(message) &&
-    (looksLikeOpenMediaRequest(m) ||
-      m.startsWith("help me ") ||
-      m.startsWith("help us "))
+    (openRequest ||
+      vagueMotion ||
+      (!looksLikeDelta(message) &&
+        (m.startsWith("help me ") || m.startsWith("help us "))))
   ) {
     draft = {
       ...draft,
@@ -2027,7 +2079,13 @@ function planChatActions(message, body) {
       (wantsImageIntent(message) &&
         (m.includes("run session") || m.includes("variations") || m.includes("batch")))
     ) {
-      actions.push({ type: "run_session", args: { goal: message } });
+      const seriesGoal =
+        bareVariationCommand(message) && prior
+          ? prompt !== message
+            ? prompt
+            : prior
+          : message;
+      actions.push({ type: "run_session", args: { goal: seriesGoal } });
     } else if (
       mediaAsk === "picture" ||
       mediaAsk === "gif" ||
@@ -2037,8 +2095,7 @@ function planChatActions(message, body) {
       flow === "iterate" ||
       wantsGenerateAnyway(message)
     ) {
-      const continuesDraft =
-        flow === "iterate" || wantsGenerateAnyway(message) || Boolean(draft.lastArtifactId);
+      const continuesDraft = flow === "iterate" || wantsGenerateAnyway(message);
       const modality =
         mediaAsk !== "none"
           ? mediaAsk
@@ -2211,8 +2268,19 @@ async function executeMockChatAction(action, body) {
     return { type: ty, status: "executed", args: { ...args, modality }, result };
   }
   if (ty === "run_session") {
-    const goal = (args.goal || body.message || BEGINNER_EXAMPLE).trim();
-    const { batchPrompts } = sessionBatch(goal, { ...(body.session || {}), goal });
+    const requested = (args.goal || body.message || "").trim();
+    const draftPrompt = String(body.session?.draft?.prompt || "").trim();
+    const sessionGoal = String(body.session?.goal || "").trim();
+    const bare = bareVariationCommand(requested);
+    const goal = (
+      bare
+        ? draftPrompt || sessionGoal || requested
+        : requested || sessionGoal || BEGINNER_EXAMPLE
+    ).trim();
+    const { batchPrompts } = sessionBatch(
+      goal,
+      bare ? body.session || {} : { ...(body.session || {}), goal },
+    );
     const results = batchPrompts.map((p) =>
       mockGenerateArtifact(p, { ...body, prompt: p, loras: body.loras || [] }),
     );
