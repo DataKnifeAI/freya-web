@@ -41,8 +41,13 @@ function pinConflictsWithSubject(pin, subject) {
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, "");
   if (!name || !sub) return false;
-  const compact = name.replace(/[^a-z0-9-]/g, "");
-  return compact.includes(sub) || sub.includes(compact);
+  const pinTokens = name.split(/[^a-z0-9]+/).filter(Boolean);
+  const subjectTokens = sub.split(/[^a-z0-9]+/).filter(Boolean);
+  if (!pinTokens.length || !subjectTokens.length) return false;
+  for (let i = 0; i <= pinTokens.length - subjectTokens.length; i += 1) {
+    if (subjectTokens.every((tok, j) => pinTokens[i + j] === tok)) return true;
+  }
+  return false;
 }
 
 /**

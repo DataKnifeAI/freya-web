@@ -495,6 +495,50 @@ test("closer crop is not drift", () => {
   assert.equal(verdict.kind, "stay");
 });
 
+test("seed and scene edits are not drift", () => {
+  const session = longSession();
+  for (const message of ["change seed to 12345", "make the background blue", "add a hat"]) {
+    const verdict = evaluateDrift(
+      driftInputFromChat({ message, session, messages: session.messages }),
+    );
+    assert.equal(verdict.kind, "stay", message);
+  }
+});
+
+test("explicit new chat bypasses generate-now exclusion", () => {
+  const session = longSession({ messages: [{ role: "user", content: "example-red-fox" }] });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "new chat for example-blue-teapot, generate now",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "suggest");
+});
+
+test("solar panel does not open a series fork on a short thread", () => {
+  const session = longSession({ messages: [{ role: "user", content: "example-red-fox" }] });
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: "solar panel on a roof",
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
+test("pin carry matches complete subject tokens", () => {
+  const { kept, skipped } = pinsForFork(
+    [{ name: "cathedral-pin", path: "loras/cathedral-pin.safetensors" }],
+    "cat",
+    "cathedral",
+  );
+  assert.equal(kept.length, 1);
+  assert.equal(skipped.length, 0);
+});
+
 test("also-turn with a matching pin stays when the classifier adds to the scene", () => {
   const session = longSession({
     pinnedLoras: [{ name: "example-red-fox-pin", path: "loras/example-red-fox-pin.safetensors" }],

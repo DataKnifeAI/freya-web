@@ -240,11 +240,32 @@ function subjectBlobContains(current, input, noun) {
   return (input.keepList || []).some((k) => subjectOverlap(noun, k));
 }
 
+function pinParts(raw) {
+  return String(raw || "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
 function pinMatchesSubject(pin, subject) {
-  const p = normalizeToken(pin);
-  const s = normalizeToken(subject);
-  if (!p || !s) return false;
-  return p.includes(s) || s.includes(p);
+  const pinTokens = pinParts(pin);
+  const subjectTokens = pinParts(subject);
+  if (!pinTokens.length || !subjectTokens.length) return false;
+  for (let i = 0; i <= pinTokens.length - subjectTokens.length; i += 1) {
+    if (subjectTokens.every((tok, j) => pinTokens[i + j] === tok)) return true;
+  }
+  return false;
+}
+
+function isNonSubjectToken(noun) {
+  return /^\d+$/.test(String(noun || "")) || ADJECTIVES.has(String(noun || ""));
+}
+
+function isSceneEdit(message) {
+  const m = String(message || "").toLowerCase();
+  return ["make the ", "add a ", "add the ", "change the ", "remove the ", "swap the "].some((k) =>
+    m.includes(k),
+  );
 }
 
 function pinConflicts(pinNames, current, newNoun) {
@@ -266,7 +287,7 @@ function signalsDisagree(message, input, nounIsNew, current) {
 /** Cheap default classifier. No model call. Does not write a generate prompt. */
 export function defaultDriftClassifier(input) {
   const lower = String(input?.userTurn || "").toLowerCase();
-  const newNoun = headNoun(input?.userTurn);
+  const newNoun = replacementNoun(input?.userTurn) || headNoun(input?.userTurn);
   const old = currentSubjectLabel(input?.draftSubject, "", "");
   if (looksLikePronounOrOrdinal(input?.userTurn) && newNoun) {
     return { intent: "iterate", competingIntent: "new-subject", settlingSlot: "reference" };
@@ -346,16 +367,20 @@ export function keepListFromSession(session) {
 export function evaluateDrift(input, classifier = defaultDriftClassifier) {
   const message = String(input?.message || "").trim();
   if (!message) return { kind: "stay" };
-  if (isChatOrToolTurn(message)) return { kind: "stay" };
+  const explicitFork = wantsNewChat(message);
+  if (isChatOrToolTurn(message) && !explicitFork) return { kind: "stay" };
 
   const current = currentSubjectLabel(input.draftPrompt, input.goal, input.subject);
   if (!current) return { kind: "stay" };
 
-  const explicitFork = wantsNewChat(message);
   const newNoun = replacementNoun(message) || headNoun(message);
-  const nounIsNew = Boolean(newNoun) && !subjectBlobContains(current, input, newNoun);
+  const nounIsNew =
+    Boolean(newNoun) && !isNonSubjectToken(newNoun) && !subjectBlobContains(current, input, newNoun);
   if (!explicitFork && looksLikeDelta(message) && !nounIsNew) return { kind: "stay" };
   if (!explicitFork && isSlotOnlyTurn(message) && !nounIsNew) return { kind: "stay" };
+  if (!explicitFork && isSceneEdit(message) && !correctionReplacesSubject(message, current)) {
+    return { kind: "stay" };
+  }
   const destChange = destinationChanged(message, input.modality);
   const correction = correctionReplacesSubject(message, current);
   const insteadOrNew = saidInsteadOrNewImage(message);
@@ -462,7 +487,6 @@ export function driftInputFromChat({ message, session, messages }) {
     declinedFor: session?.fork?.declinedFor || "",
     seriesOpen:
       String(draft.modality || "").toLowerCase() === "series" ||
-      keepListFromSession(session).length > 0 ||
-      String(message || "").toLowerCase().includes("panel"),
+      keepListFromSession(session).length > 0,
   };
 }
