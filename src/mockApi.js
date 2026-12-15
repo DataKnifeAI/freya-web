@@ -2291,12 +2291,15 @@ function selectSubject(scene, keep, drop) {
       }
     }
   }
-  let out = text;
   const dropRe = drop.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  out = out.replace(new RegExp(`\\s+or\\s+${dropRe}`, "ig"), "");
-  out = out.replace(new RegExp(`${dropRe}\\s+or\\s+`, "ig"), "");
-  out = out.replace(new RegExp(`(^|[^a-z0-9-])${dropRe}(?=$|[^a-z0-9-])`, "ig"), `$1${keep}`);
   const keepRe = keep.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const tokenEnd = "(?=$|[^a-z0-9-])";
+  let out = text.replace(
+    new RegExp(`(^|[^a-z0-9-])${dropRe}${tokenEnd}`, "ig"),
+    `$1${keep}`,
+  );
+  out = out.replace(new RegExp(`\\s+or\\s+${keepRe}${tokenEnd}`, "ig"), "");
+  out = out.replace(new RegExp(`(^|[^a-z0-9-])${keepRe}\\s+or\\s+`, "ig"), "$1");
   out = out.replace(new RegExp(`(${keepRe})(?:\\s+\\1)+`, "ig"), "$1");
   return out.replace(/\s+/g, " ").trim();
 }

@@ -852,6 +852,20 @@ test("the longer subject chip keeps the setting", async () => {
   assert.ok(prompt.includes("forest"), prompt);
 });
 
+test("the longer subject chip keeps both alternative settings", async () => {
+  const opened = await chat(
+    "Draw example-fox at dusk or example-fox-cub in a forest",
+    emptySession(),
+  );
+  const data = await chat(
+    "example-fox-cub",
+    emptySession({ draft: opened.draft }),
+    { answeredTopic: "subject-choice" },
+  );
+  const prompt = generatePrompt(data).toLowerCase();
+  assert.equal(prompt, "draw example-fox-cub at dusk in a forest");
+});
+
 test("the shorter subject chip keeps the setting", async () => {
   const opened = await chat(
     "Draw example-fox or example-fox-cub in a forest",
