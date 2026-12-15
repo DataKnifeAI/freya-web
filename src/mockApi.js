@@ -324,6 +324,8 @@ const CIVITAI_CATALOG = [
     examplePrompt: "example-character portrait, soft light",
     thumbnailUrl: svgDataUrl("example-lora-character", "LORA · ExampleFamilyA", 210),
     triggerWord: "examplechar",
+    subject: "example-character",
+    kind: "character",
     // Joined phrase exercises tag-word splitting in the library filter bar.
     tags: ["example style", "character", "cartoon style"],
     creator: "example-creator",
@@ -1262,6 +1264,9 @@ export function generateOfferForTurn(messages, index) {
   if (!m || m.role === "user") return null;
   if (m.held) return null;
   if (Array.isArray(m.artifactIds) && m.artifactIds.length) return null;
+  // An open interview question must be answered or waived before Generate.
+  // A resolved plan still offers Generate from its proposed action below.
+  if (Array.isArray(m.questions) && m.questions.length) return null;
   const actions = Array.isArray(m.actions) ? m.actions : [];
   const done = actions.some(
     (a) =>
@@ -1307,7 +1312,7 @@ function mockGenerateArtifact(prompt, body = {}) {
     loras.length > 0
       ? ` LoRAs: ${loras.map((l) => `${l.name}@${l.scale ?? 0.8}`).join(", ")}.`
       : "";
-  const enhanced = modelBriefFor(prompt, loraBrief);
+  const enhanced = body.enhance === "off" ? prompt : modelBriefFor(prompt, loraBrief);
   const id = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const modality =
     body.modality ||
@@ -1362,6 +1367,7 @@ function mockGenerateArtifact(prompt, body = {}) {
     quantity: body.quantity || state.generation.quantity || 1,
     baseModel: body.baseModel || null,
     genSource: state.generation.source,
+    ...(body.startFrame ? { startFrame: String(body.startFrame) } : {}),
   };
   state.generation.lastSeed = item.seed;
   state.gallery.unshift(item);
@@ -1766,6 +1772,9 @@ function classifyMockFlow(message, draft) {
     return "generate";
   }
   if (looksLikeSceneBrief(msg) || looksLikeTagPrompt(msg.toLowerCase())) return "generate";
+  if (countedVariation(msg) || lockedLogoAsk(msg) || iconAskWithSubject(msg)) return "generate";
+  if (exampleSubject(msg) && msg.toLowerCase().includes("portrait")) return "generate";
+  if (exampleSubject(msg) && msg.toLowerCase().includes("exact words")) return "generate";
   const words = msg.split(/\s+/).filter(Boolean).length;
   if (words <= 6) return "interview";
   return draft?.lastArtifactId ? "iterate" : "interview";
@@ -1860,6 +1869,14 @@ function applyMockDraft(draft, message, flow, answeredTopic = "") {
     (mediaAsk === "gif" || mediaAsk === "video" || mediaAsk === "series" || mediaAsk === "picture")
   ) {
     next.modality = mediaAsk === "series" ? "series" : mediaAsk;
+  }
+  // Pin-conflict chips/custom answers are applied later; unrelated replies must not
+  // rewrite the scene or consume the open question as a setting answer.
+  if (
+    (next.interview.pending || []).includes("pin-conflict") ||
+    String(answeredTopic).trim().toLowerCase() === "pin-conflict"
+  ) {
+    return next;
   }
   // Chip or Custom… answer: merge into scene, mark setting answered, become ready.
   if (isAnsweringMockSetting(msg, next, answeredTopic)) {
@@ -1961,6 +1978,739 @@ function markMockGenerated(draft, prompt, artifactId) {
   next.status = "idle";
   next.interview.pending = [];
   return next;
+}
+
+function exampleTokens(text) {
+  return String(text || "")
+    .toLowerCase()
+    .split(/[^a-z0-9-]+/)
+    .map((w) => w.replace(/^-+|-+$/g, ""))
+    .filter((w) => w.startsWith("example-") && w.length > "example-".length);
+}
+
+function pinRoleToken(token) {
+  return (
+    /^(example-lora|example-style|example-landscape|example-pin)(-|$)/.test(token) ||
+    token.includes("lora") ||
+    token.includes("style") ||
+    token.includes("landscape")
+  );
+}
+
+function exampleSubject(text) {
+  return exampleTokens(text).find((token) => !pinRoleToken(token)) || "";
+}
+
+function ordinarySubject(text) {
+  const lower = String(text || "").toLowerCase();
+  const match = lower.match(
+    /\b(?:make an image of|make a picture of|picture of|image of|draw|generate|make|render)\s+(?:(?:a|an|the)\s+)?([a-z][a-z-]*(?:\s+[a-z][a-z-]*){0,2})/,
+  );
+  if (!match) return "";
+  const phrase = match[1].replace(/\b(with|in|on|at|for|and|or)\b.*$/, "").trim();
+  if (!phrase || pinRoleToken(phrase.replace(/\s+/g, "-"))) return "";
+  return phrase;
+}
+
+function distinctUserSubjects(text) {
+  const out = [];
+  for (const token of exampleTokens(text)) {
+    if (pinRoleToken(token) || out.includes(token)) continue;
+    out.push(token);
+  }
+  return out;
+}
+
+function sessionPins(body) {
+  const fromBody = Array.isArray(body?.loras) ? body.loras : [];
+  const fromSession = Array.isArray(body?.session?.pinnedLoras) ? body.session.pinnedLoras : [];
+  const pins = fromBody.length ? fromBody : fromSession;
+  return pins.map((pin) => ({
+    ...pin,
+    name: pin.name || "",
+    scale: pin.scale ?? 1,
+    path: pin.path || null,
+    triggerWord: pin.triggerWord || (Array.isArray(pin.trainedWords) ? pin.trainedWords[0] : null) || null,
+    subject: pin.subject || null,
+    kind: pin.kind || pin.modelType || null,
+  }));
+}
+
+function pinCharacterSubject(pin) {
+  const kind = String(pin.kind || "").toLowerCase();
+  const name = String(pin.name || "").toLowerCase();
+  const generic = !kind || kind === "lora" || kind === "lycoris";
+  if (kind.includes("style") || kind.includes("landscape")) return "";
+  if (generic && (name.includes("style") || name.includes("landscape"))) return "";
+  if (pin.subject) return String(pin.subject).toLowerCase();
+  if (!(kind.includes("character") || (generic && (name.includes("character") || name.includes("char"))))) {
+    return "";
+  }
+  return exampleTokens(pin.name).find((token) => !pinRoleToken(token)) || "";
+}
+
+function pinConflict(message, draftPrompt, pins) {
+  const user =
+    exampleSubject(message) ||
+    exampleSubject(draftPrompt) ||
+    ordinarySubject(message) ||
+    ordinarySubject(draftPrompt);
+  if (!user) return null;
+  for (const pin of pins) {
+    const subject = pinCharacterSubject(pin);
+    if (!subject) continue;
+    if (user === subject || user.split(/[^a-z0-9-]+/).includes(subject)) continue;
+    return { pin, pinSubject: subject, userSubject: user };
+  }
+  return null;
+}
+
+function samePin(left, right) {
+  if (!left || !right) return false;
+  const sameScale = Number(left.scale ?? 1) === Number(right.scale ?? 1);
+  if (left.path && right.path) return left.path === right.path && sameScale;
+  return String(left.name || "") === String(right.name || "") && sameScale;
+}
+
+function triggerPresent(prompt, word) {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9_])${escaped}([^a-z0-9_]|$)`, "i").test(prompt);
+}
+
+function pinsAfterUnpin(body, executed) {
+  if (executed?.type !== "unpin_lora" || !Array.isArray(executed?.result?.pinnedLoras)) return body;
+  const pinnedLoras = executed.result.pinnedLoras;
+  return {
+    ...body,
+    loras: pinnedLoras,
+    session: { ...(body.session || {}), pinnedLoras },
+  };
+}
+
+function stripTrailingTriggers(prompt, pins) {
+  let out = String(prompt || "").trim();
+  for (const pin of pins || []) {
+    for (const trigger of String(pin.triggerWord || "").split(",")) {
+      const word = trigger.trim();
+      if (!word) continue;
+      const suffix = `, ${word}`;
+      if (out.toLowerCase().endsWith(suffix.toLowerCase())) {
+        out = out.slice(0, out.length - suffix.length).trim();
+      }
+    }
+  }
+  return out;
+}
+
+function confirmGenerationPins(args, body, prompt) {
+  const currentPins = sessionPins(body);
+  if (!body?.confirm) {
+    return { prompt, loras: args.loras || body.loras || currentPins };
+  }
+  const appended = Array.isArray(args.appendedTriggers) ? args.appendedTriggers : [];
+  let base = String(prompt || "").trim();
+  for (const word of [...appended].reverse()) {
+    const suffix = `, ${word}`;
+    if (base.toLowerCase().endsWith(suffix.toLowerCase())) {
+      base = base.slice(0, base.length - suffix.length).trim();
+    }
+  }
+  return { prompt: promptWithTriggers(base, currentPins), loras: currentPins };
+}
+
+function promptWithTriggers(prompt, pins) {
+  let out = String(prompt || "").trim();
+  if (!out) return out;
+  for (const pin of pins) {
+    for (const trigger of String(pin.triggerWord || "").split(",")) {
+      const word = trigger.trim();
+      if (!word) continue;
+      if (triggerPresent(out, word)) continue;
+      out = `${out}, ${word}`;
+    }
+  }
+  return out;
+}
+
+function namedAspectSize(message) {
+  const lower = String(message || "").toLowerCase();
+  if (lower.includes("16:9")) return "1344x768";
+  if (lower.includes("9:16")) return "768x1344";
+  if (lower.includes("square")) return "1024x1024";
+  if (/\bwide\b/.test(lower)) return "1344x768";
+  return "";
+}
+
+function conflictAnswerRecognized(message, conflict, answeredTopic) {
+  const lower = String(message || "").toLowerCase();
+  if (!lower.trim()) return false;
+  if (messageIsChatNotMedia(message)) return false;
+  if (lower.trim() === "unpin" || lower.trim() === "unpin the lora") return true;
+  if (conflict && (lower.trim() === `${conflict.pinSubject} instead` || lower.trim() === `${conflict.userSubject} in that style`)) {
+    return true;
+  }
+  if (conflict && (lower.trim() === conflict.userSubject || lower.trim() === conflict.pinSubject)) return true;
+  if (exampleSubject(message)) return true;
+  if (lower.includes("instead") || lower.startsWith("draw ")) return false;
+  return false;
+}
+
+function stampMockPins(action, pins) {
+  if (!action?.args) action.args = {};
+  action.args.loras = pins;
+  const appended = [];
+  const stamp = (text) => {
+    const before = String(text || "").trim();
+    if (!before || bareVariationCommand(before)) return before;
+    const after = promptWithTriggers(before, pins);
+    if (after !== before) {
+      for (const pin of pins) {
+        for (const trigger of String(pin.triggerWord || "").split(",")) {
+          const word = trigger.trim();
+          if (word && !triggerPresent(before, word) && triggerPresent(after, word)) appended.push(word);
+        }
+      }
+    }
+    return after;
+  };
+  if (action.args.prompt) action.args.prompt = stamp(action.args.prompt);
+  if (action.args.goal) action.args.goal = stamp(action.args.goal);
+  action.args.appendedTriggers = appended;
+  return action;
+}
+
+function countedVariation(message) {
+  const lower = String(message || "").toLowerCase();
+  const idx = lower.indexOf("variation");
+  if (idx < 0) return null;
+  const before = lower.slice(0, idx).trim();
+  const word = before.split(/\s+/).pop();
+  const map = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+  const n = map[word] || Number(word);
+  if (!Number.isFinite(n) || n < 1) return null;
+  if (exampleSubject(message) || lower.includes(" of ")) return n;
+  return null;
+}
+
+function lockedLogoAsk(message) {
+  const lower = String(message || "").toLowerCase();
+  return (
+    lower.includes("logo") &&
+    (lower.includes("says") || lower.includes("example")) &&
+    (lower.includes("square") || lower.includes("wide") || lower.includes("16:9"))
+  );
+}
+
+function iconAskWithSubject(message) {
+  const lower = String(message || "").toLowerCase();
+  return (lower.includes("icon") || lower.includes("game icon")) && Boolean(exampleSubject(message));
+}
+
+function startFrameId(session) {
+  const frame = session?.startFrame;
+  if (typeof frame === "string" && frame.trim()) return frame.trim();
+  if (frame && typeof frame === "object" && frame.id) return String(frame.id);
+  if (session?.startFrameId) return String(session.startFrameId);
+  return "";
+}
+
+function startFrameSubject(session) {
+  const subject = session?.startFrame?.subject;
+  return subject ? String(subject).trim() : "";
+}
+
+function startFrameMotion(message) {
+  const lower = String(message || "").toLowerCase();
+  return ["push in", "push-in", "pan ", "looks up", "looks left", "steam", "motion", "slow "].some(
+    (cue) => lower.includes(cue),
+  );
+}
+
+function eitherPair(message) {
+  const lower = String(message || "").toLowerCase();
+  const at = lower.indexOf(" or ");
+  if (at < 0) return null;
+  const left = exampleSubject(lower.slice(0, at));
+  const right = exampleSubject(lower.slice(at + 4));
+  if (!left || !right || left === right) return null;
+  return [left, right];
+}
+
+function correctionPair(message) {
+  const lower = String(message || "").toLowerCase();
+  if (!(lower.includes(", no") || lower.includes(" no,") || lower.includes("instead"))) return null;
+  const subjects = distinctUserSubjects(message);
+  return subjects.length >= 2 ? subjects.slice(0, 2) : null;
+}
+
+function choiceQuestion(topic, first, second, text) {
+  return {
+    id: topic,
+    topic,
+    text,
+    allowCustom: true,
+    kind: "interview",
+    choices: [
+      { id: "first", label: first, value: first },
+      { id: "second", label: second, value: second },
+    ],
+  };
+}
+
+function pinConflictQuestion(conflict) {
+  const keep = `${conflict.userSubject} in that style`;
+  const swap = `${conflict.pinSubject} instead`;
+  return {
+    id: "pin-conflict",
+    topic: "pin-conflict",
+    text: `The pinned character is ${conflict.pinSubject}, and the subject is ${conflict.userSubject}. Which should we draw?`,
+    allowCustom: true,
+    kind: "interview",
+    choices: [
+      { id: "keep", label: keep, value: keep },
+      { id: "pin", label: swap, value: swap },
+      { id: "unpin", label: "Unpin", value: "unpin" },
+    ],
+  };
+}
+
+function isGenerateAction(action) {
+  return action?.type === "generate_image" || action?.type === "generate_video" || action?.type === "run_session";
+}
+
+function selectSubject(scene, keep, drop) {
+  const text = String(scene || "");
+  const lower = text.toLowerCase();
+  const keepL = String(keep || "").toLowerCase();
+  const dropL = String(drop || "").toLowerCase();
+  for (const joiner of [", no, ", ", no ", " no, "]) {
+    for (const [first, second] of [
+      [dropL, keepL],
+      [keepL, dropL],
+    ]) {
+      const span = `${first}${joiner}${second}`;
+      const idx = lower.indexOf(span);
+      if (idx >= 0) {
+        let end = idx + span.length;
+        if (lower.slice(end).startsWith(" instead")) end += " instead".length;
+        return `${text.slice(0, idx)}${keep}${text.slice(end)}`.replace(/\s+/g, " ").trim();
+      }
+    }
+  }
+  const dropRe = drop.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const keepRe = keep.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const tokenEnd = "(?=$|[^a-z0-9-])";
+  let out = text.replace(
+    new RegExp(`(^|[^a-z0-9-])${dropRe}${tokenEnd}`, "ig"),
+    `$1${keep}`,
+  );
+  out = out.replace(new RegExp(`\\s+or\\s+${keepRe}${tokenEnd}`, "ig"), "");
+  out = out.replace(new RegExp(`(^|[^a-z0-9-])${keepRe}\\s+or\\s+`, "ig"), "$1");
+  out = out.replace(new RegExp(`(${keepRe})(?:\\s+\\1)+`, "ig"), "$1");
+  return out.replace(/\s+/g, " ").trim();
+}
+
+function mentionsSubject(text, subject) {
+  const token = String(subject || "").toLowerCase();
+  if (!token) return false;
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9-])${escaped}(?=$|[^a-z0-9-])`, "i").test(String(text || ""));
+}
+
+function withInterviewNote(existing, note) {
+  const parts = String(existing || "")
+    .split(/\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!note) return parts.join(" ") || null;
+  const key = note.includes(":") ? note.slice(0, note.indexOf(":")) : note;
+  const kept = parts.filter((part) => {
+    const partKey = part.includes(":") ? part.slice(0, part.indexOf(":")) : part;
+    return partKey !== key;
+  });
+  kept.push(note);
+  return kept.join(" ");
+}
+
+function choiceResolved(draft, message) {
+  const pair = correctionPair(message) || correctionPair(draft.prompt) || eitherPair(message) || eitherPair(draft.prompt);
+  if (!pair) return (draft.interview?.answered || []).includes("subject-choice");
+  const notes = String(draft.interview?.notes || "");
+  return notes.includes(`subject-choice-resolved:${pair[0]}|${pair[1]}`);
+}
+
+function applyResearchGates(message, body, planned) {
+  if (body?.confirm) return planned;
+  const draft = planned.draft || normalizeMockDraft(body?.session?.draft);
+  const pins = sessionPins(body);
+  const incoming = normalizeMockDraft(body?.session?.draft);
+  const pending = incoming.interview?.pending || [];
+  const answered = incoming.interview?.answered || [];
+  const lower = String(message || "").toLowerCase();
+  const waiver = wantsGenerateAnyway(message);
+  let actions = [...(planned.actions || [])];
+  let flow = planned.flow;
+  let reply = planned.reply;
+  let questions = planned.questions || [];
+  let pinWaived = false;
+
+  const answeredTopic = String(body?.answeredTopic || "").trim().toLowerCase();
+  const notes = String(incoming.interview?.notes || draft.interview?.notes || "");
+  const conflictPending =
+    (pending.includes("pin-conflict") || answeredTopic === "pin-conflict") &&
+    (answeredTopic === "pin-conflict" || !answered.includes("pin-conflict"));
+  if (conflictPending && String(message || "").trim() && !waiver) {
+    const conflict = pinConflict(incoming.prompt || message, incoming.prompt || draft.prompt, pins);
+    if (!conflictAnswerRecognized(message, conflict, answeredTopic)) {
+      // Unrelated replies leave the question open.
+    } else if (lower.trim() === "unpin" || lower.trim() === "unpin the lora") {
+      pinWaived = true;
+      draft.prompt = incoming.prompt || draft.prompt;
+      draft.interview = {
+        answered: [...answered, "pin-conflict"],
+        pending: [],
+        notes: "pin-waived",
+      };
+    } else if (conflict && lower.trim() === `${conflict.pinSubject} instead`) {
+      const pinSubject = conflict?.pinSubject || pinCharacterSubject(pins[0] || {}) || "";
+      const scene = incoming.prompt || draft.prompt || "";
+      draft.prompt = conflict?.userSubject && scene.toLowerCase().includes(conflict.userSubject)
+        ? scene.replace(new RegExp(conflict.userSubject, "ig"), pinSubject)
+        : pinSubject || scene;
+    } else if (lower.includes("in that style")) {
+      draft.prompt = incoming.prompt || draft.prompt;
+    } else {
+      const custom = exampleSubject(message);
+      const scene = incoming.prompt || draft.prompt || "";
+      draft.prompt = custom && conflict?.userSubject && scene.toLowerCase().includes(conflict.userSubject)
+        ? scene.replace(new RegExp(conflict.userSubject, "ig"), custom)
+        : custom || message;
+    }
+    if (conflictAnswerRecognized(message, conflict, answeredTopic)) {
+      draft.interview = {
+        answered: [...answered.filter((topic) => topic !== "pin-conflict"), "pin-conflict"],
+        pending: [],
+        notes: pinWaived
+          ? "pin-waived"
+          : conflict
+            ? `pin-conflict-resolved:${conflict.pinSubject}|${conflict.userSubject}`
+            : draft.interview?.notes || null,
+      };
+      draft.status = "ready";
+      flow = "generate";
+      const prompt = draft.prompt || incoming.prompt || message;
+      actions = actions.filter((a) => !isGenerateAction(a));
+      const keptCount =
+        countedVariation(message) ||
+        countedVariation(incoming.prompt || draft.prompt || "") ||
+        Number((notes.match(/variation-count:(\d+)/) || [])[1] || 0);
+      const action = keptCount
+        ? {
+            type: "run_session",
+            args: {
+              goal: prompt,
+              quantity: Math.min(4, Math.max(1, keptCount)),
+              seriesCount: Math.min(4, Math.max(1, keptCount)),
+            },
+          }
+        : mockGenerateActionForPrompt(prompt, draft.modality || incoming.modality);
+      const frame = startFrameId(body?.session);
+      if (action.type === "generate_video" && frame) action.args.startFrame = frame;
+      const size = namedAspectSize(incoming.prompt || draft.prompt || message);
+      if (size && action.args) action.args.size = size;
+      actions.push(action);
+      reply = "On it — generating that image for you.";
+      if (keptCount > 4) reply = `${reply} Count capped at 4.`;
+      questions = [];
+    }
+  }
+
+  const choicePending =
+    (pending.includes("subject-choice") || answeredTopic === "subject-choice") &&
+    (answeredTopic === "subject-choice" || !answered.includes("subject-choice"));
+  if (choicePending && String(message || "").trim() && !waiver) {
+    const pair = correctionPair(incoming.prompt || draft.prompt) || eitherPair(incoming.prompt || draft.prompt);
+    const recognized =
+      !messageIsChatNotMedia(message) &&
+      ((pair && (lower.includes(pair[0]) || lower.includes(pair[1]))) ||
+        answeredTopic === "subject-choice");
+    if (recognized) {
+      if (pair) {
+        const scene = incoming.prompt || draft.prompt || "";
+        const trimmed = lower.trim();
+        const exact = pair.find((subject) => trimmed === subject);
+        if (exact) {
+          const other = pair.find((subject) => subject !== exact);
+          draft.prompt = selectSubject(scene, exact, other);
+        } else if (mentionsSubject(lower, pair[1]) && !mentionsSubject(lower, pair[0])) {
+          draft.prompt = selectSubject(scene, pair[1], pair[0]);
+        } else if (mentionsSubject(lower, pair[0]) && !mentionsSubject(lower, pair[1])) {
+          draft.prompt = selectSubject(scene, pair[0], pair[1]);
+        } else {
+          draft.prompt = message;
+        }
+      }
+      const choiceNote = pair ? `subject-choice-resolved:${pair[0]}|${pair[1]}` : "";
+      const preserved = String(draft.interview?.notes || notes || "");
+      draft.interview = {
+        answered: [...answered.filter((topic) => topic !== "subject-choice"), "subject-choice"],
+        pending: [],
+        notes: choiceNote ? withInterviewNote(preserved, choiceNote) : preserved || null,
+      };
+      draft.status = "ready";
+      flow = "generate";
+      actions = actions.filter((a) => !isGenerateAction(a));
+      const keptCount =
+        countedVariation(incoming.prompt || "") ||
+        Number((notes.match(/variation-count:(\d+)/) || [])[1] || 0);
+      if (keptCount) {
+        actions.push({
+          type: "run_session",
+          args: {
+            goal: draft.prompt || incoming.prompt || message,
+            quantity: Math.min(4, Math.max(1, keptCount)),
+            seriesCount: Math.min(4, Math.max(1, keptCount)),
+          },
+        });
+      } else {
+        actions.push(
+          mockGenerateActionForPrompt(
+            draft.prompt || incoming.prompt || message,
+            draft.modality || incoming.modality,
+          ),
+        );
+      }
+      reply = "On it — generating that image for you.";
+      questions = [];
+    }
+  }
+
+  const answeredNow = draft.interview?.answered || [];
+  const settingTurn = isAnsweringMockSetting(
+    message,
+    body?.session?.draft || draft,
+    body?.answeredTopic,
+  );
+  const openConflict = settingTurn
+    ? pinConflict(draft.prompt, draft.prompt, pins)
+    : pinConflict(message, draft.prompt, pins);
+  const resolvedNote = String(draft.interview?.notes || "");
+  const sameResolved =
+    openConflict &&
+    resolvedNote.includes(`pin-conflict-resolved:${openConflict.pinSubject}|${openConflict.userSubject}`);
+  const conflict =
+    (answeredNow.includes("pin-conflict") && sameResolved) || waiver || body?.confirm || pinWaived
+      ? null
+      : messageIsChatNotMedia(message) && !conflictPending
+        ? null
+        : openConflict;
+  if (conflict) {
+    actions = actions.filter((a) => !isGenerateAction(a));
+    flow = "interview";
+    draft.status = "interviewing";
+    draft.prompt = draft.prompt || message;
+    const openedCount = countedVariation(message) || countedVariation(incoming.prompt || "");
+    draft.interview = {
+      answered: draft.interview?.answered || [],
+      pending: ["pin-conflict"],
+      notes: openedCount
+        ? `variation-count:${Math.min(4, Math.max(1, openedCount))}`
+        : draft.interview?.notes || null,
+    };
+    reply = `The pinned character is ${conflict.pinSubject}, and the subject is ${conflict.userSubject}. Which should we draw?`;
+    questions = [pinConflictQuestion(conflict)];
+  } else if (!choiceResolved(draft, message) && !waiver && !body?.confirm) {
+    const pair = correctionPair(message) || correctionPair(draft.prompt) || eitherPair(message) || eitherPair(draft.prompt);
+    if (pair) {
+      const correction = Boolean(correctionPair(message) || correctionPair(draft.prompt));
+      const openedCount = countedVariation(message) || countedVariation(incoming.prompt || "");
+      actions = actions.filter((a) => !isGenerateAction(a));
+      flow = "interview";
+      draft.status = "interviewing";
+      draft.prompt = draft.prompt || message;
+      draft.interview = {
+        answered: draft.interview?.answered || [],
+        pending: ["subject-choice"],
+        notes: openedCount
+          ? `variation-count:${Math.min(4, Math.max(1, openedCount))}`
+          : draft.interview?.notes || null,
+      };
+      reply = correction
+        ? `Keep ${pair[0]}, or switch to ${pair[1]}?`
+        : `Draw ${pair[0]}, or ${pair[1]}?`;
+      questions = [choiceQuestion("subject-choice", pair[0], pair[1], reply)];
+    }
+  } else if (waiver) {
+    const kept = pinConflict(draft.prompt || message, draft.prompt || message, pins);
+    if (kept) {
+      reply = `${reply} The pin stays on as a look; the subject stays ${kept.userSubject}.`;
+    }
+    const scene = draft.prompt || incoming.prompt || "";
+    if (scene) {
+      for (const action of actions) {
+        if (action.type === "generate_image" || action.type === "generate_video") action.args.prompt = scene;
+        if (action.type === "run_session") action.args.goal = scene;
+      }
+    }
+    const keptCount = Number((notes.match(/variation-count:(\d+)/) || [])[1] || 0);
+    if (keptCount) {
+      const goal =
+        actions.find((action) => action.type === "run_session")?.args?.goal ||
+        draft.prompt ||
+        incoming.prompt ||
+        message;
+      actions = actions.filter((action) => !isGenerateAction(action));
+      actions.push({
+        type: "run_session",
+        args: {
+          goal,
+          quantity: Math.min(4, Math.max(1, keptCount)),
+          seriesCount: Math.min(4, Math.max(1, keptCount)),
+        },
+      });
+    }
+  }
+  if (pinWaived) {
+    reply = `${reply} The pin is set aside, and the subject stays ${draft.prompt}.`;
+    const waived = pinConflict(incoming.prompt || draft.prompt || message, incoming.prompt || draft.prompt, pins);
+    const pin = waived?.pin || pins.find((item) => pinCharacterSubject(item));
+    if (pin && !actions.some((action) => action.type === "unpin_lora")) {
+      actions.unshift({ type: "unpin_lora", args: { name: pin.name, path: pin.path || undefined } });
+    }
+  }
+
+  const frame = startFrameId(body?.session);
+  if (
+    frame &&
+    startFrameMotion(message) &&
+    !body?.confirm &&
+    !messageIsChatNotMedia(message) &&
+    !/^(would|could|should|can)\b/.test(lower) &&
+    !lower.includes("?") &&
+    !lower.startsWith("draw ") &&
+    directMediaAsk(message) !== "picture" &&
+    directMediaAsk(message) !== "series" &&
+    !pinConflict(message, draft.prompt, pins) &&
+    !(draft.interview?.pending || []).includes("subject-choice") &&
+    !questions.some((question) => question.topic === "subject-choice" || question.topic === "pin-conflict")
+  ) {
+    const subject = startFrameSubject(body.session) || draft.prompt || "";
+    const prompt = !subject
+      ? message
+      : lower.includes(subject.toLowerCase())
+        ? message
+        : `${subject}, ${String(message).trim()}`;
+    const gif =
+      directMediaAsk(message) === "gif" || draft.modality === "gif";
+    draft.modality = gif ? "gif" : "video";
+    const frameConflict = pinConflict(prompt, prompt, pins);
+    if (frameConflict) {
+      actions = actions.filter((a) => !isGenerateAction(a));
+      flow = "interview";
+      draft.status = "interviewing";
+      draft.prompt = prompt;
+      draft.interview = {
+        answered: draft.interview?.answered || [],
+        pending: ["pin-conflict"],
+        notes: draft.interview?.notes || null,
+      };
+      reply = `The pinned character is ${frameConflict.pinSubject}, and the subject is ${frameConflict.userSubject}. Which should we draw?`;
+      questions = [pinConflictQuestion(frameConflict)];
+    } else {
+      const existingMotion = actions.find((action) => action.type === "generate_video");
+      const modality =
+        gif || existingMotion?.args?.modality === "gif" || draft.modality === "gif" ? "gif" : "video";
+      actions = actions.filter((a) => !isGenerateAction(a));
+      actions.push({
+        type: "generate_video",
+        args: { prompt, modality, startFrame: frame },
+      });
+      draft.prompt = prompt;
+      draft.modality = modality;
+      flow = "generate";
+      reply = "Start frame is attached. The prompt adds motion and camera only.";
+      questions = [];
+    }
+  } else if (frame && !questions.length && !messageIsChatNotMedia(message)) {
+    for (const action of actions) {
+      if (action.type === "generate_video") action.args.startFrame = action.args.startFrame || frame;
+    }
+  }
+
+  const readyShort =
+    !messageIsChatNotMedia(message) &&
+    ((exampleSubject(message) && lower.includes("portrait")) ||
+      (exampleSubject(message) && lower.includes("exact words")));
+  if (readyShort && !questions.length && !actions.some(isGenerateAction)) {
+    actions.push({ type: "generate_image", args: { prompt: message, batch: false } });
+    flow = "generate";
+    questions = [];
+  }
+
+  const count = countedVariation(message);
+  if (count && !questions.length && !messageIsChatNotMedia(message)) {
+    const capped = Math.min(4, Math.max(1, count));
+    actions = actions.filter((a) => !isGenerateAction(a));
+    actions.push({
+      type: "run_session",
+      args: { goal: message, quantity: capped, seriesCount: capped },
+    });
+    flow = "generate";
+    reply =
+      count > capped
+        ? `On it — generating that image for you. Count capped at ${capped}.`
+        : "On it — generating that image for you.";
+    questions = [];
+  }
+  if (lockedLogoAsk(message) && !questions.length && !messageIsChatNotMedia(message)) {
+    const size = namedAspectSize(message) || "1024x1024";
+    if (!actions.some(isGenerateAction)) {
+      actions.push({ type: "generate_image", args: { prompt: message, batch: false, size } });
+    }
+    for (const action of actions) {
+      if (isGenerateAction(action)) action.args.size = action.args.size || size;
+    }
+    flow = "generate";
+    draft.interview = { answered: draft.interview?.answered || [], pending: [], notes: null };
+    questions = [];
+    if (!String(reply || "").toLowerCase().includes("generat")) {
+      reply = "On it — generating that image for you.";
+    }
+  }
+  if (iconAskWithSubject(message) && !questions.length && !messageIsChatNotMedia(message)) {
+    if (!actions.some(isGenerateAction)) {
+      actions.push({ type: "generate_image", args: { prompt: message, batch: false } });
+    }
+    const size = namedAspectSize(message) || "1024x1024";
+    for (const action of actions) {
+      if (isGenerateAction(action)) action.args.size = action.args.size || size;
+    }
+    flow = "generate";
+    questions = [];
+    if (size === "1024x1024" && !String(reply || "").toLowerCase().includes("square")) {
+      reply = `${reply || "On it — generating that image for you."} Square, since no aspect was named.`;
+    }
+  }
+  if (
+    lower.includes("exact words") ||
+    (!lower.startsWith("draw ") && String(draft.prompt || "").toLowerCase().includes("exact words"))
+  ) {
+    for (const action of actions) {
+      if (isGenerateAction(action)) action.args.enhance = "off";
+    }
+    if (!String(reply || "").toLowerCase().includes("wording")) {
+      reply = `${reply} The wording was kept.`;
+    }
+  }
+
+  const waivedPin = pinWaived
+    ? pinConflict(incoming.prompt || draft.prompt || message, incoming.prompt || draft.prompt, pins)?.pin
+    : null;
+  const activePins = waivedPin ? pins.filter((pin) => !samePin(pin, waivedPin)) : pins;
+  for (const action of actions) {
+    if (isGenerateAction(action)) stampMockPins(action, activePins);
+  }
+  return { ...planned, reply, actions, flow, draft, questions };
 }
 
 function planChatActions(message, body) {
@@ -2252,18 +3002,43 @@ async function executeMockChatAction(action, body) {
       },
     };
   }
+  if (ty === "unpin_lora") {
+    const name = String(args.name || "").toLowerCase();
+    const path = String(args.path || "");
+    const pinnedLoras = (body?.session?.pinnedLoras || []).filter((pin) => {
+      const pinName = String(pin.name || "").toLowerCase();
+      const pinPath = String(pin.path || "");
+      if (path && pinPath) return pinPath !== path;
+      return !name || pinName !== name;
+    });
+    return { type: ty, status: "executed", args, result: { pinnedLoras } };
+  }
   if (ty === "generate_image") {
-    const prompt = (args.prompt || body.message || BEGINNER_EXAMPLE).trim();
+    const confirmed = confirmGenerationPins(
+      args,
+      body,
+      (args.prompt || body.message || BEGINNER_EXAMPLE).trim(),
+    );
+    const prompt = confirmed.prompt;
+    const loras = confirmed.loras;
     const result = mockGenerateArtifact(prompt, {
       ...body,
       prompt,
+      modality: "picture",
+      size: args.size || body.size,
+      enhance: args.enhance || body.enhance,
       model: body.imageModel || body.model,
-      loras: body.loras || [],
+      loras,
     });
     return { type: ty, status: "executed", args, result };
   }
   if (ty === "generate_video") {
-    const prompt = (args.prompt || body.message || BEGINNER_EXAMPLE).trim();
+    const confirmed = confirmGenerationPins(
+      args,
+      body,
+      (args.prompt || body.message || BEGINNER_EXAMPLE).trim(),
+    );
+    const prompt = confirmed.prompt;
     const modality =
       args.modality === "gif" || args.modality === "video"
         ? args.modality
@@ -2274,8 +3049,10 @@ async function executeMockChatAction(action, body) {
       ...body,
       prompt,
       modality,
+      startFrame: args.startFrame || "",
+      enhance: args.enhance || body.enhance,
       model: body.videoModel || body.model,
-      loras: body.loras || [],
+      loras: confirmed.loras,
     });
     return { type: ty, status: "executed", args: { ...args, modality }, result };
   }
@@ -2289,13 +3066,31 @@ async function executeMockChatAction(action, body) {
         ? draftPrompt || sessionGoal || requested
         : requested || sessionGoal || BEGINNER_EXAMPLE
     ).trim();
-    const { batchPrompts } = sessionBatch(
-      goal,
-      bare ? body.session || {} : { ...(body.session || {}), goal },
+    const reconciled = confirmGenerationPins(args, body, goal);
+    const goalForBatch = body.confirm ? reconciled.prompt : goal;
+    let { batchPrompts } = sessionBatch(
+      goalForBatch,
+      bare ? body.session || {} : { ...(body.session || {}), goal: goalForBatch },
     );
-    const results = batchPrompts.map((p) =>
-      mockGenerateArtifact(p, { ...body, prompt: p, loras: body.loras || [] }),
-    );
+    const seriesCount = Number(args.seriesCount || args.quantity || 0);
+    if (seriesCount > 0) {
+      const capped = Math.min(4, Math.max(1, seriesCount));
+      while (batchPrompts.length < capped) {
+        batchPrompts.push(`${goalForBatch} — variation ${batchPrompts.length + 1}.`);
+      }
+      batchPrompts = batchPrompts.slice(0, capped);
+    }
+    const results = batchPrompts.map((p) => {
+      const confirmed = confirmGenerationPins(args, body, p);
+      return mockGenerateArtifact(confirmed.prompt, {
+        ...body,
+        prompt: confirmed.prompt,
+        modality: "picture",
+        size: args.size || body.size,
+        enhance: args.enhance || body.enhance,
+        loras: body.confirm ? confirmed.loras : args.loras || body.loras || confirmed.loras,
+      });
+    });
     return {
       type: ty,
       status: "executed",
@@ -2387,6 +3182,7 @@ function isSideEffectAction(ty) {
     ty === "generate_video" ||
     ty === "install_asset" ||
     ty === "run_session" ||
+    ty === "unpin_lora" ||
     ty === "set_base_model"
   );
 }
@@ -3232,25 +4028,38 @@ export async function mockApi(path, opts = {}) {
       !body.confirm &&
       (!workspaceAnswer || wantsNewChat(message)) &&
       (drift.kind === "suggest" || drift.kind === "pin-conflict");
+    const videoPins = sessionPins(body);
+    const videoConflict = pinConflict(message, body?.session?.draft?.prompt || "", videoPins);
+    const framedVideo = Boolean(startFrameId(body?.session));
     if (
       !holdForDrift &&
       (route.modality === "gif" || route.modality === "video") &&
       !body.confirm &&
       !looksLikeOpenMediaRequest(message.toLowerCase()) &&
-      motionAskHasSubject(message)
+      motionAskHasSubject(message) &&
+      !videoConflict &&
+      !eitherPair(message) &&
+      !correctionPair(message) &&
+      !framedVideo &&
+      mode !== "plan" &&
+      !String(message || "").toLowerCase().includes("exact words")
     ) {
       const actionResults = [];
       for (const lookup of lookups) {
         actionResults.push(await executeMockChatAction(lookup, body));
       }
-      const art = mockGenerateArtifact(message, {
+      const videoArgs = { prompt: message, modality: route.modality };
+      stampMockPins({ args: videoArgs }, sessionPins(body));
+      const art = mockGenerateArtifact(videoArgs.prompt, {
         modality: route.modality,
+        enhance: videoArgs.enhance || body.enhance,
         model: body.imageModel || body.model,
+        loras: videoArgs.loras || body.loras || [],
       });
       actionResults.push({
         type: "generate_video",
         status: "executed",
-        args: { prompt: message, modality: route.modality },
+        args: videoArgs,
         result: art,
       });
       const loras = actionResults
@@ -3287,7 +4096,7 @@ export async function mockApi(path, opts = {}) {
     let plannedReply = plannedChat.reply;
     let planned = plannedChat.actions;
     let flow = plannedChat.flow || "interview";
-    const plannedQuestions = Array.isArray(plannedChat.questions) ? plannedChat.questions : [];
+    let plannedQuestions = Array.isArray(plannedChat.questions) ? plannedChat.questions : [];
     let draft = holdForDrift
       ? normalizeMockDraft(body?.session?.draft)
       : applyMockDraft(
@@ -3314,8 +4123,22 @@ export async function mockApi(path, opts = {}) {
           heldModality: drift.heldModality,
         }).text;
       }
-    } else if (initial) {
-      planned = [...lookups, ...planned.filter((a) => a.type !== "search_civitai")];
+    } else {
+      const gated = applyResearchGates(message, body, {
+        reply: plannedReply,
+        actions: planned,
+        flow,
+        draft,
+        questions: plannedChat.questions || [],
+      });
+      plannedReply = gated.reply;
+      planned = gated.actions;
+      flow = gated.flow || flow;
+      draft = gated.draft || draft;
+      plannedQuestions = Array.isArray(gated.questions) ? gated.questions : [];
+      if (initial) {
+        planned = [...lookups, ...planned.filter((a) => a.type !== "search_civitai")];
+      }
     }
     let reply = plannedReply;
     const actionResults = [];
@@ -3343,21 +4166,30 @@ export async function mockApi(path, opts = {}) {
           kind: "lora",
           text: "Several LoRA installs are queued — which should Freya install?",
         };
+        let execBody = body;
         for (const a of planned) {
           if (isSideEffectAction(a.type)) {
             actionResults.push({ type: a.type, status: "proposed", args: a.args || {} });
           } else {
-            actionResults.push(await executeMockChatAction(a, body));
+            const executed = await executeMockChatAction(a, execBody);
+            actionResults.push(executed);
+            execBody = pinsAfterUnpin(execBody, executed);
           }
         }
       } else {
+        let execBody = body;
         for (const a of planned) {
-          actionResults.push(await executeMockChatAction(a, body));
+          const executed = await executeMockChatAction(a, execBody);
+          actionResults.push(executed);
+          execBody = pinsAfterUnpin(execBody, executed);
         }
       }
     } else {
+      let execBody = body;
       for (const a of planned) {
-        actionResults.push(await executeMockChatAction(a, body));
+        const executed = await executeMockChatAction(a, execBody);
+        actionResults.push(executed);
+        execBody = pinsAfterUnpin(execBody, executed);
       }
     }
 
@@ -3729,6 +4561,11 @@ export async function mockApi(path, opts = {}) {
             : path.startsWith("vae/") || mt === "vae"
               ? "vae"
               : "lora";
+        const catalog =
+          CIVITAI_CATALOG.find((card) => Number(card.versionId) === Number(body.versionId)) ||
+          CIVITAI_CATALOG.find((card) =>
+            (card.modelVersions || []).some((version) => Number(version.id) === Number(body.versionId)),
+          );
         state.localAssets.push({
           id: (body.name || "asset").replace(/\W+/g, "_"),
           name: body.name || "asset",
@@ -3738,6 +4575,8 @@ export async function mockApi(path, opts = {}) {
           modelType: body.modelType,
           modelId: body.modelId ?? null,
           versionId: body.versionId ?? null,
+          triggerWord: catalog?.triggerWord || null,
+          subject: catalog?.subject || null,
           thumbnailUrl: body.thumbnailUrl ?? null,
           sizeBytes: done.bytesTotal,
           source: "civitai",

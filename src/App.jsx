@@ -7477,6 +7477,10 @@ export default function App() {
         baseModel: l.baseModel || undefined,
         versionId: positiveId(l.versionId) ?? undefined,
         modelId: pinnedCivitaiModelId(l),
+        triggerWord: l.triggerWord || undefined,
+        subject: l.subject || undefined,
+        modelType: l.modelType || undefined,
+        kind: l.kind || l.modelType || undefined,
       }));
 
   const isPinned = (item) =>
@@ -7499,6 +7503,8 @@ export default function App() {
         modelType: item.modelType || item.kind || "LORA",
         downloadUrl: item.downloadUrl,
         triggerWord: item.triggerWord || null,
+        subject: item.subject || null,
+        kind: item.kind || null,
         baseModel: item.baseModel || null,
         path: extra.path || item.path || null,
         versionId: item.versionId || null,
@@ -7868,6 +7874,7 @@ export default function App() {
       at,
       actions,
       artifactIds,
+      questions: questionsNext,
       ideas: ideasNext,
       loras: lorasNext,
       civitaiQuery: query || null,
@@ -10613,6 +10620,8 @@ export default function App() {
         modelType: lora.modelType || lora.kind || "LORA",
         downloadUrl: lora.downloadUrl,
         triggerWord: lora.triggerWord || null,
+        subject: lora.subject || null,
+        kind: lora.kind || null,
         baseModel: lora.baseModel || null,
         path: lora.path || null,
         versionId:
