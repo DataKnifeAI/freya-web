@@ -1169,6 +1169,34 @@ test("subject replacement names the new subject", () => {
   assert.equal(verdict.suggestion.newSubject, "teapot");
 });
 
+test("quoted subject-to is not a replacement command", () => {
+  const session = longSession({
+    subject: "fox",
+    goal: "fox still",
+    summary: "fox still",
+    draft: {
+      status: "idle",
+      prompt: "fox on a mossy log",
+      modality: "picture",
+      lastArtifactId: "example-artifact-1",
+      interview: { answered: [], pending: [], notes: null },
+    },
+  });
+  session.messages = session.messages.map((m) =>
+    m.role === "user"
+      ? { ...m, content: String(m.content).replaceAll("example-red-fox", "fox") }
+      : m,
+  );
+  const verdict = evaluateDrift(
+    driftInputFromChat({
+      message: 'Draw a fox with a label "subject to approval"',
+      session,
+      messages: session.messages,
+    }),
+  );
+  assert.equal(verdict.kind, "stay");
+});
+
 test("holding a new chat leaves the setting interview unanswered", async () => {
   const session = longSession();
   session.draft.status = "interviewing";

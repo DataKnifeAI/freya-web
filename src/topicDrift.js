@@ -110,15 +110,38 @@ function subjectPhrase(message) {
   return phrase || headNoun(slice);
 }
 
+function quotedAt(text, index) {
+  let quote = "";
+  for (let i = 0; i < index; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === '"' || ch === "“" || ch === "”") {
+      quote = ch === "“" ? "”" : ch;
+    } else if (ch === "'" && !/[A-Za-z]/.test(text[i - 1] || "")) {
+      quote = ch;
+    }
+  }
+  return Boolean(quote);
+}
+
 function replacementNoun(message) {
   const raw = String(message || "");
   const lower = raw.toLowerCase();
-  const subjectTo = lower.indexOf("subject to ");
-  if (subjectTo >= 0) {
-    const rest = raw.slice(subjectTo + "subject to ".length);
-    const end = rest.toLowerCase().indexOf(" instead");
-    const noun = subjectPhrase(end >= 0 ? rest.slice(0, end) : rest);
-    if (noun) return noun;
+  const marker = "subject to ";
+  let from = 0;
+  while (from < lower.length) {
+    const subjectTo = lower.indexOf(marker, from);
+    if (subjectTo < 0) break;
+    const prefix = lower.slice(0, subjectTo);
+    const isCommand = /(?:change|replace|switch|set)\s+(?:the\s+)?$/.test(prefix);
+    if (isCommand && !quotedAt(raw, subjectTo)) {
+      const rest = raw.slice(subjectTo + marker.length);
+      const end = rest.toLowerCase().indexOf(" instead");
+      const noun = subjectPhrase(end >= 0 ? rest.slice(0, end) : rest);
+      if (noun) return noun;
+    }
+    from = subjectTo + marker.length;
   }
   const fronted = /\binstead of\b[^,]*,\s*(.*)$/i.exec(raw);
   if (fronted && fronted[1].trim()) {
