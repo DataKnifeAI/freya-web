@@ -626,6 +626,21 @@ test("character pin conflict asks once and does not generate yet", async () => {
   assert.deepEqual(values, ["example-red-fox in that style", "example-knight instead", "unpin"]);
 });
 
+test("an unrelated pin-conflict reply leaves the question open", async () => {
+  const opened = await chat("example-red-fox", emptySession({ pinnedLoras: [CHARACTER_PIN] }));
+  const data = await chat(
+    "make it brighter",
+    emptySession({ pinnedLoras: [CHARACTER_PIN], draft: opened.draft }),
+    { answeredTopic: "pin-conflict" },
+  );
+  assert.equal(data.flow, "interview");
+  assert.equal(data.questions?.[0]?.topic, "pin-conflict");
+  assert.ok(!generateAction(data), actionTypes(data).join(","));
+  const scene = String(data.draft?.prompt || "").toLowerCase();
+  assert.ok(scene.includes("example-red-fox"), scene);
+  assert.ok(!scene.includes("brighter"), scene);
+});
+
 test("conflict chip keeps the fox and injects the trigger", async () => {
   const opened = await chat("example-red-fox", emptySession({ pinnedLoras: [CHARACTER_PIN] }));
   const data = await chat(

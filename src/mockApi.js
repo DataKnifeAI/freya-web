@@ -1870,6 +1870,14 @@ function applyMockDraft(draft, message, flow, answeredTopic = "") {
   ) {
     next.modality = mediaAsk === "series" ? "series" : mediaAsk;
   }
+  // Pin-conflict chips/custom answers are applied later; unrelated replies must not
+  // rewrite the scene or consume the open question as a setting answer.
+  if (
+    (next.interview.pending || []).includes("pin-conflict") ||
+    String(answeredTopic).trim().toLowerCase() === "pin-conflict"
+  ) {
+    return next;
+  }
   // Chip or Custom… answer: merge into scene, mark setting answered, become ready.
   if (isAnsweringMockSetting(msg, next, answeredTopic)) {
     if (next.prompt.trim()) {
@@ -2142,9 +2150,7 @@ function conflictAnswerRecognized(message, conflict, answeredTopic) {
     return true;
   }
   if (conflict && (lower.trim() === conflict.userSubject || lower.trim() === conflict.pinSubject)) return true;
-  if (answeredTopic === "pin-conflict" && !messageIsChatNotMedia(message) && !wantsGenerateAnyway(message)) {
-    return true;
-  }
+  if (exampleSubject(message)) return true;
   if (lower.includes("instead") || lower.startsWith("draw ")) return false;
   return false;
 }
