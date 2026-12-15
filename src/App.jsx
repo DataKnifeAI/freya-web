@@ -30,6 +30,15 @@ import {
   workspaceIfMatchValue,
   workspaceSaveFailureMessage,
 } from "./workspaceSync.js";
+import {
+  applyKeepGoing,
+  buildForkedSession,
+  carrySettings,
+  dismissForkSuggestion,
+  emptyForkState,
+  normalizeForkState,
+  withForkSuggestion,
+} from "./sessionFork.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -1150,6 +1159,7 @@ const emptyDraft = () => ({
   styleRef: null,
   backend: "auto",
   lastArtifactId: null,
+  lastArtifactCleared: false,
   interview: { answered: [], pending: [], notes: null },
 });
 
@@ -1260,6 +1270,7 @@ const emptySession = () => ({
   messages: [],
   sessionNote: "",
   draft: emptyDraft(),
+  fork: emptyForkState(),
 });
 
 function normalizeDraft(raw) {
@@ -1285,6 +1296,7 @@ function normalizeDraft(raw) {
     styleRef: raw.styleRef || null,
     backend: typeof raw.backend === "string" && raw.backend ? raw.backend : "auto",
     lastArtifactId: raw.lastArtifactId || null,
+    lastArtifactCleared: Boolean(raw.lastArtifactCleared),
     interview,
   };
 }
@@ -1319,7 +1331,7 @@ function hydrateDraftFromTurns(draft, turns, goal) {
     if (fromTurn) next.prompt = fromTurn;
     else if (fromGoal) next.prompt = fromGoal;
   }
-  if (!next.lastArtifactId) {
+  if (!next.lastArtifactId && !next.lastArtifactCleared) {
     const art = list.find((t) => Array.isArray(t?.artifactIds) && t.artifactIds[0]);
     if (art?.artifactIds?.[0]) {
       next.lastArtifactId = art.artifactIds[0];
@@ -1365,6 +1377,10 @@ function normalizeSession(raw) {
     messages,
     sessionNote: raw.sessionNote || "",
     draft: hydrateDraftFromTurns(raw.draft, turns, goal),
+    fork: normalizeForkState(raw.fork),
+    carriedSettings:
+      raw.carriedSettings && typeof raw.carriedSettings === "object" ? raw.carriedSettings : null,
+    handoff: raw.handoff && typeof raw.handoff === "object" ? raw.handoff : null,
   };
 }
 
@@ -4570,6 +4586,8 @@ export default function App() {
     pinnedLoras: [],
     ui: defaultWorkspaceUiPrefs(),
   });
+  /** Fork carry applied after workspace studio defaults, so hydrate cannot overwrite it. */
+  const deferredCarryRef = useRef(null);
   const [guidelinesAcked, setGuidelinesAcked] = useState(readGuidelinesAck);
   const [savedMsg, setSavedMsg] = useState("");
   /** Brief UI flash after Settings / Worker save — drives button checkmark + toast. */
@@ -4596,6 +4614,7 @@ export default function App() {
     return remaining;
   });
   const draftContinueRef = useRef(false);
+  const workspaceAnswerLockRef = useRef(false);
   const [suggestedLoras, setSuggestedLoras] = useState(() =>
     Array.isArray(bootSession.suggestedLoras) ? bootSession.suggestedLoras : [],
   );
@@ -4782,6 +4801,9 @@ export default function App() {
         // Must persist draft — without it, reload/workspace sync resets interview/ready
         // state and Auto continue / classify fall back to empty-draft loops.
         draft: normalizeDraft(session.draft),
+        fork: normalizeForkState(session.fork),
+        carriedSettings: session.carriedSettings || null,
+        handoff: session.handoff || null,
       },
       ideas,
       workspaceQuestions,
@@ -4799,9 +4821,12 @@ export default function App() {
     };
   };
 
-  const applySessionEntry = (entry) => {
+  const applySessionEntry = (entry, opts = {}) => {
     setPrompt(entry.prompt || "");
-    setSession(normalizeSession(entry.session));
+    const restored = normalizeSession(entry.session);
+    const carried = restored.carriedSettings;
+    if (carried) restored.carriedSettings = null;
+    setSession(restored);
     setIdeas(Array.isArray(entry.ideas) ? entry.ideas : []);
     const entryQuestions = normalizeChatQuestions(entry.workspaceQuestions);
     setWorkspaceQuestions(entryQuestions);
@@ -4828,6 +4853,13 @@ export default function App() {
     setSessionLog(Array.isArray(entry.sessionLog) ? entry.sessionLog : []);
     setError("");
     setSavedMsg("");
+    if (carried) {
+      if (opts.deferCarry) deferredCarryRef.current = carried;
+      else {
+        deferredCarryRef.current = null;
+        applyCarriedSettings(carried);
+      }
+    }
   };
 
   const upsertSessionList = (snap, list = sessionsRef.current) => {
@@ -4869,6 +4901,146 @@ export default function App() {
       setTab("gallery");
     }
     setSavedMsg("Started a new session.");
+  };
+
+  const replaceActiveSessionBlob = (nextSession) => {
+    setSession(nextSession);
+    const snap = snapshotCurrent();
+    const merged = {
+      ...snap,
+      updatedAt: new Date().toISOString(),
+      title: (nextSession.subject || "").trim() || snap.title,
+      subject: (nextSession.subject || "").trim() || snap.subject,
+      summary: (nextSession.summary || "").trim() || snap.summary,
+      session: {
+        ...snap.session,
+        goal: nextSession.goal || "",
+        subject: nextSession.subject || "",
+        summary: nextSession.summary || "",
+        pinnedLoras: nextSession.pinnedLoras || [],
+        turns: nextSession.turns || [],
+        messages: nextSession.messages || [],
+        sessionNote: nextSession.sessionNote || "",
+        draft: normalizeDraft(nextSession.draft),
+        fork: normalizeForkState(nextSession.fork),
+        carriedSettings: nextSession.carriedSettings || null,
+        handoff: nextSession.handoff || null,
+      },
+    };
+    const list = upsertSessionList(merged);
+    persistAll(merged.id, list);
+    workspacePayloadRef.current = {
+      ...workspacePayloadRef.current,
+      pinnedLoras: (nextSession.pinnedLoras || []).filter(isPinnableAsset),
+    };
+    flushWorkspaceNow();
+    return merged;
+  };
+
+  const applyCarriedSettings = (carried) => {
+    if (!carried || typeof carried !== "object") return;
+    const patch = {};
+    if (carried.generateBackend === "local" || carried.generateBackend === "cloud") {
+      setGenerateBackend(carried.generateBackend);
+      persistGenerateBackend(carried.generateBackend);
+      patch.generateBackend = carried.generateBackend;
+    }
+    if (AUTOMATION_MODES.includes(carried.automationMode)) {
+      setAutomationMode(carried.automationMode);
+      try {
+        localStorage.setItem(AUTOMATION_STORAGE_KEY, carried.automationMode);
+      } catch {
+        /* ignore */
+      }
+      patch.automationMode = carried.automationMode;
+    }
+    if (typeof carried.videoModel === "string" && carried.videoModel.trim()) {
+      const video = carried.videoModel.trim();
+      setVideoModel(video);
+      patch.videoModel = video;
+    }
+    if (Object.keys(patch).length) {
+      workspacePayloadRef.current = {
+        ...workspacePayloadRef.current,
+        ...patch,
+      };
+    }
+    if (carried.size || carried.seedLocked) {
+      const prev = genMetaRef.current || {};
+      const next = {
+        ...prev,
+        size: carried.size || prev.size,
+        locked: Boolean(carried.seedLocked),
+        seed: carried.seedLocked ? (carried.seed ?? null) : prev.seed,
+      };
+      genMetaRef.current = next;
+      genMetaDirtyRef.current = true;
+      setGenMeta(next);
+    }
+  };
+
+  const handleForkChoice = (choiceId) => {
+    const suggestion = normalizeForkState(session?.fork).suggestion;
+    if (!suggestion) return;
+    if (choiceId === "dismiss") {
+      replaceActiveSessionBlob(dismissForkSuggestion(session));
+      setSavedMsg("Suggestion dismissed. This chat stays as it is.");
+      return;
+    }
+    if (choiceId === "keep-here" || choiceId === "keep-unpin") {
+      const next = applyKeepGoing(session, suggestion, { unpin: choiceId === "keep-unpin" });
+      replaceActiveSessionBlob(next);
+      if (choiceId === "keep-unpin") void persistStudio({ pinnedLoras: [] });
+      setSavedMsg("Kept this chat and replaced the draft subject.");
+      return;
+    }
+    if (choiceId !== "new-chat") return;
+    setConfirmDeleteId(null);
+    const settings = carrySettings({
+      generateBackend,
+      automationMode,
+      videoModel,
+      genMeta,
+    });
+    const forked = buildForkedSession({
+      makeSessionId,
+      emptySession: emptySession(),
+      pins: session.pinnedLoras || [],
+      suggestion,
+      settings,
+    });
+    const oldSnap = snapshotCurrent();
+    const oldUpdated = {
+      ...oldSnap,
+      updatedAt: new Date().toISOString(),
+      session: {
+        ...oldSnap.session,
+        fork: {
+          suggestion: null,
+          declinedFor: suggestion.newSubject,
+          dismissed: false,
+        },
+      },
+    };
+    const list = [forked, ...upsertSessionList(oldUpdated).filter((s) => s.id !== forked.id)];
+    persistAll(forked.id, list);
+    setActiveSessionId(forked.id);
+    applySessionEntry(forked);
+    applyCarriedSettings(settings);
+    void persistStudio({ pinnedLoras: forked.session.pinnedLoras || [] });
+    workspacePayloadRef.current = {
+      ...workspacePayloadRef.current,
+      pinnedLoras: (forked.session.pinnedLoras || []).filter(isPinnableAsset),
+    };
+    flushWorkspaceNow();
+    setSavedMsg("Started a new chat with pins and settings.");
+    if (isPhoneRef.current) {
+      setSidebarOpen(false);
+      setPhoneSurface("chat");
+      setPhoneMoreOpen(false);
+      setTabState("gallery");
+      persistTab("gallery");
+    }
   };
 
   const switchSession = (id) => {
@@ -5740,7 +5912,7 @@ export default function App() {
         setActiveSessionId(activeId);
         persistSessionsStore(activeId, list);
         const active = list.find((s) => s.id === activeId) || list[0];
-        if (active) applySessionEntry(active);
+        if (active) applySessionEntry(active, { deferCarry: true });
         syncedFromServer = list.filter(
           (s) => s?.id && !pendingDeletedSessionIdsRef.current.has(s.id),
         );
@@ -5760,7 +5932,10 @@ export default function App() {
         pendingDeletedSessionIdsRef.current = new Set();
       }
 
-      if (stale()) return false;
+      if (stale()) {
+        deferredCarryRef.current = null;
+        return false;
+      }
 
       // Apply after session restore so workspace search/filters are not overwritten
       // by applySessionEntry's civitaiQuery. Explicit session switches keep their own behavior.
@@ -5891,8 +6066,12 @@ export default function App() {
 
         queueMicrotask(() => flushWorkspaceSaveRef.current?.());
       }
+      const carriedNow = deferredCarryRef.current;
+      deferredCarryRef.current = null;
+      if (carriedNow) applyCarriedSettings(carriedNow);
       return true;
     } catch {
+      deferredCarryRef.current = null;
       // Do not clobber a hydrate that succeeded while this flight was in progress.
       if (workspaceHydrateSuccessCountRef.current !== successCountAtStart) return false;
       if (epochAtStart !== sessionEpochRef.current) return false;
@@ -7409,6 +7588,21 @@ export default function App() {
     }));
   };
 
+  const forkAfterChat = (prev, data, nextDraft) => {
+    if (data.forkSuggestion) return withForkSuggestion(prev, data.forkSuggestion).fork;
+    const kept = normalizeForkState(prev.fork);
+    const held = String(kept.suggestion?.heldPrompt || "").trim();
+    const nextPrompt = String(nextDraft?.prompt || "").trim();
+    // A tool question can echo the old draft. Clear the hold only when the draft changes.
+    if (kept.suggestion && nextDraft && nextPrompt && nextPrompt !== String(prev.draft?.prompt || "").trim()) {
+      return { ...kept, suggestion: null };
+    }
+    if (kept.suggestion && held && nextPrompt && nextPrompt === held) {
+      return { ...kept, suggestion: null };
+    }
+    return kept;
+  };
+
   const applyChatResponse = (data, userText) => {
     const actions = Array.isArray(data.actions) ? data.actions : [];
     const artifacts = Array.isArray(data.artifacts)
@@ -7443,11 +7637,14 @@ export default function App() {
       // A worker listing is stored only after that lookup filter.
       setSuggestedLoras(fromSearch ? sourceCards : lorasNext);
       // Lookups render on Workspace. A turn that also made images stays put.
-      if (!artifacts.length) {
+      // A fork suggestion lives in the chat pane; phones hide that pane on Agent.
+      if (!artifacts.length && !data.forkSuggestion) {
         setAgentFocus("suggestions");
         setTab("agent");
+      } else if (!artifacts.length && data.forkSuggestion) {
+        setAgentFocus("suggestions");
       }
-    } else if (questionsNext.length && !artifacts.length) {
+    } else if (questionsNext.length && !artifacts.length && !data.forkSuggestion) {
       setAgentFocus("suggestions");
       setTab("agent");
     }
@@ -7678,12 +7875,27 @@ export default function App() {
       routeContext,
       resolvedModels,
       genBackend: genBackend || routeContext?.backend || null,
+      ...(data.held ? { held: true } : {}),
     });
 
     const nextDraft =
       data.draft && typeof data.draft === "object"
         ? normalizeDraft(data.draft)
         : null;
+    if (
+      nextDraft &&
+      session?.draft?.lastArtifactCleared &&
+      !nextDraft.lastArtifactId
+    ) {
+      nextDraft.lastArtifactCleared = true;
+    }
+
+    const forkNext = data.forkSuggestion
+      ? withForkSuggestion(
+          { ...(session || {}), fork: session?.fork },
+          data.forkSuggestion,
+        ).fork
+      : normalizeForkState(session?.fork);
 
     if (artifactIds.length) {
       setSession((prev) =>
@@ -7696,6 +7908,7 @@ export default function App() {
               { prompt: userText, at, artifactIds },
               ...(prev.turns || []),
             ].slice(0, 12),
+            fork: forkAfterChat(prev, data, nextDraft),
           },
           userText,
         ),
@@ -7706,12 +7919,12 @@ export default function App() {
           {
             ...prev,
             draft: nextDraft || prev.draft || emptyDraft(),
+            fork: forkAfterChat(prev, data, nextDraft),
           },
           userText,
         ),
       );
     }
-
     if (
       actions.some((a) =>
         ["set_generation_meta", "recommend_generation_meta", "get_generation_meta", "generate_image", "generate_video", "run_session"].includes(
@@ -7738,10 +7951,14 @@ export default function App() {
       automationMode,
       backend: generateBackend === "local" ? "local" : "openrouter",
       // Keep enough turns that long interviews do not drop the opening theme.
-      messages: (session.messages || []).slice(-24).map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
+      // Full history so the fork threshold can see past the model's 24-message window.
+      messages: [
+        ...(session.messages || []).map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+        { role: "user", content: message },
+      ],
       session: {
         goal: session.goal || message,
         subject: session.subject || "",
@@ -7750,6 +7967,7 @@ export default function App() {
         recentPrompts: (session.turns || []).slice(0, 5).map((t) => t.prompt),
         // Allow callers (Auto draft-continue) to pass a just-applied draft before React state flushes.
         draft: _sessionDraft || session.draft || emptyDraft(),
+        fork: normalizeForkState(session.fork),
       },
       loras: pinnedPayload(),
       toolContext: priorToolContext(session),
@@ -7775,7 +7993,9 @@ export default function App() {
    *   false when aborted before busy (caller may need to undo optimistic UI).
    */
   const submitChat = async (overrideText, extraIn = {}) => {
+    const ownerId = activeIdRef.current;
     await flushGenMeta();
+    if (activeIdRef.current !== ownerId) return false;
     const text = (overrideText ?? prompt).trim();
     if (!text && !extraIn.confirm) return false;
     if (generateBackend === "local" && !localBackendOk) {
@@ -7826,7 +8046,7 @@ export default function App() {
       return false;
     }
 
-    const sessionId = activeIdRef.current;
+    const sessionId = ownerId;
     const userText = text || session.goal || examplePrompt;
     const remainingAfterAnswer = answeringWorkspace
       ? withoutAnsweredQuestion(workspaceQuestions, {
@@ -7901,7 +8121,8 @@ export default function App() {
         !data.question &&
         !hasWorkspaceQuestions &&
         !hasOpenIdeas &&
-        !hasQueuedIdea
+        !hasQueuedIdea &&
+        !data.forkSuggestion
       ) {
         const nextDraft =
           data.draft && typeof data.draft === "object" ? normalizeDraft(data.draft) : null;
@@ -7952,7 +8173,7 @@ export default function App() {
   };
 
   const answerWorkspaceChoice = async (question, choice) => {
-    if (!choice || busy || primaryLocked) return;
+    if (!choice || busy || primaryLocked || workspaceAnswerLockRef.current) return;
     if (choice.custom) {
       const topic = String(question?.topic || question?.id || "")
         .trim()
@@ -7975,6 +8196,8 @@ export default function App() {
     }
     const value = String(choice.value || choice.label || "").trim();
     if (!value) return;
+    workspaceAnswerLockRef.current = true;
+    try {
     // Preflight gates that submitChat would abort before busy — keep the page visible.
     if (generateBackend === "local" && !localBackendOk) {
       setError(localBackendReason || "Local worker unavailable");
@@ -7991,6 +8214,7 @@ export default function App() {
     const sessionId = activeIdRef.current;
     const questionsBefore = workspaceQuestions;
     const totalBefore = workspaceQuestionTotal;
+    const draftBefore = session.draft;
     const remaining = withoutAnsweredQuestion(questionsBefore, {
       id: question?.id,
       topic,
@@ -8004,12 +8228,35 @@ export default function App() {
       _answeredTopic: topic || undefined,
       _sessionDraft: draftNext,
     });
-    // Only undo on a true pre-busy abort while still on the same session.
-    // Session switches after send return true; undefined must not restore into another chat.
-    if (sent === false && activeIdRef.current === sessionId) {
-      setWorkspaceQuestions(questionsBefore);
-      setWorkspaceQuestionTotal(totalBefore);
-      setBusy(false);
+    // Only undo on a true pre-busy abort. A later chat switch must restore the
+    // original chat's stored question list and draft, not the newly active chat.
+    if (sent === false) {
+      if (activeIdRef.current === sessionId) {
+        setWorkspaceQuestions(questionsBefore);
+        setWorkspaceQuestionTotal(totalBefore);
+        setSession((prev) => ({ ...prev, draft: draftBefore }));
+        setBusy(false);
+      } else {
+        const list = sessionsRef.current.map((entry) => {
+          if (entry.id !== sessionId) return entry;
+          return {
+            ...entry,
+            updatedAt: new Date().toISOString(),
+            workspaceQuestions: questionsBefore,
+            workspaceQuestionTotal: totalBefore,
+            session: {
+              ...(entry.session || {}),
+              draft: draftBefore,
+            },
+          };
+        });
+        sessionsRef.current = list;
+        setSessions(list);
+        persistAll(activeIdRef.current, list);
+      }
+    }
+    } finally {
+      workspaceAnswerLockRef.current = false;
     }
   };
 
@@ -8885,13 +9132,15 @@ export default function App() {
 
   const confirmPendingActions = async () => {
     if (!pendingPlan?.actions?.length) return;
-    await submitChat(pendingPlan.goal || prompt || examplePrompt, {
+    const ownerId = activeIdRef.current;
+    const sent = await submitChat(pendingPlan.goal || prompt || examplePrompt, {
       confirm: true,
       actions: pendingPlan.actions.map((a) => ({
         type: a.type,
         args: a.args || {},
       })),
     });
+    if (sent !== true || activeIdRef.current !== ownerId) return;
     setPendingPlan(null);
     setPendingQuestion(null);
     setSavedMsg("Confirmed — Freya ran the proposed tools.");
@@ -8931,10 +9180,12 @@ export default function App() {
       }
       return false;
     });
-    await submitChat(pendingPlan.goal || prompt || examplePrompt, {
+    const ownerId = activeIdRef.current;
+    const sent = await submitChat(pendingPlan.goal || prompt || examplePrompt, {
       confirm: true,
       actions: actions.map((a) => ({ type: a.type, args: a.args || {} })),
     });
+    if (sent !== true || activeIdRef.current !== ownerId) return;
     setPendingPlan(null);
     setPendingQuestion(null);
   };
@@ -11749,6 +12000,33 @@ export default function App() {
             )}
 
           </div>
+
+          {normalizeForkState(session?.fork).suggestion ? (
+            <aside className="fork-suggest" aria-label="New subject suggestion">
+              <div className="pending-plan-head">
+                <h3>New subject</h3>
+                <button type="button" className="ghost" onClick={() => handleForkChoice("dismiss")}>
+                  Dismiss
+                </button>
+              </div>
+              <p className="pending-ask-text">{normalizeForkState(session.fork).suggestion.text}</p>
+              <div className="pending-ask-choices">
+                {(normalizeForkState(session.fork).suggestion.chips || [])
+                  .filter((c) => c && c.id !== "dismiss")
+                  .map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={c.id === "new-chat" ? "primary" : "ghost"}
+                      disabled={busy}
+                      onClick={() => handleForkChoice(c.id)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+              </div>
+            </aside>
+          ) : null}
 
           <div className="compose">
             <div className="compose-head">

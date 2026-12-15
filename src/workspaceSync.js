@@ -95,6 +95,7 @@ export function withClearedConversation(entry, { now, emptySession } = {}) {
           messages: [],
           sessionNote: "",
           draft: {},
+          fork: { suggestion: null, declinedFor: "", dismissed: false },
         };
   return {
     ...base,

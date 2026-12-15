@@ -1,5 +1,7 @@
 /** In-memory Freya API mock for UI design without backend. */
 
+import { driftInputFromChat, evaluateDrift, pinConflictSuggestion, wantsNewChat } from "./topicDrift.js";
+
 function abortError() {
   const err = new Error("Aborted");
   err.name = "AbortError";
@@ -1258,6 +1260,7 @@ export function generateOfferForTurn(messages, index) {
   const list = Array.isArray(messages) ? messages : [];
   const m = list[index];
   if (!m || m.role === "user") return null;
+  if (m.held) return null;
   if (Array.isArray(m.artifactIds) && m.artifactIds.length) return null;
   const actions = Array.isArray(m.actions) ? m.actions : [];
   const done = actions.some(
@@ -3203,9 +3206,34 @@ export async function mockApi(path, opts = {}) {
     const message = (body.message || "").trim() || BEGINNER_EXAMPLE;
     const mode = String(body.automationMode || "auto").toLowerCase();
     const route = inferModality(message);
-    const initial = !body.confirm && !(Array.isArray(body.messages) && body.messages.length);
+    const history =
+      Array.isArray(body.messages) && body.messages.length
+        ? body.messages
+        : body.session?.messages || [];
+    const priorMessages = history.some((m) => {
+      const role = String(m?.role || "").toLowerCase();
+      if (role === "assistant") return true;
+      return role === "user" && String(m?.content || "").trim() !== message;
+    });
+    const initial = !body.confirm && !priorMessages;
     const lookups = initial ? initialLookupActions(message) : [];
+    const drift = evaluateDrift(
+      driftInputFromChat({
+        message,
+        session: body.session || {},
+        messages: history,
+      }),
+    );
+    const workspaceAnswer =
+      isMockSettingChip(message) ||
+      Boolean(String(body.answeredTopic || "").trim()) ||
+      isAnsweringMockSetting(message, body?.session?.draft, body.answeredTopic);
+    const holdForDrift =
+      !body.confirm &&
+      (!workspaceAnswer || wantsNewChat(message)) &&
+      (drift.kind === "suggest" || drift.kind === "pin-conflict");
     if (
+      !holdForDrift &&
       (route.modality === "gif" || route.modality === "video") &&
       !body.confirm &&
       !looksLikeOpenMediaRequest(message.toLowerCase()) &&
@@ -3260,13 +3288,33 @@ export async function mockApi(path, opts = {}) {
     let planned = plannedChat.actions;
     let flow = plannedChat.flow || "interview";
     const plannedQuestions = Array.isArray(plannedChat.questions) ? plannedChat.questions : [];
-    let draft = applyMockDraft(
-      plannedChat.draft || body?.session?.draft,
-      message,
-      flow,
-      body.answeredTopic,
-    );
-    if (initial) {
+    let draft = holdForDrift
+      ? normalizeMockDraft(body?.session?.draft)
+      : applyMockDraft(
+          plannedChat.draft || body?.session?.draft,
+          message,
+          flow,
+          body.answeredTopic,
+        );
+    if (holdForDrift) {
+      planned = planned.filter(
+        (a) =>
+          a.type !== "generate_image" &&
+          a.type !== "generate_video" &&
+          a.type !== "run_session" &&
+          a.type !== "pin_lora" &&
+          a.type !== "unpin_lora",
+      );
+      flow = "interview";
+      if (drift.kind === "suggest") {
+        plannedReply = drift.suggestion.text;
+      } else {
+        plannedReply = pinConflictSuggestion(drift.newSubject, drift.currentSubject, {
+          heldPrompt: drift.heldPrompt,
+          heldModality: drift.heldModality,
+        }).text;
+      }
+    } else if (initial) {
       planned = [...lookups, ...planned.filter((a) => a.type !== "search_civitai")];
     }
     let reply = plannedReply;
@@ -3357,9 +3405,18 @@ export async function mockApi(path, opts = {}) {
         artifacts[0]?.prompt || draft.prompt || message,
         artifacts[0]?.artifactId,
       );
-    } else if (flow === "interview") {
+    } else if (flow === "interview" && !holdForDrift) {
       draft.status = "interviewing";
     }
+
+    const forkSuggestion = holdForDrift
+      ? drift.kind === "pin-conflict"
+        ? pinConflictSuggestion(drift.newSubject, drift.currentSubject, {
+            heldPrompt: drift.heldPrompt,
+            heldModality: drift.heldModality,
+          })
+        : drift.suggestion
+      : null;
 
     return {
       reply,
@@ -3367,13 +3424,15 @@ export async function mockApi(path, opts = {}) {
       pendingConfirmation,
       question,
       ideas,
-      questions: artifacts.length || pendingConfirmation ? [] : plannedQuestions,
+      questions: artifacts.length || pendingConfirmation || holdForDrift ? [] : plannedQuestions,
       loras,
       civitaiQuery: civitaiQuery || null,
       artifacts,
       automationMode: mode,
       flow,
       draft,
+      held: holdForDrift,
+      forkSuggestion,
       route,
     };
   }
