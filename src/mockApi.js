@@ -1181,16 +1181,23 @@ export function partitionAssistantReply(content, actions = []) {
   };
 }
 
+function normalizeJsonishQuotes(text) {
+  return String(text || "")
+    .replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB]/g, '"')
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'");
+}
+
 function looksLikePlanFragment(text) {
+  const a = normalizeJsonishQuotes(text);
   return (
-    text.includes('"draftPatch"') ||
-    text.includes('"flow"') ||
-    (text.includes('"reply"') && text.includes('"questions"'))
+    a.includes('"draftPatch"') ||
+    a.includes('"flow"') ||
+    (a.includes('"reply"') && a.includes('"questions"'))
   );
 }
 
 function parseFirstJsonObject(text) {
-  const src = String(text || "");
+  const src = normalizeJsonishQuotes(text);
   let depth = 0;
   let inStr = false;
   let escape = false;
@@ -1228,7 +1235,8 @@ function parseFirstJsonObject(text) {
 }
 
 function stripLeakedPlanJson(text) {
-  const src = String(text || "");
+  const original = String(text || "");
+  const src = normalizeJsonishQuotes(original);
   let from = 0;
   while (from < src.length) {
     const start = src.indexOf("{", from);
@@ -1241,16 +1249,85 @@ function stripLeakedPlanJson(text) {
     const parsed = parseFirstJsonObject(tail);
     if (parsed && looksLikePlanFragment(JSON.stringify(parsed))) {
       const reply = String(parsed.reply || "").trim();
-      const prefix = src.slice(0, start).trim();
+      const prefix = original.slice(0, start).trim();
       return reply || prefix;
     }
     from = start + 1;
   }
   if (looksLikePlanFragment(src)) {
     const start = src.indexOf("{");
-    if (start >= 0) return src.slice(0, start).trim();
+    if (start >= 0) return original.slice(0, start).trim();
   }
-  return src.trim();
+  return original.trim();
+}
+
+export function extractLeakedChatPlan(text) {
+  const src = normalizeJsonishQuotes(text);
+  let from = 0;
+  while (from < src.length) {
+    const start = src.indexOf("{", from);
+    if (start < 0) break;
+    const tail = src.slice(start);
+    if (!looksLikePlanFragment(tail)) {
+      from = start + 1;
+      continue;
+    }
+    const parsed = parseFirstJsonObject(tail);
+    if (parsed && looksLikePlanFragment(JSON.stringify(parsed))) return parsed;
+    from = start + 1;
+  }
+  return null;
+}
+
+function cloneInterviewDraft(draft) {
+  const interview = draft?.interview && typeof draft.interview === "object" ? draft.interview : {};
+  return {
+    ...(draft && typeof draft === "object" ? draft : {}),
+    interview: {
+      ...interview,
+      pending: Array.isArray(interview.pending) ? interview.pending.map(String) : [],
+      answered: Array.isArray(interview.answered) ? interview.answered.map(String) : [],
+    },
+  };
+}
+
+/** Repair a session that stored the converse plan blob instead of applying draftPatch. */
+export function recoverLeakedInterview(messages, draft) {
+  const list = Array.isArray(messages) ? messages.map((m) => (m && typeof m === "object" ? { ...m } : m)) : [];
+  const nextDraft = cloneInterviewDraft(draft);
+  let questions = null;
+
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i];
+    if (!m || m.role === "user") continue;
+    const original = String(m.content || "");
+    const plan = extractLeakedChatPlan(original);
+    const stripped = stripLeakedPlanJson(original);
+    if (stripped !== original.trim()) list[i] = { ...m, content: stripped };
+    if (!plan) continue;
+    const leakedPending = Array.isArray(plan.draftPatch?.interview?.pending)
+      ? plan.draftPatch.interview.pending.map(String).filter(Boolean)
+      : [];
+    const leakedFirst = leakedPending[0] || "";
+    const currentFirst = nextDraft.interview.pending[0] || "";
+    const answered = new Set(nextDraft.interview.answered);
+    if (leakedFirst && currentFirst && leakedFirst !== currentFirst && !answered.has(leakedFirst)) {
+      if (!answered.has(currentFirst)) {
+        nextDraft.interview.answered = [...nextDraft.interview.answered, currentFirst];
+        answered.add(currentFirst);
+      }
+      nextDraft.interview.pending = leakedPending.filter((topic) => !answered.has(topic));
+      if (plan.draftPatch?.status) nextDraft.status = plan.draftPatch.status;
+      const notes = plan.draftPatch?.interview?.notes;
+      if (notes) nextDraft.interview.notes = notes;
+    }
+    if (currentFirst && Array.isArray(plan.questions) && plan.questions.length) {
+      questions = plan.questions;
+    }
+    break;
+  }
+
+  return { messages: list, draft: nextDraft, questions };
 }
 
 function peelToolErrors(line) {

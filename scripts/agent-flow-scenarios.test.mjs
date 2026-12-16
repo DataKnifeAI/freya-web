@@ -6,7 +6,12 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generateOfferForTurn, mockApi, partitionAssistantReply } from "../src/mockApi.js";
+import {
+  generateOfferForTurn,
+  mockApi,
+  partitionAssistantReply,
+  recoverLeakedInterview,
+} from "../src/mockApi.js";
 
 const PINNED = {
   name: "example-lora-character",
@@ -991,6 +996,62 @@ test("partitionAssistantReply keeps the inner reply when chatter follows the pla
   assert.equal(body, "Which racing outfit should the example runner be wearing?");
   assert.ok(!body.includes("draftPatch"));
   assert.ok(!body.includes("Let me know which you prefer"));
+});
+
+test("partitionAssistantReply strips leaked plan JSON that uses curly quotes", () => {
+  const curly = LEAKED_PLAN.replaceAll('"', "\u201c");
+  const { body } = partitionAssistantReply(curly);
+  assert.equal(body, "Which racing outfit should the example runner be wearing?");
+  assert.ok(!body.includes("draftPatch"));
+  assert.ok(!body.includes("{"));
+});
+
+test("recoverLeakedInterview advances a stale pending topic from the stored plan JSON", () => {
+  const recovered = recoverLeakedInterview(
+    [{ role: "assistant", content: LEAKED_PLAN }],
+    {
+      status: "interviewing",
+      interview: { pending: ["race-moment"], answered: ["subject"], notes: null },
+    },
+  );
+  assert.equal(recovered.draft.interview.pending[0], "outfit");
+  assert.ok(recovered.draft.interview.answered.includes("race-moment"));
+  assert.equal(recovered.questions?.[0]?.topic, "outfit");
+  assert.equal(recovered.messages[0].content, "Which racing outfit should the example runner be wearing?");
+});
+
+test("recoverLeakedInterview does not reopen questions after pending is empty", () => {
+  const recovered = recoverLeakedInterview(
+    [{ role: "assistant", content: LEAKED_PLAN }],
+    {
+      status: "ready",
+      interview: { pending: [], answered: ["subject", "race-moment", "outfit"], notes: null },
+    },
+  );
+  assert.deepEqual(recovered.draft.interview.pending, []);
+  assert.equal(recovered.questions, null);
+});
+
+test("recoverLeakedInterview strips a message that is only the plan JSON", () => {
+  const jsonOnly = LEAKED_PLAN.slice(LEAKED_PLAN.indexOf("{"));
+  const recovered = recoverLeakedInterview(
+    [{ role: "assistant", content: jsonOnly }],
+    {
+      status: "interviewing",
+      interview: { pending: ["race-moment"], answered: ["subject"], notes: null },
+    },
+  );
+  assert.equal(recovered.messages[0].content, "Which racing outfit should the example runner be wearing?");
+  assert.equal(recovered.draft.interview.pending[0], "outfit");
+});
+
+test("recoverLeakedInterview leaves curly apostrophes in ordinary replies", () => {
+  const prose = "I\u2019m ready when you are.";
+  const recovered = recoverLeakedInterview(
+    [{ role: "assistant", content: prose }],
+    { status: "interviewing", interview: { pending: ["outfit"], answered: [], notes: null } },
+  );
+  assert.equal(recovered.messages[0].content, prose);
 });
 
 test("typed race-moment answer stays in interview and does not leak JSON", async () => {

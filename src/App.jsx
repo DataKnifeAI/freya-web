@@ -12,6 +12,7 @@ import {
   BEGINNER_EXAMPLE,
   generateOfferForTurn,
   partitionAssistantReply,
+  recoverLeakedInterview,
   routeLineForMessage,
 } from "./mockApi.js";
 import {
@@ -1164,6 +1165,13 @@ const emptyDraft = () => ({
 });
 
 /** Normalize chat `questions` (interview answer chips). Forward-compatible with freya-api. */
+function recoveredWorkspaceQuestions(boot) {
+  const stored = normalizeChatQuestions(boot?.workspaceQuestions);
+  if (stored.length) return stored;
+  const rawSession = boot?.session && typeof boot.session === "object" ? boot.session : {};
+  return normalizeChatQuestions(recoverLeakedInterview(rawSession.messages, rawSession.draft).questions);
+}
+
 function normalizeChatQuestions(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -1368,15 +1376,16 @@ function normalizeSession(raw) {
   const subject = typeof raw.subject === "string" ? raw.subject.trim() : "";
   const summary = typeof raw.summary === "string" ? raw.summary.trim() : "";
   const goal = raw.goal || "";
+  const recovered = recoverLeakedInterview(messages, hydrateDraftFromTurns(raw.draft, turns, goal));
   return {
     goal,
     subject,
     summary,
     pinnedLoras,
     turns,
-    messages,
+    messages: recovered.messages,
     sessionNote: raw.sessionNote || "",
-    draft: hydrateDraftFromTurns(raw.draft, turns, goal),
+    draft: recovered.draft,
     fork: normalizeForkState(raw.fork),
     carriedSettings:
       raw.carriedSettings && typeof raw.carriedSettings === "object" ? raw.carriedSettings : null,
@@ -4598,7 +4607,7 @@ export default function App() {
   );
   /** Interview / answer chips for Workspace (cleared when the user answers). */
   const [workspaceQuestions, setWorkspaceQuestions] = useState(() =>
-    normalizeChatQuestions(bootSession.workspaceQuestions),
+    recoveredWorkspaceQuestions(bootSession),
   );
   /** When set, the next composer send answers this Workspace question (Custom…). */
   const [customAnswerFor, setCustomAnswerFor] = useState(null);
@@ -4608,8 +4617,8 @@ export default function App() {
   );
   /** Original page count for the current Workspace question set (`Question i of N`). */
   const [workspaceQuestionTotal, setWorkspaceQuestionTotal] = useState(() => {
+    const remaining = recoveredWorkspaceQuestions(bootSession).length;
     const n = Number(bootSession.workspaceQuestionTotal);
-    const remaining = normalizeChatQuestions(bootSession.workspaceQuestions).length;
     if (Number.isFinite(n) && n >= remaining && n > 0) return Math.floor(n);
     return remaining;
   });
@@ -4828,7 +4837,7 @@ export default function App() {
     if (carried) restored.carriedSettings = null;
     setSession(restored);
     setIdeas(Array.isArray(entry.ideas) ? entry.ideas : []);
-    const entryQuestions = normalizeChatQuestions(entry.workspaceQuestions);
+    const entryQuestions = recoveredWorkspaceQuestions(entry);
     setWorkspaceQuestions(entryQuestions);
     const storedTotal = Number(entry.workspaceQuestionTotal);
     setWorkspaceQuestionTotal(
