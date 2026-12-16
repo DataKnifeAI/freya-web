@@ -1165,18 +1165,92 @@ export function partitionAssistantReply(content, actions = []) {
     if (peeled.text) kept.push(peeled.text);
   }
 
-  const body = kept
-    .join("\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const body = stripLeakedPlanJson(
+    kept
+      .join("\n")
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/ *\n */g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim(),
+  );
 
   return {
     body,
     routeLine: routeLines.join("\n"),
     errorLines,
   };
+}
+
+function looksLikePlanFragment(text) {
+  return (
+    text.includes('"draftPatch"') ||
+    text.includes('"flow"') ||
+    (text.includes('"reply"') && text.includes('"questions"'))
+  );
+}
+
+function parseFirstJsonObject(text) {
+  const src = String(text || "");
+  let depth = 0;
+  let inStr = false;
+  let escape = false;
+  for (let i = 0; i < src.length; i += 1) {
+    const c = src[i];
+    if (inStr) {
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (c === "\\") {
+        escape = true;
+        continue;
+      }
+      if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') {
+      inStr = true;
+      continue;
+    }
+    if (c === "{") depth += 1;
+    else if (c === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          return JSON.parse(src.slice(0, i + 1));
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function stripLeakedPlanJson(text) {
+  const src = String(text || "");
+  let from = 0;
+  while (from < src.length) {
+    const start = src.indexOf("{", from);
+    if (start < 0) break;
+    const tail = src.slice(start);
+    if (!looksLikePlanFragment(tail)) {
+      from = start + 1;
+      continue;
+    }
+    const parsed = parseFirstJsonObject(tail);
+    if (parsed && looksLikePlanFragment(JSON.stringify(parsed))) {
+      const reply = String(parsed.reply || "").trim();
+      const prefix = src.slice(0, start).trim();
+      return reply || prefix;
+    }
+    from = start + 1;
+  }
+  if (looksLikePlanFragment(src)) {
+    const start = src.indexOf("{");
+    if (start >= 0) return src.slice(0, start).trim();
+  }
+  return src.trim();
 }
 
 function peelToolErrors(line) {
@@ -1928,11 +2002,25 @@ function applyMockDraft(draft, message, flow, answeredTopic = "") {
       // Drop leftover gif/video/series modality from a prior turn unless this message sets one.
       if (mediaAsk === "none") next.modality = "picture";
     } else if (
+      msg.split(/\s+/).filter(Boolean).length >= 2 &&
       msg.split(/\s+/).filter(Boolean).length <= 24 &&
       !messageIsChatNotMedia(msg) &&
-      !readyConfirm
+      !readyConfirm &&
+      !looksLikeOpenMediaRequest(lower)
     ) {
       next.prompt = `${next.prompt.replace(/\.$/, "")}, ${msg}`;
+      const firstPending = String((next.interview.pending || [])[0] || "").trim();
+      if (
+        firstPending &&
+        firstPending !== "pin-conflict" &&
+        firstPending !== "subject-choice"
+      ) {
+        if (!Array.isArray(next.interview.answered)) next.interview.answered = [];
+        if (!next.interview.answered.includes(firstPending)) {
+          next.interview.answered.push(firstPending);
+        }
+        next.interview.pending = (next.interview.pending || []).filter((t) => t !== firstPending);
+      }
     }
     next.status = "interviewing";
     if (!(next.interview.pending || []).length) {

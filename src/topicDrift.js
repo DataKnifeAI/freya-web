@@ -479,6 +479,22 @@ function isNonSubjectToken(noun) {
   return /^\d+$/.test(String(noun || "")) || ADJECTIVES.has(String(noun || ""));
 }
 
+function isNonSubjectInterviewTopic(topic) {
+  const key = String(topic || "").trim().toLowerCase();
+  if (!key) return false;
+  return !["subject", "who", "character", "pin-conflict", "subject-choice"].includes(key);
+}
+
+function typedInterviewAnswer(message) {
+  const m = String(message || "").trim();
+  if (!m) return false;
+  if (wantsNewChat(m)) return false;
+  if (directMediaAsk(m) !== "none") return false;
+  if (/\b(change|replace) the subject\b/i.test(m)) return false;
+  if (/^(draw|generate|paint|render|sketch|illustrate)\b/i.test(m)) return false;
+  return true;
+}
+
 function isSceneEdit(message) {
   const m = String(message || "").toLowerCase();
   return ["make the ", "add a ", "add the ", "change the ", "remove the ", "swap the "].some((k) =>
@@ -595,6 +611,17 @@ export function evaluateDrift(input, classifier = defaultDriftClassifier) {
 
   const current = currentSubjectLabel(input.draftPrompt, input.goal, input.subject);
   if (!current) return { kind: "stay" };
+  const answeredTopic = String(input?.answeredTopic || "").trim();
+  const pendingTopic = String(input?.pendingTopic || "").trim();
+  if (!explicitFork && isNonSubjectInterviewTopic(answeredTopic)) return { kind: "stay" };
+  if (
+    !explicitFork &&
+    !answeredTopic &&
+    isNonSubjectInterviewTopic(pendingTopic) &&
+    typedInterviewAnswer(message)
+  ) {
+    return { kind: "stay" };
+  }
   const pinSubject = pinSubjectLabel(input.draftPrompt, input.goal, input.subject) || current;
   // Slot edits and series shortcuts are not new subjects, even when a leftover token looks like one.
   if (!explicitFork && isPureSlotCommand(message)) return { kind: "stay" };
@@ -733,6 +760,8 @@ export function driftInputFromChat({ message, session, messages }) {
     pinNames,
     lastArtifactIds,
     declinedFor: session?.fork?.declinedFor || "",
+    pendingTopic: String((draft.interview?.pending || []).find(Boolean) || ""),
+    answeredTopic: String(session?.answeredTopic || ""),
     seriesOpen:
       String(draft.modality || "").toLowerCase() === "series" ||
       keepListFromSession(session).length > 0,

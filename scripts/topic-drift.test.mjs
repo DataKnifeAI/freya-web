@@ -1254,3 +1254,20 @@ test("don't open a new chat does not fork", () => {
   );
   assert.equal(still.kind, "suggest");
 });
+
+test("typed interview answer on a long thread stays when a pending topic is open", () => {
+  const session = longSession();
+  session.draft.status = "interviewing";
+  session.draft.interview = {
+    pending: ["race-moment"],
+    answered: ["subject"],
+    notes: null,
+  };
+  const input = driftInputFromChat({
+    message: "Charging down the backstretch",
+    session,
+    messages: session.messages,
+  });
+  assert.equal(input.pendingTopic, "race-moment");
+  assert.equal(evaluateDrift(input).kind, "stay");
+});

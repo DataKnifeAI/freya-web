@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generateOfferForTurn, mockApi } from "../src/mockApi.js";
+import { generateOfferForTurn, mockApi, partitionAssistantReply } from "../src/mockApi.js";
 
 const PINNED = {
   name: "example-lora-character",
@@ -954,5 +954,72 @@ test("non-image asset request stays off the generate path", async () => {
       actionTypes(data).includes("pin_lora") ||
       actionTypes(data).includes("search_civitai"),
     `asset turn should stay discovery/pin, got flow=${data.flow} actions=${actionTypes(data)}`,
+  );
+});
+
+const LEAKED_PLAN = `I'm ready to create that image of the example runner charging down the backstretch.
+
+{
+  "reply": "Which racing outfit should the example runner be wearing?",
+  "flow": "interview",
+  "draftPatch": {
+    "status": "interviewing",
+    "interview": {
+      "pending": ["outfit"],
+      "notes": "Selected setting: Charging down the backstretch"
+    }
+  },
+  "questions": [{
+    "id": "outfit",
+    "topic": "outfit",
+    "text": "Which racing outfit should the example runner be wearing?",
+    "allowCustom": true,
+    "choices": [{ "id": "outfit1", "label": "Racing Outfit 1", "value": "Racing Outfit 1" }]
+  }],
+  "actions": []
+}`;
+
+test("partitionAssistantReply strips leaked interview plan JSON", () => {
+  const { body } = partitionAssistantReply(LEAKED_PLAN);
+  assert.equal(body, "Which racing outfit should the example runner be wearing?");
+  assert.ok(!body.includes("draftPatch"));
+  assert.ok(!body.includes('"flow"'));
+});
+
+test("partitionAssistantReply keeps the inner reply when chatter follows the plan JSON", () => {
+  const { body } = partitionAssistantReply(`${LEAKED_PLAN}\n\nLet me know which you prefer.`);
+  assert.equal(body, "Which racing outfit should the example runner be wearing?");
+  assert.ok(!body.includes("draftPatch"));
+  assert.ok(!body.includes("Let me know which you prefer"));
+});
+
+test("typed race-moment answer stays in interview and does not leak JSON", async () => {
+  const opened = await chat(
+    "Let's make some images of the example runner running in a race",
+    emptySession({ pinnedLoras: [PINNED] }),
+  );
+  assert.equal(opened.flow, "interview");
+  const interviewing = {
+    ...emptySession({
+      pinnedLoras: [PINNED],
+      draft: {
+        ...opened.draft,
+        status: "interviewing",
+        interview: {
+          pending: ["race-moment"],
+          answered: ["subject"],
+          notes: null,
+        },
+      },
+    }),
+  };
+  const data = await chat("Charging down the backstretch", interviewing);
+  assert.ok(!String(data.reply || "").includes("draftPatch"), data.reply);
+  assert.ok(!String(data.reply || "").includes("\"flow\""), data.reply);
+  assert.notEqual(data.draft?.interview?.pending?.[0], "race-moment");
+  assert.ok(
+    (data.draft?.interview?.answered || []).includes("race-moment") ||
+      (data.draft?.interview?.answered || []).includes("setting"),
+    JSON.stringify(data.draft?.interview),
   );
 });
