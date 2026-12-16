@@ -986,6 +986,13 @@ test("partitionAssistantReply strips leaked interview plan JSON", () => {
   assert.ok(!body.includes('"flow"'));
 });
 
+test("partitionAssistantReply keeps the inner reply when chatter follows the plan JSON", () => {
+  const { body } = partitionAssistantReply(`${LEAKED_PLAN}\n\nLet me know which you prefer.`);
+  assert.equal(body, "Which racing outfit should the example runner be wearing?");
+  assert.ok(!body.includes("draftPatch"));
+  assert.ok(!body.includes("Let me know which you prefer"));
+});
+
 test("typed race-moment answer stays in interview and does not leak JSON", async () => {
   const opened = await chat(
     "Let's make some images of the example runner running in a race",
