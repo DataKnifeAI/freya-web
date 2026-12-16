@@ -1165,18 +1165,51 @@ export function partitionAssistantReply(content, actions = []) {
     if (peeled.text) kept.push(peeled.text);
   }
 
-  const body = kept
-    .join("\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const body = stripLeakedPlanJson(
+    kept
+      .join("\n")
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/ *\n */g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim(),
+  );
 
   return {
     body,
     routeLine: routeLines.join("\n"),
     errorLines,
   };
+}
+
+function looksLikePlanFragment(text) {
+  return (
+    text.includes('"draftPatch"') ||
+    text.includes('"flow"') ||
+    (text.includes('"reply"') && text.includes('"questions"'))
+  );
+}
+
+function stripLeakedPlanJson(text) {
+  const src = String(text || "");
+  let from = 0;
+  while (from < src.length) {
+    const start = src.indexOf("{", from);
+    if (start < 0) break;
+    const tail = src.slice(start);
+    if (!looksLikePlanFragment(tail)) {
+      from = start + 1;
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(tail);
+      const reply = String(parsed?.reply || "").trim();
+      const prefix = src.slice(0, start).trim();
+      return reply || prefix;
+    } catch {
+      return src.slice(0, start).trim();
+    }
+  }
+  return src.trim();
 }
 
 function peelToolErrors(line) {
@@ -1933,6 +1966,17 @@ function applyMockDraft(draft, message, flow, answeredTopic = "") {
       !readyConfirm
     ) {
       next.prompt = `${next.prompt.replace(/\.$/, "")}, ${msg}`;
+      const firstPending = String((next.interview.pending || [])[0] || "").trim();
+      if (
+        firstPending &&
+        firstPending !== "pin-conflict" &&
+        firstPending !== "subject-choice"
+      ) {
+        if (!next.interview.answered.includes(firstPending)) {
+          next.interview.answered.push(firstPending);
+        }
+        next.interview.pending = (next.interview.pending || []).filter((t) => t !== firstPending);
+      }
     }
     next.status = "interviewing";
     if (!(next.interview.pending || []).length) {
