@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +25,22 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  test:
+    name: npm test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install and test
+        run: |
+          npm ci
+          npm test
 
   docker:
     name: Docker build
@@ -60,10 +75,11 @@ jobs:
   push-to-gitlab:
     name: Push to GitLab
     uses: DataKnifeAI/github-workflows/.github/workflows/reusable-gitlab-mirror-push.yml@main
-    needs: [build, docker, meta]
+    needs: [build, test, docker, meta]
     if: >-
       always() &&
       needs.build.result == 'success' &&
+      needs.test.result == 'success' &&
       needs.docker.result == 'success' &&
       needs.meta.result == 'success' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main'
