@@ -1235,7 +1235,8 @@ function parseFirstJsonObject(text) {
 }
 
 function stripLeakedPlanJson(text) {
-  const src = normalizeJsonishQuotes(text);
+  const original = String(text || "");
+  const src = normalizeJsonishQuotes(original);
   let from = 0;
   while (from < src.length) {
     const start = src.indexOf("{", from);
@@ -1248,16 +1249,16 @@ function stripLeakedPlanJson(text) {
     const parsed = parseFirstJsonObject(tail);
     if (parsed && looksLikePlanFragment(JSON.stringify(parsed))) {
       const reply = String(parsed.reply || "").trim();
-      const prefix = src.slice(0, start).trim();
+      const prefix = original.slice(0, start).trim();
       return reply || prefix;
     }
     from = start + 1;
   }
   if (looksLikePlanFragment(src)) {
     const start = src.indexOf("{");
-    if (start >= 0) return src.slice(0, start).trim();
+    if (start >= 0) return original.slice(0, start).trim();
   }
-  return src.trim();
+  return original.trim();
 }
 
 export function extractLeakedChatPlan(text) {
@@ -1302,7 +1303,7 @@ export function recoverLeakedInterview(messages, draft) {
     const original = String(m.content || "");
     const plan = extractLeakedChatPlan(original);
     const stripped = stripLeakedPlanJson(original);
-    if (stripped && stripped !== original.trim()) list[i] = { ...m, content: stripped };
+    if (stripped !== original.trim()) list[i] = { ...m, content: stripped };
     if (!plan) continue;
     const leakedPending = Array.isArray(plan.draftPatch?.interview?.pending)
       ? plan.draftPatch.interview.pending.map(String).filter(Boolean)

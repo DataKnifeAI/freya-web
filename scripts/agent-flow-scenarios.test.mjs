@@ -1032,6 +1032,28 @@ test("recoverLeakedInterview does not reopen questions after pending is empty", 
   assert.equal(recovered.questions, null);
 });
 
+test("recoverLeakedInterview strips a message that is only the plan JSON", () => {
+  const jsonOnly = LEAKED_PLAN.slice(LEAKED_PLAN.indexOf("{"));
+  const recovered = recoverLeakedInterview(
+    [{ role: "assistant", content: jsonOnly }],
+    {
+      status: "interviewing",
+      interview: { pending: ["race-moment"], answered: ["subject"], notes: null },
+    },
+  );
+  assert.equal(recovered.messages[0].content, "Which racing outfit should the example runner be wearing?");
+  assert.equal(recovered.draft.interview.pending[0], "outfit");
+});
+
+test("recoverLeakedInterview leaves curly apostrophes in ordinary replies", () => {
+  const prose = "I\u2019m ready when you are.";
+  const recovered = recoverLeakedInterview(
+    [{ role: "assistant", content: prose }],
+    { status: "interviewing", interview: { pending: ["outfit"], answered: [], notes: null } },
+  );
+  assert.equal(recovered.messages[0].content, prose);
+});
+
 test("typed race-moment answer stays in interview and does not leak JSON", async () => {
   const opened = await chat(
     "Let's make some images of the example runner running in a race",
