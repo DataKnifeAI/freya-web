@@ -40,7 +40,14 @@ import {
   normalizeForkState,
   withForkSuggestion,
 } from "./sessionFork.js";
-import { mergePinFromInstalled, pinFallbackTriggers, pinTriggerWord } from "./pinCard.js";
+import {
+  chatPinPayload,
+  mergePinFromInstalled,
+  mergePinsKeepTrigger,
+  pinFallbackTriggers,
+  pinHeadline,
+  pinTriggerWord,
+} from "./pinCard.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -7479,18 +7486,9 @@ export default function App() {
     (session.pinnedLoras || [])
       .filter((l) => isPinnableAsset(l))
       .map((l) => ({
-        name: l.path
-          ? String(l.path).split("/").pop().replace(/\.safetensors$/i, "")
-          : l.name,
-        scale: l.scale ?? 1.0,
-        path: l.path || undefined,
-        baseModel: l.baseModel || undefined,
+        ...chatPinPayload(l),
         versionId: positiveId(l.versionId) ?? undefined,
         modelId: pinnedCivitaiModelId(l),
-        triggerWord: l.triggerWord || undefined,
-        subject: l.subject || undefined,
-        modelType: l.modelType || undefined,
-        kind: l.kind || l.modelType || undefined,
       }));
 
   const isPinned = (item) =>
@@ -7515,7 +7513,7 @@ export default function App() {
         modelType: item.modelType || item.kind || "LORA",
         downloadUrl: item.downloadUrl,
         triggerWord,
-        subject: item.subject || null,
+        subject: item.subject || pinHeadline(item.name) || null,
         kind: item.kind || null,
         baseModel: item.baseModel || null,
         path: extra.path || item.path || null,
@@ -10671,8 +10669,9 @@ export default function App() {
       if (applied.prompt) setPrompt(applied.prompt);
       if (applied.settings) applyGenMeta(applied.settings);
       if (Array.isArray(applied.pinnedLoras)) {
-        setSession((prev) => ({ ...prev, pinnedLoras: applied.pinnedLoras }));
-        void persistStudio({ pinnedLoras: applied.pinnedLoras });
+        const pinnedLoras = mergePinsKeepTrigger(applied.pinnedLoras, session.pinnedLoras);
+        setSession((prev) => ({ ...prev, pinnedLoras }));
+        void persistStudio({ pinnedLoras });
       }
       if (applied.baseNote) setSavedMsg(applied.baseNote);
       await refreshInstalledAssets({ quiet: true });
