@@ -14,7 +14,7 @@ Meta Compose / pin / channel home is **[`DataKnifeAI/freya-web`](https://github.
 | MCP | [freya-mcp](https://github.com/DataKnifeAI/freya-mcp) | [freya/freya-mcp](https://gitlab.com/dk-raas/dkai/freya/freya-mcp) | `library/freya-mcp` | FreyaStudio `mcpImage` |
 | Operator | [freya-operator](https://github.com/DataKnifeAI/freya-operator) | [freya/freya-operator](https://gitlab.com/dk-raas/dkai/freya/freya-operator) | `library/freya-operator` | `freya-system` Deployment `freya-operator` (+ CRD/kustomize apply) |
 
-GHA on each peel: `push-to-gitlab` → `DataKnifeAI/github-workflows/.../reusable-gitlab-mirror-push.yml@main` with `gitlab_mirror_path: dk-raas/dkai/freya/<name>` and `secrets: inherit` (`GITLAB_TOKEN`).
+This peel’s GHA `push-to-gitlab` uses `gitlab_mirror_path: dk-raas/dkai/freya/freya-web` and `secrets: inherit` (`GITLAB_TOKEN`). The table is the GitLab project map; sibling peels retarget `dk-raas/dkai/freya/<name>` in their own PRs (api is already on main).
 
 ## Group variables (`dk-raas/dkai`)
 
