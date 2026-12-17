@@ -108,11 +108,10 @@ export function mergePinFromInstalled(item, installed, catalog) {
       : item?.trainedWords;
   const merged = {
     ...item,
-    ...overlay,
     ...live,
-    path: live.path || item?.path || overlay.path || null,
-    subject: live.subject || item?.subject || overlay.subject || null,
-    kind: live.kind || item?.kind || overlay.kind || null,
+    path: live.path || item?.path || null,
+    subject: live.subject || item?.subject || null,
+    kind: live.kind || item?.kind || null,
     trainedWords,
   };
   const listed = pinTriggerWord(live) || pinTriggerWord(overlay) || pinTriggerWord(item);

@@ -92,6 +92,22 @@ test("catalog overlay beats Installed name fallback", () => {
   assert.equal(merged.path, EXAMPLE_PIN.path);
 });
 
+test("catalog overlay does not replace Installed identity", () => {
+  const merged = mergePinFromInstalled(
+    EXAMPLE_PIN,
+    {
+      name: EXAMPLE_PIN.name,
+      path: EXAMPLE_PIN.path,
+      triggerWord: null,
+    },
+    { id: 99, name: "catalog dump", trainedWords: ["examplechar"] },
+  );
+  assert.equal(merged.name, EXAMPLE_PIN.name);
+  assert.equal(merged.path, EXAMPLE_PIN.path);
+  assert.notEqual(merged.id, 99);
+  assert.equal(merged.triggerWord, "examplechar");
+});
+
 test("pinTriggerList uses listed triggerWord before the name fallback", () => {
   assert.deepEqual(pinTriggerList({ ...EXAMPLE_PIN, triggerWord: "example_trigger" }), [
     "example_trigger",
