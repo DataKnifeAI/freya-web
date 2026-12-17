@@ -111,3 +111,47 @@ export function mergePinFromInstalled(item, installed) {
   merged.triggerWord = listed || pinFallbackTriggers(merged).join(", ") || null;
   return merged;
 }
+
+function samePin(a, b) {
+  const ap = String(a?.path || "").toLowerCase();
+  const bp = String(b?.path || "").toLowerCase();
+  if (ap && bp && ap === bp) return true;
+  return String(a?.name || "").toLowerCase() === String(b?.name || "").toLowerCase();
+}
+
+export function chatPinPayload(pin) {
+  const name = String(pin?.name || "").trim();
+  const subject = String(pin?.subject || pinHeadline(name) || "").trim();
+  return {
+    name,
+    scale: pin?.scale ?? 1.0,
+    path: pin?.path || undefined,
+    baseModel: pin?.baseModel || undefined,
+    versionId: pin?.versionId ?? undefined,
+    modelId: pin?.modelId ?? pin?.civitaiModelId ?? undefined,
+    triggerWord: pin?.triggerWord || undefined,
+    subject: subject || undefined,
+    modelType: pin?.modelType || undefined,
+    kind: pin?.kind || pin?.modelType || undefined,
+  };
+}
+
+export function mergePinsKeepTrigger(applied, previous) {
+  const prev = previous || [];
+  return (applied || []).map((pin) => {
+    const match = prev.find((p) => samePin(p, pin));
+    const trigger = pinTriggerWord(pin) || pinTriggerWord(match);
+    const catalogName =
+      pinHeadline(pin?.name) && String(pin?.name || "").includes("(")
+        ? pin.name
+        : match?.name || pin?.name;
+    const headlineName = pinHeadline(catalogName) ? catalogName : match?.name || pin?.name;
+    return {
+      ...match,
+      ...pin,
+      name: headlineName,
+      triggerWord: trigger || pinFallbackTriggers({ ...match, ...pin, name: headlineName }).join(", ") || null,
+      subject: pin?.subject || match?.subject || pinHeadline(headlineName) || null,
+    };
+  });
+}

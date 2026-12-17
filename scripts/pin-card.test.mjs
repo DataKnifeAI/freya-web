@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  chatPinPayload,
   mergePinFromInstalled,
+  mergePinsKeepTrigger,
   pinCoversLookup,
   pinFallbackTriggers,
   pinHeadline,
@@ -96,4 +98,36 @@ test("pinCoversLookup does not treat cat as a substring of category", () => {
     ),
     false,
   );
+});
+
+test("chatPinPayload keeps catalog name instead of the filename stem", () => {
+  const payload = chatPinPayload({
+    ...EXAMPLE_PIN,
+    triggerWord: "examplechar",
+    scale: 0.8,
+  });
+  assert.equal(payload.name, EXAMPLE_PIN.name);
+  assert.equal(payload.path, EXAMPLE_PIN.path);
+  assert.equal(payload.triggerWord, "examplechar");
+  assert.equal(payload.subject, "example runner");
+});
+
+test("mergePinsKeepTrigger restores triggerWord after remix drops it", () => {
+  const previous = [
+    {
+      ...EXAMPLE_PIN,
+      triggerWord: "examplechar",
+      subject: "example runner",
+    },
+  ];
+  const applied = [
+    {
+      name: "example-runner",
+      path: EXAMPLE_PIN.path,
+      triggerWord: null,
+    },
+  ];
+  const merged = mergePinsKeepTrigger(applied, previous);
+  assert.equal(merged[0].triggerWord, "examplechar");
+  assert.equal(merged[0].name, EXAMPLE_PIN.name);
 });
