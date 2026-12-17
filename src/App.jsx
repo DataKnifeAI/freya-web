@@ -48,7 +48,7 @@ import {
   pinHeadline,
   pinTriggerWord,
 } from "./pinCard.js";
-import { pinBaseNotice, pinShouldSelectBase } from "./checkpointLock.js";
+import { draftReadyForGenerate, pinBaseNotice, pinShouldSelectBase } from "./checkpointLock.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -1251,15 +1251,8 @@ function markInterviewTopicAnswered(draft, topicRaw) {
   return next;
 }
 
-function draftIsReadyForGenerate(draft) {
-  if (!draft || typeof draft !== "object") return false;
-  if (Array.isArray(draft.interview?.pending) && draft.interview.pending.length) return false;
-  if (!String(draft.prompt || "").trim()) return false;
-  const status = String(draft.status || "");
-  // Models sometimes leave status "interviewing" with an empty pending list once the
-  // scene is assembled — treat that as ready for Auto continue / Plan Generate CTA.
-  // Post-generate "idle" must not auto-fire again.
-  return status === "ready" || status === "interviewing";
+function draftIsReadyForGenerate(draft, messages) {
+  return draftReadyForGenerate(draft, messages);
 }
 
 function generateActionForDraft(draft) {
@@ -8155,7 +8148,7 @@ export default function App() {
             (a.status === "executed" || a.status === "proposed" || a.status === "error"),
         );
         const continueAction =
-          !genTouched && draftIsReadyForGenerate(nextDraft)
+          !genTouched && draftIsReadyForGenerate(nextDraft, session?.messages)
             ? generateActionForDraft(nextDraft)
             : null;
         if (continueAction) {
@@ -11951,7 +11944,7 @@ export default function App() {
                           ? "Last image"
                           : "Idle"}
                   </span>
-                  {draftIsReadyForGenerate(session.draft) ? (
+                  {draftIsReadyForGenerate(session.draft, session.messages) ? (
                     <button
                       type="button"
                       className="primary generate-draft-refine"
