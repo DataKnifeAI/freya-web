@@ -40,6 +40,7 @@ import {
   normalizeForkState,
   withForkSuggestion,
 } from "./sessionFork.js";
+import { mergePinFromInstalled, pinFallbackTriggers, pinTriggerWord } from "./pinCard.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -7506,12 +7507,14 @@ export default function App() {
     }
     setSession((prev) => {
       if ((prev.pinnedLoras || []).some((p) => loraKey(p) === loraKey(item))) return prev;
+      const triggerWord =
+        pinTriggerWord(item) || pinFallbackTriggers(item).join(", ") || null;
       const next = {
         id: item.id,
         name: item.name,
         modelType: item.modelType || item.kind || "LORA",
         downloadUrl: item.downloadUrl,
-        triggerWord: item.triggerWord || null,
+        triggerWord,
         subject: item.subject || null,
         kind: item.kind || null,
         baseModel: item.baseModel || null,
@@ -7527,9 +7530,9 @@ export default function App() {
       return {
         ...prev,
         pinnedLoras,
-        sessionNote: item.triggerWord
-          ? `Pinned “${item.name}”. Trigger word “${item.triggerWord}” is optional — Freya keeps your prompt as you wrote it.${baseHint}`
-          : `Pinned “${item.name}” for this session. Your prompt stays as you wrote it.${baseHint}`,
+        sessionNote: triggerWord
+          ? `Pinned “${item.name}”. Generate will include “${triggerWord}”.${baseHint}`
+          : `Pinned “${item.name}” for this session.${baseHint}`,
       };
     });
   };
@@ -8872,7 +8875,7 @@ export default function App() {
       const path = installed?.path || (await installAssetAndWait(item));
       if (!path && !installed) return;
       pinLora(
-        { ...item, ...(installed || {}), path: path || installed?.path || item.path || null },
+        mergePinFromInstalled(item, installed || {}),
         path ? { path } : undefined,
       );
       const family = String(item.baseModel || installed?.baseModel || "").trim();
@@ -10628,7 +10631,7 @@ export default function App() {
         name: lora.name,
         modelType: lora.modelType || lora.kind || "LORA",
         downloadUrl: lora.downloadUrl,
-        triggerWord: lora.triggerWord || null,
+        triggerWord: pinTriggerWord(lora) || pinFallbackTriggers(lora).join(", ") || null,
         subject: lora.subject || null,
         kind: lora.kind || null,
         baseModel: lora.baseModel || null,
