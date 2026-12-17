@@ -8849,6 +8849,43 @@ export default function App() {
     await setInstalledAsBase(asset);
   };
 
+  /** Catalog trained words for a list-row pin (Installed sidecars often have none). */
+  const fetchCivitaiPinCatalog = async (asset) => {
+    if (!asset || !settings?.civitaiConfigured) return null;
+    const civitaiId = resolveCivitaiModelId(asset);
+    const versionId =
+      asset.versionId != null && asset.versionId !== "" ? asset.versionId : null;
+    if (civitaiId == null && versionId == null) return null;
+    try {
+      let data;
+      if (civitaiId != null) {
+        try {
+          data = await fetchCivitaiJson(`/v1/civitai/models/${civitaiId}`);
+        } catch (err) {
+          if (versionId == null) throw err;
+          data = await fetchCivitaiJson(`/v1/civitai/model-versions/${versionId}`);
+        }
+      } else {
+        data = await fetchCivitaiJson(`/v1/civitai/model-versions/${versionId}`);
+      }
+      const model = data?.model || data;
+      if (!model) return null;
+      return applyCivitaiVariant(
+        {
+          ...asset,
+          ...model,
+          modelId: model.id ?? model.modelId ?? civitaiId,
+          id: model.id ?? civitaiId ?? asset.id,
+          path: asset.path || model.path,
+        },
+        asset.versionId ?? model.versionId,
+        asset.fileId ?? model.fileId,
+      );
+    } catch {
+      return null;
+    }
+  };
+
   /** Explicit pin: install a missing LoRA then pin it. First pin may lock the matching base. */
   const pinToUse = async (item) => {
     if (!item) return;
@@ -8877,8 +8914,17 @@ export default function App() {
       const path = installed?.path || (await installAssetAndWait(item));
       if (!path && !installed) return;
       const mayLockBase = pinShouldSelectBase(session?.pinnedLoras);
+      const hasTrigger =
+        pinTriggerWord(item) ||
+        pinTriggerWord(installed) ||
+        item?.trainedWords?.length ||
+        installed?.trainedWords?.length;
+      const catalog = hasTrigger
+        ? null
+        : (await fetchCivitaiPinCatalog(item)) ||
+          (await fetchCivitaiPinCatalog(installed || {}));
       pinLora(
-        mergePinFromInstalled(item, installed || {}),
+        mergePinFromInstalled(item, installed || {}, catalog),
         path ? { path } : undefined,
       );
       const family = String(item.baseModel || installed?.baseModel || "").trim();
