@@ -1698,7 +1698,7 @@ function noteSubjectLookup(reply, modality, loras, pinned = [], activeBase = "")
           ? `A match: ${names[0]}.`
           : "I looked for a matching LoRA and base.";
     const pin =
-      " Pin one on the Agent tab to use it. That installs the LoRA if it is not on the worker, then pins it, and installs or selects the matching base checkpoint.";
+      " Pin one on the Agent tab to use it. That installs the LoRA if it is not on the worker, then pins it. The first pin locks the matching base; later pins stay mixable.";
     return `${text}\n\n${lead}${pin}`.trim();
   }
   if (

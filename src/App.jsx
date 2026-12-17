@@ -48,6 +48,7 @@ import {
   pinHeadline,
   pinTriggerWord,
 } from "./pinCard.js";
+import { pinBaseNotice, pinShouldSelectBase } from "./checkpointLock.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -7981,6 +7982,8 @@ export default function App() {
         subject: session.subject || "",
         summary: session.summary || "",
         pinnedLoras: session.pinnedLoras,
+        activeBaseFamily: localBaseFamily || "",
+        activeBasePath: activeBasePath || "",
         recentPrompts: (session.turns || []).slice(0, 5).map((t) => t.prompt),
         // Allow callers (Auto draft-continue) to pass a just-applied draft before React state flushes.
         draft: _sessionDraft || session.draft || emptyDraft(),
@@ -8343,6 +8346,7 @@ export default function App() {
       session: {
         goal: session.goal || message,
         pinnedLoras: session.pinnedLoras,
+        activeBaseFamily: localBaseFamily || "",
         recentPrompts: (session.turns || []).slice(0, 5).map((t) => t.prompt),
       },
     };
@@ -8845,7 +8849,7 @@ export default function App() {
     await setInstalledAsBase(asset);
   };
 
-  /** Explicit pin: install a missing LoRA then pin it, and install or select the matching base. */
+  /** Explicit pin: install a missing LoRA then pin it. First pin may lock the matching base. */
   const pinToUse = async (item) => {
     if (!item) return;
     const lock = lookupCardKey(item);
@@ -8872,23 +8876,42 @@ export default function App() {
       const installed = findInstalledForItem(item);
       const path = installed?.path || (await installAssetAndWait(item));
       if (!path && !installed) return;
+      const mayLockBase = pinShouldSelectBase(session?.pinnedLoras);
       pinLora(
         mergePinFromInstalled(item, installed || {}),
         path ? { path } : undefined,
       );
       const family = String(item.baseModel || installed?.baseModel || "").trim();
-      if (!family) {
-        setSavedMsg(`Pinned “${item.name}”.`);
-        return;
-      }
-      if (
+      const activeMatch =
         activeBasePath &&
         checkpointMatchesFamily(
           { baseModel: localBaseFamily, name: localBaseModel, path: activeBasePath },
           family,
-        )
-      ) {
-        setSavedMsg(`Pinned “${item.name}”. Base “${family}” is already selected.`);
+        );
+      if (!mayLockBase) {
+        setSavedMsg(
+          pinBaseNotice({
+            name: item.name,
+            didSelect: false,
+            keptLabel: localBaseFamily || localBaseModel || "the current base",
+            pinFamily: family,
+            mismatch: Boolean(family) && !activeMatch,
+          }),
+        );
+        return;
+      }
+      if (!family) {
+        setSavedMsg(pinBaseNotice({ name: item.name }));
+        return;
+      }
+      if (activeMatch) {
+        setSavedMsg(
+          pinBaseNotice({
+            name: item.name,
+            didSelect: false,
+            pinFamily: family,
+          }),
+        );
         return;
       }
       const onDisk = installedAssets.find(
@@ -8896,7 +8919,13 @@ export default function App() {
       );
       if (onDisk?.path) {
         await selectInstalledBase(onDisk);
-        setSavedMsg(`Pinned “${item.name}”. Base set to ${onDisk.name || onDisk.path}.`);
+        setSavedMsg(
+          pinBaseNotice({
+            name: item.name,
+            didSelect: true,
+            selectedLabel: onDisk.name || onDisk.path,
+          }),
+        );
         return;
       }
       if (!settings?.civitaiConfigured || !hasWorker()) {
@@ -8925,7 +8954,11 @@ export default function App() {
         baseModel: candidate.baseModel || family,
       });
       setSavedMsg(
-        `Pinned “${item.name}”. Installed and selected base ${candidate.name || family}.`,
+        pinBaseNotice({
+          name: item.name,
+          didSelect: true,
+          selectedLabel: candidate.name || family,
+        }),
       );
     } catch (e) {
       const msg = e.message || "Could not pin that asset";
@@ -10265,7 +10298,7 @@ export default function App() {
                 ? "Unpin from this session"
                 : checkpoint
                   ? "Install if needed and set as base"
-                  : "Pin to use — installs the LoRA and matching base if needed"
+                  : "Pin to use — first pin locks the matching base; later pins stay mixable"
             }
             aria-label={
               pinned && pinnable
@@ -10807,7 +10840,7 @@ export default function App() {
                 ? "Unpin from this session"
                 : isCheckpointAsset(detailModel)
                   ? "Install if needed and set as base"
-                  : "Pin to use — installs the LoRA and matching base if needed"
+                  : "Pin to use — first pin locks the matching base; later pins stay mixable"
             }
             aria-label={
               isPinned(detailModel)
@@ -12924,7 +12957,8 @@ export default function App() {
               <p className="hint">
                 Installed rows match this lookup by name, filename, or version id. Other Civitai
                 hits stay in the list below. Pin a row to use it: that installs the LoRA if it is
-                not on the worker, then pins it, and installs or selects the matching base. A
+                not on the worker, then pins it. The first pin in a session locks the matching
+                base; later pins stay mixable. A
                 plain download does not pin.
               </p>
               {renderAssetLookup(chatLookup)}
@@ -14607,7 +14641,8 @@ export default function App() {
               type: LORA, LoCon, DoRA, LyCORIS, Checkpoint, TextualInversion, VAE, and Images for
               community gallery favorites.{" "}
               <strong>Pin</strong> on a suggestion installs the LoRA if it is not on the worker,
-              then pins it, and installs or selects the matching base. A plain download does not
+              then pins it. The first pin in a session locks the matching base; later pins stay
+              mixable. A plain download does not
               pin. Checkpoints are a base, not a session pin.
             </p>
             <p>
