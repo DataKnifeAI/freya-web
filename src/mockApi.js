@@ -1,6 +1,12 @@
 /** In-memory Freya API mock for UI design without backend. */
 
 import { driftInputFromChat, evaluateDrift, pinConflictSuggestion, wantsNewChat } from "./topicDrift.js";
+import {
+  pinCoversLookup,
+  pinFallbackTriggers,
+  pinTriggerList,
+  pinTriggerWord,
+} from "./pinCard.js";
 
 function abortError() {
   const err = new Error("Aborted");
@@ -1542,7 +1548,7 @@ const QUERY_INSTRUCTION = new Set([
   "create", "creating", "generate", "generating", "draw", "drawing", "paint", "render", "want",
   "need", "help", "do", "does", "did", "is", "am", "be", "was", "were", "i", "im", "we", "our",
   "us", "just", "like", "some", "any", "what", "how", "which", "who", "when", "where", "why",
-  "will", "let", "show", "give", "get", "got", "using", "use", "used", "via", "from", "into",
+  "will", "let", "lets", "show", "give", "get", "got", "using", "use", "used", "via", "from", "into",
   "about", "character", "characters", "style", "reference", "lora", "loras", "checkpoint",
   "checkpoints", "model", "models", "asset", "assets", "base", "look", "looking", "see",
   "standing", "sitting", "walking", "holding", "wearing", "wear", "wears", "worn", "dressed",
@@ -2195,7 +2201,8 @@ function sessionPins(body) {
     name: pin.name || "",
     scale: pin.scale ?? 1,
     path: pin.path || null,
-    triggerWord: pin.triggerWord || (Array.isArray(pin.trainedWords) ? pin.trainedWords[0] : null) || null,
+    triggerWord:
+      pinTriggerWord(pin) || pinFallbackTriggers(pin).join(", ") || null,
     subject: pin.subject || null,
     kind: pin.kind || pin.modelType || null,
   }));
@@ -2287,9 +2294,7 @@ function promptWithTriggers(prompt, pins) {
   let out = String(prompt || "").trim();
   if (!out) return out;
   for (const pin of pins) {
-    for (const trigger of String(pin.triggerWord || "").split(",")) {
-      const word = trigger.trim();
-      if (!word) continue;
+    for (const word of pinTriggerList(pin)) {
       if (triggerPresent(out, word)) continue;
       out = `${out}, ${word}`;
     }
@@ -4177,7 +4182,10 @@ export async function mockApi(path, opts = {}) {
       return role === "user" && String(m?.content || "").trim() !== message;
     });
     const initial = !body.confirm && !priorMessages;
-    const lookups = initial ? initialLookupActions(message) : [];
+    const lookups =
+      initial && !pinCoversLookup(sessionPins(body), subjectQuery(message), message)
+        ? initialLookupActions(message)
+        : [];
     const drift = evaluateDrift(
       driftInputFromChat({
         message,

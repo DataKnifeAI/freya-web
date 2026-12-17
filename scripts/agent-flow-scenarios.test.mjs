@@ -1084,3 +1084,39 @@ test("typed race-moment answer stays in interview and does not leak JSON", async
     JSON.stringify(data.draft?.interview),
   );
 });
+
+test("pinned character skips Let's Civitai lookup", async () => {
+  const pin = {
+    name: "example runner (テストランナー) ~ Example Series",
+    path: "loras/example-runner.safetensors",
+    triggerWord: null,
+    kind: "LORA",
+    scale: 1,
+  };
+  const data = await chat(
+    "Let's make some images of the example runner running in a race",
+    emptySession({ pinnedLoras: [pin] }),
+  );
+  assert.ok(
+    !actionTypes(data).includes("search_civitai"),
+    `unexpected lookup: ${actionTypes(data).join(",")}`,
+  );
+});
+
+test("generate stamps a name trigger when the pin lists none", async () => {
+  const pin = {
+    name: "example runner (テストランナー) ~ Example Series",
+    path: "loras/example-runner.safetensors",
+    triggerWord: null,
+    kind: "LORA",
+    scale: 1,
+  };
+  const data = await chat(
+    "Let's make a small pixel-art example runner standing in a mossy forest clearing, game asset style, front view, bright lighting",
+    emptySession({ pinnedLoras: [pin] }),
+  );
+  assert.ok((data.artifacts || []).length >= 1, data.flow);
+  const prompt = generatePrompt(data);
+  assert.ok(prompt.toLowerCase().includes("example runner"), prompt);
+  assert.ok(prompt.includes("テストランナー"), prompt);
+});
