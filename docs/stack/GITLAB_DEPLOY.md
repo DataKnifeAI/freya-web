@@ -1,20 +1,20 @@
 # GitLab deploy & versioning (per-component)
 
-GitHub peels mirror to GitLab under [`dk-raas/dkai/tools`](https://gitlab.com/dk-raas/dkai/tools). Harbor publish, semver release, and **selective** faceless deploy run in each peel’s `.gitlab-ci.yml`.
+GitHub peels mirror to GitLab under [`dk-raas/dkai/freya`](https://gitlab.com/dk-raas/dkai/freya). Harbor publish, semver release, and **selective** faceless deploy run in each peel’s `.gitlab-ci.yml`.
 
-Meta Compose / pin / channel home is **[`DataKnifeAI/freya-web`](https://github.com/DataKnifeAI/freya-web)** (`deploy/compose/`, `docs/stack/`, `channels/`). The historical monorepo [`DataKnifeAI/freya`](https://github.com/DataKnifeAI/freya) (mirror [`dk-raas/dkai/tools/freya`](https://gitlab.com/dk-raas/dkai/tools/freya)) no longer owns live product pins — monorepo multi-image Harbor publish and lockstep faceless deploy are **EOL**.
+Meta Compose / pin / channel home is **[`DataKnifeAI/freya-web`](https://github.com/DataKnifeAI/freya-web)** (`deploy/compose/`, `docs/stack/`, `channels/`). The historical monorepo [`DataKnifeAI/freya`](https://github.com/DataKnifeAI/freya) (mirror [`dk-raas/dkai/freya/freya`](https://gitlab.com/dk-raas/dkai/freya/freya)) no longer owns live product pins — monorepo multi-image Harbor publish and lockstep faceless deploy are **EOL**.
 
 ## Peel mirrors
 
 | Component | GitHub | GitLab | Harbor image | Deploy patches |
 |-----------|--------|--------|--------------|----------------|
-| UI | [freya-web](https://github.com/DataKnifeAI/freya-web) | [tools/freya-web](https://gitlab.com/dk-raas/dkai/tools/freya-web) | `library/freya-web` | FreyaStudio `uiImage` |
-| Worker | [freya-worker](https://github.com/DataKnifeAI/freya-worker) | [tools/freya-worker](https://gitlab.com/dk-raas/dkai/tools/freya-worker) | `library/freya-diffusion-worker` | FreyaDiffusionWorker `spec.image` |
-| API | [freya-api](https://github.com/DataKnifeAI/freya-api) | [tools/freya-api](https://gitlab.com/dk-raas/dkai/tools/freya-api) | `library/freya-api` | FreyaStudio `apiImage` |
-| MCP | [freya-mcp](https://github.com/DataKnifeAI/freya-mcp) | [tools/freya-mcp](https://gitlab.com/dk-raas/dkai/tools/freya-mcp) | `library/freya-mcp` | FreyaStudio `mcpImage` |
-| Operator | [freya-operator](https://github.com/DataKnifeAI/freya-operator) | [tools/freya-operator](https://gitlab.com/dk-raas/dkai/tools/freya-operator) | `library/freya-operator` | `freya-system` Deployment `freya-operator` (+ CRD/kustomize apply) |
+| UI | [freya-web](https://github.com/DataKnifeAI/freya-web) | [freya/freya-web](https://gitlab.com/dk-raas/dkai/freya/freya-web) | `library/freya-web` | FreyaStudio `uiImage` |
+| Worker | [freya-worker](https://github.com/DataKnifeAI/freya-worker) | [freya/freya-worker](https://gitlab.com/dk-raas/dkai/freya/freya-worker) | `library/freya-diffusion-worker` | FreyaDiffusionWorker `spec.image` |
+| API | [freya-api](https://github.com/DataKnifeAI/freya-api) | [freya/freya-api](https://gitlab.com/dk-raas/dkai/freya/freya-api) | `library/freya-api` | FreyaStudio `apiImage` |
+| MCP | [freya-mcp](https://github.com/DataKnifeAI/freya-mcp) | [freya/freya-mcp](https://gitlab.com/dk-raas/dkai/freya/freya-mcp) | `library/freya-mcp` | FreyaStudio `mcpImage` |
+| Operator | [freya-operator](https://github.com/DataKnifeAI/freya-operator) | [freya/freya-operator](https://gitlab.com/dk-raas/dkai/freya/freya-operator) | `library/freya-operator` | `freya-system` Deployment `freya-operator` (+ CRD/kustomize apply) |
 
-GHA on each peel: `push-to-gitlab` → `DataKnifeAI/github-workflows/.../reusable-gitlab-mirror-push.yml@main` with `gitlab_mirror_path: dk-raas/dkai/tools/<name>` and `secrets: inherit` (`GITLAB_TOKEN`).
+GHA on each peel: `push-to-gitlab` → `DataKnifeAI/github-workflows/.../reusable-gitlab-mirror-push.yml@main` with `gitlab_mirror_path: dk-raas/dkai/freya/<name>` and `secrets: inherit` (`GITLAB_TOKEN`).
 
 ## Group variables (`dk-raas/dkai`)
 
