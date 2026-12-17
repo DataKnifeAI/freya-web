@@ -80,3 +80,20 @@ test("pinTriggerList uses listed triggerWord before the name fallback", () => {
     "example_trigger",
   ]);
 });
+
+test("style token match does not treat stylish as style", () => {
+  assert.deepEqual(pinFallbackTriggers({ name: "stylish girl example", kind: "LORA" }), [
+    "stylish girl example",
+  ]);
+});
+
+test("pinCoversLookup does not treat cat as a substring of category", () => {
+  assert.equal(
+    pinCoversLookup(
+      [{ name: "example feline", kind: "LORA", subject: "cat" }],
+      "category",
+      "Let's look at category theory",
+    ),
+    false,
+  );
+});

@@ -1,13 +1,20 @@
 /** Pin-card trigger hydration for Installed / Civitai cards. */
 
 export function pinIsStyleOrLandscape(pin) {
-  const kind = String(pin?.kind || pin?.modelType || "").toLowerCase();
-  const name = String(pin?.name || "").toLowerCase();
+  const kind = String(pin?.kind || pin?.modelType || "");
+  const name = String(pin?.name || "");
+  const tokens = (s) =>
+    String(s)
+      .toLowerCase()
+      .split(/[^a-z0-9]+/i)
+      .filter(Boolean);
+  const kindTokens = tokens(kind);
+  const nameTokens = tokens(name);
   return (
-    kind.includes("style") ||
-    kind.includes("landscape") ||
-    name.includes("style") ||
-    name.includes("landscape")
+    kindTokens.includes("style") ||
+    kindTokens.includes("landscape") ||
+    nameTokens.includes("style") ||
+    nameTokens.includes("landscape")
   );
 }
 
@@ -74,16 +81,20 @@ export function pinTriggerList(pin) {
 }
 
 export function pinCoversLookup(pins, query, message) {
-  const hay = `${query || ""} ${message || ""}`.toLowerCase();
+  const hay = `${query || ""} ${message || ""}`;
   return (pins || []).some((pin) => {
     if (pinIsStyleOrLandscape(pin)) return false;
-    const headline = pinHeadline(pin?.name).toLowerCase();
-    if (headline.length >= 3 && hay.includes(headline)) return true;
-    const subject = String(pin?.subject || "")
-      .trim()
-      .toLowerCase();
-    return subject.length >= 3 && hay.includes(subject);
+    const headline = pinHeadline(pin?.name);
+    if (headline.length >= 3 && triggerPresent(hay, headline)) return true;
+    const subject = String(pin?.subject || "").trim();
+    return subject.length >= 3 && triggerPresent(hay, subject);
   });
+}
+
+function triggerPresent(prompt, word) {
+  const escaped = String(word || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!escaped) return false;
+  return new RegExp(`(^|[^a-z0-9_])${escaped}([^a-z0-9_]|$)`, "i").test(prompt);
 }
 
 export function mergePinFromInstalled(item, installed) {
