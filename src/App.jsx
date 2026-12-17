@@ -7507,12 +7507,14 @@ export default function App() {
     }
     setSession((prev) => {
       if ((prev.pinnedLoras || []).some((p) => loraKey(p) === loraKey(item))) return prev;
+      const triggerWord =
+        pinTriggerWord(item) || pinFallbackTriggers(item).join(", ") || null;
       const next = {
         id: item.id,
         name: item.name,
         modelType: item.modelType || item.kind || "LORA",
         downloadUrl: item.downloadUrl,
-        triggerWord: pinTriggerWord(item) || pinFallbackTriggers(item).join(", ") || null,
+        triggerWord,
         subject: item.subject || null,
         kind: item.kind || null,
         baseModel: item.baseModel || null,
@@ -7528,8 +7530,8 @@ export default function App() {
       return {
         ...prev,
         pinnedLoras,
-        sessionNote: next.triggerWord
-          ? `Pinned “${item.name}”. Generate will include “${next.triggerWord}”.${baseHint}`
+        sessionNote: triggerWord
+          ? `Pinned “${item.name}”. Generate will include “${triggerWord}”.${baseHint}`
           : `Pinned “${item.name}” for this session.${baseHint}`,
       };
     });
@@ -10629,7 +10631,7 @@ export default function App() {
         name: lora.name,
         modelType: lora.modelType || lora.kind || "LORA",
         downloadUrl: lora.downloadUrl,
-        triggerWord: pinTriggerWord(lora) || null,
+        triggerWord: pinTriggerWord(lora) || pinFallbackTriggers(lora).join(", ") || null,
         subject: lora.subject || null,
         kind: lora.kind || null,
         baseModel: lora.baseModel || null,
