@@ -97,17 +97,25 @@ function triggerPresent(prompt, word) {
   return new RegExp(`(^|[^a-z0-9_])${escaped}([^a-z0-9_]|$)`, "i").test(prompt);
 }
 
-export function mergePinFromInstalled(item, installed) {
+export function mergePinFromInstalled(item, installed, catalog) {
   const live = installed || {};
+  const overlay =
+    catalog && (catalog.trainedWords?.length || pinTriggerWord(catalog)) ? catalog : {};
+  const trainedWords = live.trainedWords?.length
+    ? live.trainedWords
+    : overlay.trainedWords?.length
+      ? overlay.trainedWords
+      : item?.trainedWords;
   const merged = {
     ...item,
+    ...overlay,
     ...live,
-    path: live.path || item?.path || null,
-    subject: live.subject || item?.subject || null,
-    kind: live.kind || item?.kind || null,
-    trainedWords: live.trainedWords?.length ? live.trainedWords : item?.trainedWords,
+    path: live.path || item?.path || overlay.path || null,
+    subject: live.subject || item?.subject || overlay.subject || null,
+    kind: live.kind || item?.kind || overlay.kind || null,
+    trainedWords,
   };
-  const listed = pinTriggerWord(live) || pinTriggerWord(item);
+  const listed = pinTriggerWord(live) || pinTriggerWord(overlay) || pinTriggerWord(item);
   merged.triggerWord = listed || pinFallbackTriggers(merged).join(", ") || null;
   return merged;
 }
