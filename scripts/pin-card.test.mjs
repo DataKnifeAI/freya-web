@@ -112,6 +112,14 @@ test("chatPinPayload keeps catalog name instead of the filename stem", () => {
   assert.equal(payload.subject, "example runner");
 });
 
+test("chatPinPayload uses the path stem only when name is empty", () => {
+  const payload = chatPinPayload({
+    path: "loras/example-runner.safetensors",
+    triggerWord: "examplechar",
+  });
+  assert.equal(payload.name, "example-runner");
+});
+
 test("mergePinsKeepTrigger restores triggerWord after remix drops it", () => {
   const previous = [
     {

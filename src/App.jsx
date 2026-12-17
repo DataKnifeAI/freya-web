@@ -10669,11 +10669,12 @@ export default function App() {
       if (applied.prompt) setPrompt(applied.prompt);
       if (applied.settings) applyGenMeta(applied.settings);
       if (Array.isArray(applied.pinnedLoras)) {
+        let pinnedLoras;
         setSession((prev) => {
-          const pinnedLoras = mergePinsKeepTrigger(applied.pinnedLoras, prev.pinnedLoras);
-          void persistStudio({ pinnedLoras });
+          pinnedLoras = mergePinsKeepTrigger(applied.pinnedLoras, prev.pinnedLoras);
           return { ...prev, pinnedLoras };
         });
+        void persistStudio({ pinnedLoras });
       }
       if (applied.baseNote) setSavedMsg(applied.baseNote);
       await refreshInstalledAssets({ quiet: true });

@@ -120,7 +120,12 @@ function samePin(a, b) {
 }
 
 export function chatPinPayload(pin) {
-  const name = String(pin?.name || "").trim();
+  const named = String(pin?.name || "").trim();
+  const stem = String(pin?.path || "")
+    .split("/")
+    .pop()
+    .replace(/\.(safetensors|ckpt)$/i, "");
+  const name = named || stem;
   const subject = String(pin?.subject || pinHeadline(name) || "").trim();
   return {
     name,
