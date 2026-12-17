@@ -1,6 +1,6 @@
 # freya-web — Harbor publish + semver release + selective Studio uiImage deploy
 #
-# Source: GitHub DataKnifeAI/freya-web → mirror → gitlab.com/dk-raas/dkai/tools/freya-web
+# Source: GitHub DataKnifeAI/freya-web → mirror → gitlab.com/dk-raas/dkai/freya/freya-web
 # Group CI vars (dk-raas/dkai): HARBOR_*, PRD_APPS_KUBECONFIG, FACELESS_CONFIG
 
 stages:
