@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   checkpointAdvice,
+  classifyGenerateError,
+  draftReadyForGenerate,
+  generateFailRecoverQuestion,
   pinBaseNotice,
   pinShouldSelectBase,
 } from "../src/checkpointLock.js";
+import { generateOfferForTurn } from "../src/mockApi.js";
 
 const RUNNER = {
   name: "example runner (テストランナー) ~ Example Series | Illustrious",
@@ -97,4 +101,121 @@ test("matching family on a follow-up pin is keep, not a switch", () => {
   });
   assert.equal(advice.kind, "keep");
   assert.equal(advice.setBase, false);
+});
+
+test("clip missing is not a lora mix fail", () => {
+  assert.equal(
+    classifyGenerateError(
+      "worker 500: {\"error\":\"generate failed: Failed to load CLIPTextModel. Weights for this component appear to be missing in the checkpoint.\"}",
+    ),
+    "clip-missing",
+  );
+});
+
+test("invalid lora checkpoint is a mix fail", () => {
+  assert.equal(
+    classifyGenerateError("worker 500: {\"error\":\"generate failed: Invalid LoRA checkpoint.\"}"),
+    "invalid-lora",
+  );
+});
+
+test("target modules not found is lora arch", () => {
+  assert.equal(
+    classifyGenerateError(
+      "generate failed: Target modules {'layer2', 'output.proj', 'q.proj'} not found in the base model.",
+    ),
+    "lora-arch",
+  );
+});
+
+test("clip recover chips switch not generate", () => {
+  const q = generateFailRecoverQuestion({
+    kind: "clip-missing",
+    pins: [MECHANIC],
+    activeFamily: "Krea 2 Turbo",
+  });
+  const blob = JSON.stringify(q).toLowerCase();
+  assert.equal(q.topic, "checkpoint");
+  assert.ok(blob.includes("switch"));
+  assert.equal(blob.includes("generate"), false);
+  const labels = (q.choices || []).map((c) => String(c.label || "").toLowerCase());
+  assert.ok(labels.some((l) => l.includes("keep")));
+  assert.ok(labels.some((l) => l.includes("krea")));
+});
+
+test("mix recover chips keep or suggest shared", () => {
+  const q = generateFailRecoverQuestion({
+    kind: "invalid-lora",
+    pins: [RUNNER, MECHANIC],
+    activeFamily: "Illustrious",
+  });
+  const blob = JSON.stringify(q).toLowerCase();
+  assert.ok(blob.includes("shared") || blob.includes("suggest"));
+  assert.ok(blob.includes("keep"));
+  assert.equal(blob.includes("generate"), false);
+});
+
+test("chat generate offer stays gated after a classified 500", () => {
+  const messages = [
+    { role: "user", content: "example runner standing on the track" },
+    {
+      role: "assistant",
+      content: "Lock held.",
+      actions: [
+        {
+          type: "generate_image",
+          status: "error",
+          error: "generate failed: Invalid LoRA checkpoint.",
+        },
+      ],
+    },
+  ];
+  assert.equal(generateOfferForTurn(messages, 1), null);
+});
+
+test("draft generate stays gated until a recover chip", () => {
+  const draft = {
+    status: "ready",
+    prompt: "example runner standing on the track",
+    interview: { pending: [], answered: [] },
+  };
+  const messages = [
+    {
+      role: "assistant",
+      actions: [
+        {
+          type: "generate_image",
+          status: "error",
+          error: "Failed to load CLIPTextModel. Weights missing in the checkpoint.",
+        },
+      ],
+    },
+  ];
+  assert.equal(draftReadyForGenerate(draft, messages), false);
+  assert.equal(draftReadyForGenerate(draft, []), true);
+});
+
+test("draft generate unblocks after a later successful generate", () => {
+  const draft = {
+    status: "ready",
+    prompt: "example runner standing on the track",
+    interview: { pending: [], answered: [] },
+  };
+  const messages = [
+    {
+      role: "assistant",
+      actions: [
+        {
+          type: "generate_image",
+          status: "error",
+          error: "Failed to load CLIPTextModel. Weights missing in the checkpoint.",
+        },
+      ],
+    },
+    {
+      role: "assistant",
+      actions: [{ type: "generate_image", status: "executed" }],
+    },
+  ];
+  assert.equal(draftReadyForGenerate(draft, messages), true);
 });
