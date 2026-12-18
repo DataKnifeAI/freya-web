@@ -128,6 +128,11 @@ function choice(id, label) {
   return { id, label, value: label };
 }
 
+function indefiniteArticle(word) {
+  const c = String(word || "").trim().charAt(0).toLowerCase();
+  return "aeiou".includes(c) ? "an" : "a";
+}
+
 export function generateFailRecoverQuestion({ kind, pins = [], activeFamily = "" } = {}) {
   if (kind === "other" || !kind) return null;
   const active = String(activeFamily || "").trim();
@@ -147,7 +152,10 @@ export function generateFailRecoverQuestion({ kind, pins = [], activeFamily = ""
       allowCustom: true,
       kind: "interview",
       choices: [
-        choice("switch-family", `Switch to a ${family} checkpoint that loads`),
+        choice(
+          "switch-family",
+          `Switch to ${indefiniteArticle(family)} ${family} checkpoint that loads`,
+        ),
         choice("switch-loads", "Switch to a checkpoint that loads"),
         choice("keep", `Keep ${activeLabel}`),
       ],

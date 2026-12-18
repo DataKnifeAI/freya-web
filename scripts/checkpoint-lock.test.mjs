@@ -141,6 +141,23 @@ test("clip recover chips switch not generate", () => {
   const labels = (q.choices || []).map((c) => String(c.label || "").toLowerCase());
   assert.ok(labels.some((l) => l.includes("keep")));
   assert.ok(labels.some((l) => l.includes("krea")));
+  assert.ok(
+    (q.choices || []).some((c) => c.label === "Switch to a Krea 2 checkpoint that loads"),
+  );
+});
+
+test("clip recover chip uses an before a vowel family", () => {
+  const q = generateFailRecoverQuestion({
+    kind: "clip-missing",
+    pins: [RUNNER],
+    activeFamily: "Illustrious",
+  });
+  const labels = (q.choices || []).map((c) => String(c.label || ""));
+  assert.ok(labels.includes("Switch to an Illustrious checkpoint that loads"), labels.join(" | "));
+  assert.equal(
+    labels.some((l) => l.includes("Switch to a Illustrious")),
+    false,
+  );
 });
 
 test("mix recover chips keep or suggest shared", () => {
