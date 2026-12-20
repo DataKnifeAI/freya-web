@@ -82,6 +82,7 @@ if command -v loginctl >/dev/null 2>&1; then
   }
 fi
 systemctl --user daemon-reload
-systemctl --user enable --now freya-worker-updater.service
+systemctl --user enable freya-worker-updater.service
+systemctl --user restart freya-worker-updater.service
 echo "installed $UNIT (watching $FROM_CR in $CR_NS every ${INTERVAL}s)"
 echo "logs: journalctl --user -u freya-worker-updater -f"
