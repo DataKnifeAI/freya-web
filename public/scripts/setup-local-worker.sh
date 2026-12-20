@@ -4,7 +4,9 @@
 #   curl -fsSL <studio>/scripts/setup-local-worker.sh | bash -s -- --token <machine-token>
 #
 # Sets FREYA_WORKER_TOKEN from --token (machine / Studio token), ensures Docker,
-# starts (or rebuilds) container freya-local-worker on :8091.
+# starts (or rebuilds) container freya-local-worker on :8091, and installs a
+# systemd --user unit that rolls the container when FreyaDiffusionWorker.spec.image
+# changes (--no-watch to skip).
 #
 # Fresh worker: creates empty loras/ + checkpoints/ dirs only — does NOT download
 # or seed any Freya demo / brand Civitai LoRAs or checkpoints. User installs via UI.
@@ -19,6 +21,9 @@ IMAGE="${FREYA_WORKER_IMAGE:-}"
 KEEP_LOADED="${FREYA_ENGINE_KEEP_LOADED:-0}"
 SKIP_START=0
 NO_GPU=0
+WATCH=1
+FROM_CR="${FREYA_WORKER_CR:-freya-gpu}"
+CR_NS="${FREYA_CR_NAMESPACE:-freya}"
 
 usage() {
   cat <<'EOF'
@@ -32,6 +37,9 @@ Usage: setup-local-worker.sh [options]
   --name NAME         Container name (default freya-local-worker).
   --no-start          Configure only; print how to start.
   --no-gpu            Skip --gpus (CPU / stub image).
+  --no-watch          Skip systemd image watcher (default: install).
+  --from-cr NAME      FreyaDiffusionWorker to watch (default: freya-gpu).
+  --namespace NS      CR namespace (default: freya).
   -h, --help          Show this help.
 EOF
 }
@@ -46,6 +54,9 @@ while [[ $# -gt 0 ]]; do
     --name) NAME="${2:-}"; shift 2 ;;
     --no-start) SKIP_START=1; shift ;;
     --no-gpu) NO_GPU=1; shift ;;
+    --no-watch) WATCH=0; shift ;;
+    --from-cr) FROM_CR="${2:-freya-gpu}"; shift 2 ;;
+    --namespace) CR_NS="${2:-freya}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *)
       echo "Unknown option: $1" >&2
@@ -74,6 +85,8 @@ FREYA_WORKER_PORT=$PORT
 FREYA_MODELS_DIR=$MODELS_DIR
 FREYA_ENGINE_KEEP_LOADED=$KEEP_LOADED
 FREYA_WORKER_CONTAINER=$NAME
+FREYA_WORKER_CR=$FROM_CR
+FREYA_CR_NAMESPACE=$CR_NS
 EOF
 if [[ -n "$API_URL" ]]; then
   printf 'FREYA_API_URL=%s\n' "$API_URL" >>"$ENV_FILE"
@@ -83,6 +96,64 @@ echo "Wrote $ENV_FILE (FREYA_WORKER_TOKEN set from machine token)"
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1
+}
+
+ensure_updater_scripts() {
+  local dest="$CONFIG_DIR/scripts"
+  local tmp
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/freya-updater.XXXXXX")"
+  mkdir -p "$dest"
+  local names=(install-worker-updater.sh watch-local-worker.sh update-local-worker.sh worker_image.py)
+  local src=""
+  if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    src="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  fi
+  local n
+  for n in "${names[@]}"; do
+    if [[ -n "$src" && -f "$src/$n" ]]; then
+      cp -f "$src/$n" "$tmp/$n"
+    elif [[ "$API_URL" == https://* ]]; then
+      if ! curl --proto '=https' --tlsv1.2 -fsSL "${API_URL%/}/scripts/$n" -o "$tmp/$n"; then
+        echo "warn: could not fetch $n from $API_URL; skip systemd updater" >&2
+        rm -rf "$tmp"
+        return 1
+      fi
+    else
+      echo "warn: companion scripts need a worker checkout or https --api-url; skip systemd updater" >&2
+      rm -rf "$tmp"
+      return 1
+    fi
+    if [[ "$n" == *.sh ]]; then
+      chmod +x "$tmp/$n"
+    fi
+  done
+  for n in "${names[@]}"; do
+    mv -f "$tmp/$n" "$dest/$n"
+  done
+  rm -rf "$tmp"
+}
+
+install_systemd_updater() {
+  if [[ "$WATCH" -ne 1 ]]; then
+    return 0
+  fi
+  if ! need_cmd systemctl; then
+    echo "warn: systemctl missing; skip image watcher (--no-watch to silence)" >&2
+    return 0
+  fi
+  if ! need_cmd kubectl; then
+    echo "warn: kubectl missing; skip image watcher (needs get on FreyaDiffusionWorker)" >&2
+    return 0
+  fi
+  ensure_updater_scripts || return 0
+  local installer="$CONFIG_DIR/scripts/install-worker-updater.sh"
+  "$installer" \
+    --from-cr "$FROM_CR" \
+    --namespace "$CR_NS" \
+    --name "$NAME" || {
+    echo "warn: systemd updater install failed; worker is still configured" >&2
+    return 0
+  }
 }
 
 if ! need_cmd docker; then
@@ -129,7 +200,7 @@ pick_image() {
     echo "freya-diffusion-worker:local"
     return
   fi
-  # Harbor stub is enough for wiring; GPU Diffusers image is built locally via Dockerfile.worker.
+  # Harbor stub is enough for wiring; GPU Diffusers image is built locally via Dockerfile.
   echo "harbor.dataknife.net/library/freya-diffusion-worker:0.1.0"
 }
 
@@ -149,7 +220,7 @@ fi
 
 if [[ "$IMAGE" == *"freya-diffusion-worker:0.1.0"* ]] || [[ "$IMAGE" == harbor.dataknife.net/library/freya-diffusion-worker:0.1.0 ]]; then
   echo "note: Harbor :0.1.0 is the slim/stub worker. For CUDA Diffusers, build:"
-  echo "  ./scripts/run-local-worker.sh   # from a Freya repo with Dockerfile.worker"
+  echo "  ./scripts/run-local-worker.sh   # from a Freya repo with Dockerfile"
 fi
 
 if [[ "$SKIP_START" -eq 1 ]]; then
@@ -158,42 +229,46 @@ if [[ "$SKIP_START" -eq 1 ]]; then
   echo "  FREYA_WORKER_TOKEN='(from $ENV_FILE)' docker run --rm --name $NAME \\"
   echo "    -p ${PORT}:8091 -e FREYA_WORKER_TOKEN -e FREYA_MODELS_DIR=/models \\"
   echo "    -v \"${MODELS_DIR}:/models\" $IMAGE --port 8091 --models-dir /models"
+  install_systemd_updater
   exit 0
 fi
 
-if docker inspect "$NAME" >/dev/null 2>&1; then
-  echo "Removing existing container $NAME"
-  docker rm -f "$NAME" >/dev/null
-fi
+start_worker() {
+  if docker inspect "$NAME" >/dev/null 2>&1; then
+    echo "Removing existing container $NAME"
+    docker rm -f "$NAME" >/dev/null
+  fi
+  local args=(
+    run -d --name "$NAME"
+    --restart unless-stopped
+    -p "${PORT}:8091"
+    -e FREYA_MODELS_DIR=/models
+    -e FREYA_MODELS_HOST_DIR="$MODELS_DIR"
+    -e FREYA_ENGINE_KEEP_LOADED="$KEEP_LOADED"
+    -e "FREYA_WORKER_TOKEN=$TOKEN"
+    -v "${MODELS_DIR}:/models"
+  )
+  if [[ -n "$API_URL" ]]; then
+    args+=(-e "FREYA_API_URL=$API_URL")
+  fi
+  if [[ "$NO_GPU" -eq 0 ]]; then
+    args+=(--gpus all
+      -e NVIDIA_VISIBLE_DEVICES="${NVIDIA_VISIBLE_DEVICES:-all}"
+      -e NVIDIA_DRIVER_CAPABILITIES=compute,utility)
+  fi
+  args+=("$IMAGE" --port 8091 --models-dir /models)
+  echo "Starting $NAME on 0.0.0.0:${PORT} (models=$MODELS_DIR)…"
+  docker "${args[@]}"
+}
 
-ARGS=(
-  run -d --name "$NAME"
-  --restart unless-stopped
-  -p "${PORT}:8091"
-  -e FREYA_MODELS_DIR=/models
-  -e FREYA_MODELS_HOST_DIR="$MODELS_DIR"
-  -e FREYA_ENGINE_KEEP_LOADED="$KEEP_LOADED"
-  -e "FREYA_WORKER_TOKEN=$TOKEN"
-  -v "${MODELS_DIR}:/models"
-)
-
-if [[ "$NO_GPU" -eq 0 ]]; then
-  ARGS+=(--gpus all
-    -e NVIDIA_VISIBLE_DEVICES="${NVIDIA_VISIBLE_DEVICES:-all}"
-    -e NVIDIA_DRIVER_CAPABILITIES=compute,utility)
-fi
-
-ARGS+=("$IMAGE" --port 8091 --models-dir /models)
-
-echo "Starting $NAME on 0.0.0.0:${PORT} (models=$MODELS_DIR)…"
-if ! docker "${ARGS[@]}"; then
+if ! start_worker; then
   if [[ "$NO_GPU" -eq 0 ]]; then
     echo "GPU start failed — retrying without --gpus …" >&2
     NO_GPU=1
-    exec "$0" --token "$TOKEN" ${API_URL:+--api-url "$API_URL"} --port "$PORT" \
-      --models-dir "$MODELS_DIR" --image "$IMAGE" --name "$NAME" --no-gpu
+    start_worker || exit 1
+  else
+    exit 1
   fi
-  exit 1
 fi
 
 echo
@@ -207,4 +282,7 @@ fi
 echo "Token file: $ENV_FILE"
 echo "Logs: docker logs -f $NAME"
 echo "Stop: docker rm -f $NAME"
-echo "Update image later: ./scripts/update-local-worker.sh --from-cr freya-gpu  # after patching CR spec.image"
+install_systemd_updater
+if [[ "$WATCH" -eq 1 ]]; then
+  echo "Skip watcher later: $CONFIG_DIR/scripts/install-worker-updater.sh --uninstall"
+fi
