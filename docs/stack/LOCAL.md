@@ -140,6 +140,8 @@ Worker health/stats:
 
 **Worker image updates (GPU host):** Studio cannot restart an external URL. GitLab `deploy` patches `FreyaDiffusionWorker.spec.image`. In-cluster `placement: incluster` rolls the operator-managed Deployment. For **external** workers, run a companion on the GPU host so Harbor tags land without a manual script:
 
+From a **freya-worker** checkout on the GPU host:
+
 ```bash
 ./scripts/install-worker-updater.sh --from-cr freya-gpu   # systemd --user
 # or:
