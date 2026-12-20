@@ -100,6 +100,8 @@ need_cmd() {
 
 ensure_updater_scripts() {
   local dest="$CONFIG_DIR/scripts"
+  local tmp
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/freya-updater.XXXXXX")"
   mkdir -p "$dest"
   local names=(install-worker-updater.sh watch-local-worker.sh update-local-worker.sh worker_image.py)
   local src=""
@@ -109,20 +111,26 @@ ensure_updater_scripts() {
   local n
   for n in "${names[@]}"; do
     if [[ -n "$src" && -f "$src/$n" ]]; then
-      cp -f "$src/$n" "$dest/$n"
-    elif [[ -n "$API_URL" ]]; then
-      if ! curl -fsSL "${API_URL%/}/scripts/$n" -o "$dest/$n"; then
+      cp -f "$src/$n" "$tmp/$n"
+    elif [[ "$API_URL" == https://* ]]; then
+      if ! curl --proto '=https' --tlsv1.2 -fsSL "${API_URL%/}/scripts/$n" -o "$tmp/$n"; then
         echo "warn: could not fetch $n from $API_URL; skip systemd updater" >&2
+        rm -rf "$tmp"
         return 1
       fi
     else
-      echo "warn: missing $n (worker checkout or --api-url); skip systemd updater" >&2
+      echo "warn: companion scripts need a worker checkout or https --api-url; skip systemd updater" >&2
+      rm -rf "$tmp"
       return 1
     fi
     if [[ "$n" == *.sh ]]; then
-      chmod +x "$dest/$n"
+      chmod +x "$tmp/$n"
     fi
   done
+  for n in "${names[@]}"; do
+    mv -f "$tmp/$n" "$dest/$n"
+  done
+  rm -rf "$tmp"
 }
 
 install_systemd_updater() {
@@ -217,7 +225,6 @@ if [[ "$SKIP_START" -eq 1 ]]; then
   echo "  FREYA_WORKER_TOKEN='(from $ENV_FILE)' docker run --rm --name $NAME \\"
   echo "    -p ${PORT}:8091 -e FREYA_WORKER_TOKEN -e FREYA_MODELS_DIR=/models \\"
   echo "    -v \"${MODELS_DIR}:/models\" $IMAGE --port 8091 --models-dir /models"
-  install_systemd_updater
   exit 0
 fi
 
@@ -250,15 +257,21 @@ if ! docker "${ARGS[@]}"; then
   if [[ "$NO_GPU" -eq 0 ]]; then
     echo "GPU start failed — retrying without --gpus …" >&2
     NO_GPU=1
-    extra=()
-    if [[ "$WATCH" -eq 0 ]]; then
-      extra+=(--no-watch)
-    fi
-    exec "$0" --token "$TOKEN" ${API_URL:+--api-url "$API_URL"} --port "$PORT" \
-      --models-dir "$MODELS_DIR" --image "$IMAGE" --name "$NAME" --no-gpu \
-      --from-cr "$FROM_CR" --namespace "$CR_NS" "${extra[@]}"
+    ARGS=(
+      run -d --name "$NAME"
+      --restart unless-stopped
+      -p "${PORT}:8091"
+      -e FREYA_MODELS_DIR=/models
+      -e FREYA_MODELS_HOST_DIR="$MODELS_DIR"
+      -e FREYA_ENGINE_KEEP_LOADED="$KEEP_LOADED"
+      -e "FREYA_WORKER_TOKEN=$TOKEN"
+      -v "${MODELS_DIR}:/models"
+      "$IMAGE" --port 8091 --models-dir /models
+    )
+    docker "${ARGS[@]}" || exit 1
+  else
+    exit 1
   fi
-  exit 1
 fi
 
 echo
