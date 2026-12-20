@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Pull a newer freya-diffusion-worker image and recreate freya-local-worker on the GPU host.
 # External workers are not restarted from Studio — run this on the machine that runs the container.
+# For a loop, use watch-local-worker.sh / install-worker-updater.sh / run-worker-updater.sh.
 #
 # Examples:
 #   ./scripts/update-local-worker.sh --image harbor.dataknife.net/library/freya-diffusion-worker:4a17ec9
 #   ./scripts/update-local-worker.sh --from-cr freya-gpu --namespace freya
+#   ./scripts/watch-local-worker.sh --from-cr freya-gpu --namespace freya
 #
 # Reads FREYA_WORKER_TOKEN and paths from ~/.config/freya/local-worker.env when present,
 # else FREYA_WORKER_TOKEN from the environment (same as setup-local-worker.sh).

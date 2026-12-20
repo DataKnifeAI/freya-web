@@ -138,17 +138,7 @@ Worker health/stats:
 
 **GPU engine (this host):** freya-worker’s local-worker script builds/runs Docker `freya-local-worker` with `--gpus all`. Inside the container, freya-worker proxies generate to a **Diffusers** sidecar (`FREYA_ENGINE_URL=http://127.0.0.1:8092`). Checkpoints + Civitai LoRAs under `FREYA_MODELS_DIR` load **on demand** into VRAM and unload after each generate unless `FREYA_ENGINE_KEEP_LOADED=1`. Compose: `make compose-up-gpu` with `FREYA_WORKER_GPU_IMAGE` set. Without `FREYA_ENGINE_URL`, generate still returns a stub PNG for wiring tests.
 
-**Worker image updates (GPU host):** Studio cannot restart an external URL. GitLab `deploy` patches `FreyaDiffusionWorker.spec.image`. In-cluster `placement: incluster` rolls the operator-managed Deployment. For **external** workers, run a companion on the GPU host so Harbor tags land without a manual script:
-
-From a **freya-worker** checkout on the GPU host:
-
-```bash
-./scripts/install-worker-updater.sh --from-cr freya-gpu   # systemd --user
-# or:
-./scripts/run-worker-updater.sh --from-cr freya-gpu       # docker.sock sidecar
-```
-
-One-shot remains `./scripts/update-local-worker.sh --from-cr <name>`. Channel tips / compat: [`channels/`](../../channels/).
+**Worker image updates (GPU host):** Studio cannot restart an external URL. GitLab `deploy` patches `FreyaDiffusionWorker.spec.image`. In-cluster `placement: incluster` rolls the operator-managed Deployment. For **external** workers, `setup-local-worker.sh` installs a systemd `--user` unit (`freya-worker-updater`) that polls that CR and recreates `freya-local-worker` when `repository:tag` differs. Pass `--no-watch` to skip. Companion scripts are copied under `~/.config/freya/scripts` (or fetched from `--api-url` when Studio `curl | bash`s the setup). One-shot remains `update-local-worker --from-cr <name>`. Channel tips / compat: [`channels/`](../../channels/).
 
 ### Civitai in the UI
 
