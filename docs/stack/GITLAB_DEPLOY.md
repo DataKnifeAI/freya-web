@@ -44,7 +44,7 @@ Create/update under [Group CI/CD variables](https://gitlab.com/groups/dk-raas/dk
 
 Missing CRs fail the selective deploy job for that component (operator/Studio/worker as applicable).
 
-Studio / worker waits poll until Deployment container images include `$CI_COMMIT_TAG` (operator reconcile), then `rollout status`. External worker (`placement: external`) updates the CR desired image only; GPU host still runs freya-worker’s `update-local-worker --from-cr <name>`.
+Studio / worker waits poll until Deployment container images include `$CI_COMMIT_TAG` (operator reconcile), then `rollout status`. External worker (`placement: external`) updates the CR desired image only. On the GPU host, `install-worker-updater.sh` (systemd) or `run-worker-updater.sh` (docker.sock sidecar) polls that CR and recreates `freya-local-worker` when `repository:tag` differs. One-shot remains `update-local-worker --from-cr <name>`.
 
 ## Meta compose pins
 
