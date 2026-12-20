@@ -146,7 +146,7 @@ install_systemd_updater() {
     return 0
   fi
   ensure_updater_scripts || return 0
-  "$CONFIG_DIR/scripts/install-worker-updater.sh" --from-cr "$FROM_CR" --namespace "$CR_NS" || {
+  "$CONFIG_DIR/scripts/install-worker-updater.sh" --from-cr "$FROM_CR" --namespace "$CR_NS" --name "$NAME" || {
     echo "warn: systemd updater install failed; worker is still configured" >&2
     return 0
   }
@@ -228,47 +228,39 @@ if [[ "$SKIP_START" -eq 1 ]]; then
   exit 0
 fi
 
-if docker inspect "$NAME" >/dev/null 2>&1; then
-  echo "Removing existing container $NAME"
-  docker rm -f "$NAME" >/dev/null
-fi
+start_worker() {
+  if docker inspect "$NAME" >/dev/null 2>&1; then
+    echo "Removing existing container $NAME"
+    docker rm -f "$NAME" >/dev/null
+  fi
+  local args=(
+    run -d --name "$NAME"
+    --restart unless-stopped
+    -p "${PORT}:8091"
+    -e FREYA_MODELS_DIR=/models
+    -e FREYA_MODELS_HOST_DIR="$MODELS_DIR"
+    -e FREYA_ENGINE_KEEP_LOADED="$KEEP_LOADED"
+    -e "FREYA_WORKER_TOKEN=$TOKEN"
+    -v "${MODELS_DIR}:/models"
+  )
+  if [[ -n "$API_URL" ]]; then
+    args+=(-e "FREYA_API_URL=$API_URL")
+  fi
+  if [[ "$NO_GPU" -eq 0 ]]; then
+    args+=(--gpus all
+      -e NVIDIA_VISIBLE_DEVICES="${NVIDIA_VISIBLE_DEVICES:-all}"
+      -e NVIDIA_DRIVER_CAPABILITIES=compute,utility)
+  fi
+  args+=("$IMAGE" --port 8091 --models-dir /models)
+  echo "Starting $NAME on 0.0.0.0:${PORT} (models=$MODELS_DIR)…"
+  docker "${args[@]}"
+}
 
-ARGS=(
-  run -d --name "$NAME"
-  --restart unless-stopped
-  -p "${PORT}:8091"
-  -e FREYA_MODELS_DIR=/models
-  -e FREYA_MODELS_HOST_DIR="$MODELS_DIR"
-  -e FREYA_ENGINE_KEEP_LOADED="$KEEP_LOADED"
-  -e "FREYA_WORKER_TOKEN=$TOKEN"
-  -v "${MODELS_DIR}:/models"
-)
-
-if [[ "$NO_GPU" -eq 0 ]]; then
-  ARGS+=(--gpus all
-    -e NVIDIA_VISIBLE_DEVICES="${NVIDIA_VISIBLE_DEVICES:-all}"
-    -e NVIDIA_DRIVER_CAPABILITIES=compute,utility)
-fi
-
-ARGS+=("$IMAGE" --port 8091 --models-dir /models)
-
-echo "Starting $NAME on 0.0.0.0:${PORT} (models=$MODELS_DIR)…"
-if ! docker "${ARGS[@]}"; then
+if ! start_worker; then
   if [[ "$NO_GPU" -eq 0 ]]; then
     echo "GPU start failed — retrying without --gpus …" >&2
     NO_GPU=1
-    ARGS=(
-      run -d --name "$NAME"
-      --restart unless-stopped
-      -p "${PORT}:8091"
-      -e FREYA_MODELS_DIR=/models
-      -e FREYA_MODELS_HOST_DIR="$MODELS_DIR"
-      -e FREYA_ENGINE_KEEP_LOADED="$KEEP_LOADED"
-      -e "FREYA_WORKER_TOKEN=$TOKEN"
-      -v "${MODELS_DIR}:/models"
-      "$IMAGE" --port 8091 --models-dir /models
-    )
-    docker "${ARGS[@]}" || exit 1
+    start_worker || exit 1
   else
     exit 1
   fi

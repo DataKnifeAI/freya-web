@@ -6,6 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FROM_CR="${FREYA_WORKER_CR:-freya-gpu}"
 CR_NS="${FREYA_CR_NAMESPACE:-freya}"
+NAME="${FREYA_WORKER_CONTAINER:-freya-local-worker}"
 INTERVAL="${FREYA_WORKER_WATCH_INTERVAL:-60}"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 UNIT="$UNIT_DIR/freya-worker-updater.service"
@@ -16,6 +17,7 @@ Usage: install-worker-updater.sh [options]
 
   --from-cr NAME      FreyaDiffusionWorker name (default: freya-gpu).
   --namespace NS      Namespace (default: freya).
+  --name NAME         Docker container to roll (default: freya-local-worker).
   --interval SECONDS  Poll period (default: 60).
   --uninstall         Stop and remove the user unit.
   -h, --help          Show this help.
@@ -30,6 +32,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --from-cr) FROM_CR="${2:-freya-gpu}"; shift 2 ;;
     --namespace) CR_NS="${2:-}"; shift 2 ;;
+    --name) NAME="${2:-freya-local-worker}"; shift 2 ;;
     --interval) INTERVAL="${2:-60}"; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -56,8 +59,8 @@ fi
 
 mkdir -p "$UNIT_DIR"
 WATCH="$ROOT/scripts/watch-local-worker.sh"
-EXEC_START="$(printf '"%s" --from-cr "%s" --namespace "%s" --interval "%s"' \
-  "$WATCH" "$FROM_CR" "$CR_NS" "$INTERVAL")"
+EXEC_START="$(printf '"%s" --from-cr "%s" --namespace "%s" --name "%s" --interval "%s"' \
+  "$WATCH" "$FROM_CR" "$CR_NS" "$NAME" "$INTERVAL")"
 cat >"$UNIT" <<EOF
 [Unit]
 Description=Freya GPU worker image watcher
