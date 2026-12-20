@@ -48,7 +48,7 @@ Never put API keys in CRD string fields — only Secret references.
 
 ## Worker placement
 
-- **external** (recommended) — `status.endpoint` = `spec.externalEndpoint`; API and `FreyaModelAsset` call that URL. Run the worker on the GPU host; do not assume in-cluster `nvidia.com/gpu`. Patch `spec.image` for the desired Harbor tag; roll the container on the GPU host with freya-worker’s `update-local-worker` script `--from-cr` (Studio cannot restart the URL).
+- **external** (recommended) — `status.endpoint` = `spec.externalEndpoint`; API and `FreyaModelAsset` call that URL. Run the worker on the GPU host; do not assume in-cluster `nvidia.com/gpu`. Patch `spec.image` for the desired Harbor tag. Studio cannot restart the URL — run freya-worker’s `install-worker-updater.sh` or `run-worker-updater.sh` on the GPU host (or one-shot `update-local-worker --from-cr`).
 - **incluster** (optional) — operator creates Deployment + models PVC + Service when the cluster actually has GPUs. Changing `spec.image` reconciles the Deployment image and rolls the pod.
 
 How Studio reaches an external worker from pods:
