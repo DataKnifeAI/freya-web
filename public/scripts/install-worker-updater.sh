@@ -81,8 +81,9 @@ if command -v loginctl >/dev/null 2>&1; then
     echo "warn: loginctl enable-linger failed; user unit may stop at logout" >&2
   }
 fi
+UNIT_NAME=freya-worker-updater.service
 systemctl --user daemon-reload
-systemctl --user enable freya-worker-updater.service
-systemctl --user restart freya-worker-updater.service
+systemctl --user enable "$UNIT_NAME"
+systemctl --user restart "$UNIT_NAME"
 echo "installed $UNIT (watching $FROM_CR in $CR_NS every ${INTERVAL}s)"
-echo "logs: journalctl --user -u freya-worker-updater -f"
+echo "logs: journalctl --user -u $UNIT_NAME -f"

@@ -146,7 +146,11 @@ install_systemd_updater() {
     return 0
   fi
   ensure_updater_scripts || return 0
-  "$CONFIG_DIR/scripts/install-worker-updater.sh" --from-cr "$FROM_CR" --namespace "$CR_NS" --name "$NAME" || {
+  local installer="$CONFIG_DIR/scripts/install-worker-updater.sh"
+  "$installer" \
+    --from-cr "$FROM_CR" \
+    --namespace "$CR_NS" \
+    --name "$NAME" || {
     echo "warn: systemd updater install failed; worker is still configured" >&2
     return 0
   }
@@ -225,6 +229,7 @@ if [[ "$SKIP_START" -eq 1 ]]; then
   echo "  FREYA_WORKER_TOKEN='(from $ENV_FILE)' docker run --rm --name $NAME \\"
   echo "    -p ${PORT}:8091 -e FREYA_WORKER_TOKEN -e FREYA_MODELS_DIR=/models \\"
   echo "    -v \"${MODELS_DIR}:/models\" $IMAGE --port 8091 --models-dir /models"
+  install_systemd_updater
   exit 0
 fi
 
