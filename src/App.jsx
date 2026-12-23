@@ -48,6 +48,7 @@ import {
   pinHeadline,
   pinTriggerWord,
 } from "./pinCard.js";
+import { workerLocalCtlAvailable } from "./workerCtl.js";
 import { draftReadyForGenerate, pinBaseNotice, pinShouldSelectBase } from "./checkpointLock.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
@@ -6955,6 +6956,12 @@ export default function App() {
 
   const workerControl = async (action) => {
     if (!["start", "stop"].includes(action)) return;
+    if (!workerLocalCtlAvailable(workerStats?.runtime)) {
+      setError(
+        "Start/Stop only apply when this API host runs the worker. External GPU workers are rolled by the host updater, not Studio.",
+      );
+      return;
+    }
     setWorkerCtlBusy(true);
     setError("");
     setSavedMsg("");
@@ -13840,6 +13847,7 @@ export default function App() {
                   onSaved={(msg) => setSavedMsg(msg)}
                   onError={(msg) => setError(msg)}
                 />
+                {workerLocalCtlAvailable(workerStats?.runtime) ? (
                 <div className="worker-controls">
                   <button
                     type="button"
@@ -13860,6 +13868,12 @@ export default function App() {
                     ■ Stop
                   </button>
                 </div>
+                ) : (
+                <p className="hint">
+                  Start/Stop are for a worker on this API host. External GPU
+                  workers are rolled by the host updater, not Studio.
+                </p>
+                )}
               </div>
 
               <details className="settings-advanced">
