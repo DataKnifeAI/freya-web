@@ -49,6 +49,7 @@ import {
   pinTriggerWord,
 } from "./pinCard.js";
 import { workerLocalCtlAvailable } from "./workerCtl.js";
+import { composerBlockedByWorkspace as workspaceComposerBlocked, typedWorkspaceAnswer } from "./workspaceComposer.js";
 import { draftReadyForGenerate, pinBaseNotice, pinShouldSelectBase } from "./checkpointLock.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
@@ -8024,29 +8025,31 @@ export default function App() {
     }
 
     let extra = { ...extraIn };
-    // Custom… binds only plain composer sends — not Suggest ideas / Run session shortcuts.
+    // Typed composer send answers the open interview page. Custom… is optional.
     if (
       !extra.confirm &&
       !extra._workspaceShortcut &&
       !extra._answeredQuestionId &&
       !extra._answeredTopic &&
-      customAnswerFor &&
       text
     ) {
-      const topic = String(customAnswerFor.topic || customAnswerFor.id || "")
-        .trim()
-        .toLowerCase();
-      const draftNext = topic
-        ? markInterviewTopicAnswered(session.draft, topic)
-        : normalizeDraft(session.draft);
-      extra = {
-        ...extra,
-        _answeredQuestionId: customAnswerFor.id,
-        _answeredTopic: topic || undefined,
-        _sessionDraft: draftNext,
-      };
-      setSession((prev) => ({ ...prev, draft: draftNext }));
-      setCustomAnswerFor(null);
+      const bound = typedWorkspaceAnswer(workspaceQuestions, customAnswerFor);
+      if (bound) {
+        const topic = String(bound.topic || bound.id || "")
+          .trim()
+          .toLowerCase();
+        const draftNext = topic
+          ? markInterviewTopicAnswered(session.draft, topic)
+          : normalizeDraft(session.draft);
+        extra = {
+          ...extra,
+          _answeredQuestionId: bound.id,
+          _answeredTopic: topic || undefined,
+          _sessionDraft: draftNext,
+        };
+        setSession((prev) => ({ ...prev, draft: draftNext }));
+        setCustomAnswerFor(null);
+      }
     }
 
     const answeringWorkspace =
@@ -10238,7 +10241,13 @@ export default function App() {
   );
   const workspaceGateOpen =
     workspaceQuestions.length > 0 || (ideas.length > 0 && !selectedIdea);
-  const composerBlockedByWorkspace = workspaceGateOpen && !customAnswerFor;
+  const composerBlockedByWorkspace = workspaceComposerBlocked({
+    questions: workspaceQuestions,
+    ideas,
+    selectedIdea,
+    customAnswerFor,
+    prompt,
+  });
 
   const conversation = session.messages || [];
 
