@@ -42,6 +42,7 @@ import {
   withForkSuggestion,
 } from "./sessionFork.js";
 import { visibleSessionSetItems } from "./gallerySessionSet.js";
+import { galleryDeleteConfirmUi, galleryDeleteIdAfterPointerLeave } from "./galleryDeleteConfirm.js";
 import {
   chatPinPayload,
   mergePinFromInstalled,
@@ -2333,6 +2334,11 @@ const IconTrash = () => (
   <Svg>
     <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
     <path d="M10 11v6M14 11v6" />
+  </Svg>
+);
+const IconCheck = () => (
+  <Svg>
+    <path d="M5 12.5 10 17.5 19 7" />
   </Svg>
 );
 const IconArchive = () => (
@@ -4762,12 +4768,8 @@ export default function App() {
     const onKey = (e) => {
       if (e.key === "Escape") setConfirmGalleryDeleteId(null);
     };
-    const t = window.setTimeout(() => setConfirmGalleryDeleteId(null), 5000);
     window.addEventListener("keydown", onKey);
-    return () => {
-      window.clearTimeout(t);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [confirmGalleryDeleteId]);
 
   // Apply theme to <html data-theme>; persistence happens only on toggle,
@@ -10796,6 +10798,7 @@ export default function App() {
 
   const renderFreyaGalleryActions = (item) => {
     const id = item?.artifactId || item?.id;
+    const delUi = galleryDeleteConfirmUi(confirmGalleryDeleteId === id);
     return (
       <>
         {id ? (
@@ -10821,9 +10824,14 @@ export default function App() {
         {id ? (
           <button
             type="button"
-            className="ghost icon-btn"
-            title={confirmGalleryDeleteId === id ? "Confirm delete" : "Delete from gallery"}
-            aria-label={confirmGalleryDeleteId === id ? "Confirm delete" : "Delete from gallery"}
+            className={delUi.className}
+            title={delUi.label}
+            aria-label={delUi.label}
+            onPointerLeave={() => {
+              if (confirmGalleryDeleteId === id) {
+                setConfirmGalleryDeleteId(galleryDeleteIdAfterPointerLeave(id));
+              }
+            }}
             onClick={(e) => {
               e.stopPropagation();
               if (confirmGalleryDeleteId === id) {
@@ -10834,7 +10842,11 @@ export default function App() {
               }
             }}
           >
-            <IconTrash />
+            {delUi.icon === "check" ? (
+              <IconCheck />
+            ) : (
+              <IconTrash />
+            )}
           </button>
         ) : null}
       </>
