@@ -41,6 +41,7 @@ import {
   normalizeForkState,
   withForkSuggestion,
 } from "./sessionFork.js";
+import { visibleSessionSetItems } from "./gallerySessionSet.js";
 import {
   chatPinPayload,
   mergePinFromInstalled,
@@ -4672,6 +4673,7 @@ export default function App() {
     storedSessions?.sessions?.length ? storedSessions.sessions : [bootSession],
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmGalleryDeleteId, setConfirmGalleryDeleteId] = useState(null);
   const [archivedOpen, setArchivedOpen] = useState(() => {
     const active = storedSessions?.sessions?.find((s) => s.id === storedSessions.activeId);
     return !!active?.archived;
@@ -10117,13 +10119,6 @@ export default function App() {
 
   const deleteGalleryItem = async (id) => {
     if (!id) return;
-    if (
-      !window.confirm(
-        "Delete this generation from the gallery? This cannot be undone.",
-      )
-    ) {
-      return;
-    }
     try {
       await api(`/v1/gallery/${id}`, { method: "DELETE" });
       setGallery((prev) =>
@@ -10814,11 +10809,16 @@ export default function App() {
           <button
             type="button"
             className="ghost icon-btn"
-            title="Delete from gallery"
-            aria-label="Delete from gallery"
+            title={confirmGalleryDeleteId === id ? "Confirm delete" : "Delete from gallery"}
+            aria-label={confirmGalleryDeleteId === id ? "Confirm delete" : "Delete from gallery"}
             onClick={(e) => {
               e.stopPropagation();
-              deleteGalleryItem(id);
+              if (confirmGalleryDeleteId === id) {
+                setConfirmGalleryDeleteId(null);
+                void deleteGalleryItem(id);
+              } else {
+                setConfirmGalleryDeleteId(id);
+              }
             }}
           >
             <IconTrash />
@@ -12516,14 +12516,14 @@ export default function App() {
         </div>
       )}
 
-      {tab === "gallery" && batchResults.length > 1 && (
+      {tab === "gallery" && visibleSessionSetItems(batchResults).length > 1 && (
         <section className="salon">
           <div className="salon-head">
             <span className="t-kind">Session set</span>
             <p className="salon-sub">Select a work to inspect it. Remix loads its settings for another pass.</p>
           </div>
           <ul className="agent-gallery-list">
-            {batchResults.map((r) => (
+            {visibleSessionSetItems(batchResults).map((r) => (
               <li
                 key={r.artifactId || r.url}
                 className={`agent-gallery-tile salon-gallery-tile${
