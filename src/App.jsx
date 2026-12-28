@@ -12591,7 +12591,12 @@ export default function App() {
                     alt=""
                     onError={() => {
                       const gid = r.artifactId || r.id;
-                      if (gid) dropGalleryId(gid);
+                      if (!gid) return;
+                      setGoneGalleryIds((prev) => {
+                        const next = new Set(prev);
+                        next.add(gid);
+                        return next;
+                      });
                     }}
                   />
                 </button>
