@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   galleryDeleteConfirmUi,
   galleryDeleteIdAfterPointerLeave,
+  isGalleryGoneError,
 } from "../src/galleryDeleteConfirm.js";
 
 describe("galleryDeleteConfirmUi", () => {
@@ -20,5 +21,14 @@ describe("galleryDeleteIdAfterPointerLeave", () => {
   it("mouse leave resets confirm; touch leave keeps it armed", () => {
     assert.equal(galleryDeleteIdAfterPointerLeave("example-a", "mouse"), null);
     assert.equal(galleryDeleteIdAfterPointerLeave("example-a", "touch"), "example-a");
+  });
+});
+
+describe("isGalleryGoneError", () => {
+  it("treats not found as already gone so ghost tiles can drop", () => {
+    assert.equal(isGalleryGoneError("not found"), true);
+    assert.equal(isGalleryGoneError("Not Found"), true);
+    assert.equal(isGalleryGoneError("network error"), false);
+    assert.equal(isGalleryGoneError("Model not found on Civitai"), false);
   });
 });

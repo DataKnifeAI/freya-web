@@ -18,3 +18,9 @@ export function galleryDeleteIdAfterPointerLeave(id, pointerType) {
   if (pointerType === "touch") return id;
   return null;
 }
+
+/** Gallery DELETE 404 body. Do not match Civitai model-not-found copy. */
+export function isGalleryGoneError(message) {
+  const m = String(message || "").trim().toLowerCase();
+  return m === "not found" || m === "gallery artifact not found";
+}
