@@ -381,7 +381,7 @@ export function coerceWorkspaceGeneration(form) {
  */
 export function stripInlineDataUrls(value) {
   if (typeof value === "string") {
-    if (value.startsWith("data:") && value.length > 256) return "";
+    if (/^data:(image|video)\//i.test(value) && value.length > 256) return "";
     return value;
   }
   if (Array.isArray(value)) return value.map(stripInlineDataUrls);
