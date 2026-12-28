@@ -12585,20 +12585,7 @@ export default function App() {
                     setTab("gallery");
                   }}
                 >
-                  <MediaFigure
-                    item={r}
-                    src={r.url}
-                    alt=""
-                    onError={() => {
-                      const gid = r.artifactId || r.id;
-                      if (!gid) return;
-                      setGoneGalleryIds((prev) => {
-                        const next = new Set(prev);
-                        next.add(gid);
-                        return next;
-                      });
-                    }}
-                  />
+                  <MediaFigure item={r} src={r.url} alt="" />
                 </button>
                 <div className="agent-gallery-tile-actions">{renderFreyaGalleryActions(r)}</div>
               </li>
