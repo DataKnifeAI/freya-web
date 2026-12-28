@@ -4757,6 +4757,19 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [confirmDeleteId]);
 
+  useEffect(() => {
+    if (!confirmGalleryDeleteId) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") setConfirmGalleryDeleteId(null);
+    };
+    const t = window.setTimeout(() => setConfirmGalleryDeleteId(null), 5000);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [confirmGalleryDeleteId]);
+
   // Apply theme to <html data-theme>; persistence happens only on toggle,
   // so an unsaved preference keeps following the system.
   useEffect(() => {
