@@ -19,3 +19,13 @@ test("chat proxy waits for long local generates", () => {
   );
   assert.match(v1, /proxy_buffering\s+off/);
 });
+
+test("workspace PUT is not capped at nginx 1m", () => {
+  const v1 = conf.split("location /v1/")[1] || "";
+  const body = /client_max_body_size\s+(\d+)m/.exec(v1);
+  assert.ok(body, "location /v1/ sets client_max_body_size");
+  assert.ok(
+    Number(body[1]) >= 16,
+    `client_max_body_size ${body[1]}m is under a workspace save with images`,
+  );
+});

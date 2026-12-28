@@ -27,6 +27,7 @@ import {
   pickActiveSessionId,
   revisionFromWorkspaceResponse,
   sessionUpdatedAtMs,
+  stripInlineDataUrls,
   withClearedConversation,
   workspaceIfMatchValue,
   workspaceSaveFailureMessage,
@@ -6243,7 +6244,7 @@ export default function App() {
         headers,
         body: JSON.stringify({
           activeSessionId: activeId,
-          sessions: sessionsPayload,
+          sessions: stripInlineDataUrls(sessionsPayload),
           favorites: favoritesForPut,
           imageFavorites: imageFavoritesForPut,
           // Opaque per-user gallery/agent UI. freya-api must persist `ui` (see PR).

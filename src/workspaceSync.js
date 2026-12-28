@@ -374,6 +374,27 @@ export function coerceWorkspaceGeneration(form) {
  * caller rehydrates on revision conflict. Other failures (including 422) must
  * not be swallowed.
  */
+
+/**
+ * Drop inline data: URLs from a workspace PUT. Gallery files stay on disk
+ * via artifactIds; embedding base64 in sessions trips nginx 413 (1m default).
+ */
+export function stripInlineDataUrls(value) {
+  if (typeof value === "string") {
+    if (/^data:(image|video)\//i.test(value) && value.length > 256) return "";
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(stripInlineDataUrls);
+  if (value && typeof value === "object") {
+    const out = Array.isArray(value) ? [] : {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = stripInlineDataUrls(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 export function workspaceSaveFailureMessage(err) {
   const status = Number(err?.status);
   if (status === 412 || status === 409) return null;
