@@ -42,7 +42,7 @@ import {
   withForkSuggestion,
 } from "./sessionFork.js";
 import { visibleSessionSetItems } from "./gallerySessionSet.js";
-import { galleryDeleteConfirmUi, galleryDeleteIdAfterPointerLeave } from "./galleryDeleteConfirm.js";
+import { galleryDeleteConfirmUi, galleryDeleteIdAfterPointerLeave, isGalleryGoneError } from "./galleryDeleteConfirm.js";
 import {
   chatPinPayload,
   mergePinFromInstalled,
@@ -950,9 +950,9 @@ function CommunityMedia({ item, variant = "tile", className, alt = "" }) {
 }
 
 /** Gallery / chat media: animated gif and stills use img; MP4/WebM use video. */
-function MediaFigure({ item, src, alt, className }) {
+function MediaFigure({ item, src, alt, className, onError }) {
   if (isGifArtifact(item, src)) {
-    return <img className={className} src={src} alt={alt || ""} />;
+    return <img className={className} src={src} alt={alt || ""} onError={onError} />;
   }
   if (isVideoArtifact(item, src)) {
     return (
@@ -966,10 +966,11 @@ function MediaFigure({ item, src, alt, className }) {
         autoPlay
         preload="auto"
         aria-label={alt || "Generated video"}
+        onError={onError}
       />
     );
   }
-  return <img className={className} src={src} alt={alt || ""} />;
+  return <img className={className} src={src} alt={alt || ""} onError={onError} />;
 }
 const AUTO_ROUTER = { id: "auto", label: "Auto", short: "Auto" };
 const PLACEHOLDER_AGENT_MODELS = [AUTO_AGENT];
@@ -4680,6 +4681,7 @@ export default function App() {
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [confirmGalleryDeleteId, setConfirmGalleryDeleteId] = useState(null);
+  const [goneGalleryIds, setGoneGalleryIds] = useState(() => new Set());
   const [archivedOpen, setArchivedOpen] = useState(() => {
     const active = storedSessions?.sessions?.find((s) => s.id === storedSessions.activeId);
     return !!active?.archived;
@@ -10136,27 +10138,40 @@ export default function App() {
     setTab("gallery");
   };
 
+  const dropGalleryId = (id) => {
+    setGoneGalleryIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    setGallery((prev) =>
+      prev.filter((g) => g.id !== id && g.artifactId !== id),
+    );
+    setBatchResults((prev) => prev.filter((r) => r.artifactId !== id));
+    setResult((prev) => (prev?.artifactId === id ? null : prev));
+    setSession((prev) => ({
+      ...prev,
+      turns: (prev.turns || []).map((t) => ({
+        ...t,
+        artifactIds: (t.artifactIds || []).filter((aid) => aid !== id),
+      })),
+      messages: (prev.messages || []).map((m) => ({
+        ...m,
+        artifactIds: (m.artifactIds || []).filter((aid) => aid !== id),
+      })),
+    }));
+  };
+
   const deleteGalleryItem = async (id) => {
     if (!id) return;
     try {
       await api(`/v1/gallery/${id}`, { method: "DELETE" });
-      setGallery((prev) =>
-        prev.filter((g) => g.id !== id && g.artifactId !== id),
-      );
-      setBatchResults((prev) => prev.filter((r) => r.artifactId !== id));
-      setResult((prev) => (prev?.artifactId === id ? null : prev));
-      setSession((prev) => ({
-        ...prev,
-        turns: (prev.turns || []).map((t) => ({
-          ...t,
-          artifactIds: (t.artifactIds || []).filter((aid) => aid !== id),
-        })),
-        messages: (prev.messages || []).map((m) => ({
-          ...m,
-          artifactIds: (m.artifactIds || []).filter((aid) => aid !== id),
-        })),
-      }));
+      dropGalleryId(id);
     } catch (e) {
+      if (isGalleryGoneError(e.message)) {
+        dropGalleryId(id);
+        return;
+      }
       setError(e.message);
     }
   };
@@ -12547,14 +12562,14 @@ export default function App() {
         </div>
       )}
 
-      {tab === "gallery" && visibleSessionSetItems(batchResults).length > 1 && (
+      {tab === "gallery" && visibleSessionSetItems(batchResults, goneGalleryIds).length > 1 && (
         <section className="salon">
           <div className="salon-head">
             <span className="t-kind">Session set</span>
             <p className="salon-sub">Select a work to inspect it. Remix loads its settings for another pass.</p>
           </div>
           <ul className="agent-gallery-list">
-            {visibleSessionSetItems(batchResults).map((r) => (
+            {visibleSessionSetItems(batchResults, goneGalleryIds).map((r) => (
               <li
                 key={r.artifactId || r.url}
                 className={`agent-gallery-tile salon-gallery-tile${
@@ -12570,7 +12585,15 @@ export default function App() {
                     setTab("gallery");
                   }}
                 >
-                  <MediaFigure item={r} src={r.url} alt="" />
+                  <MediaFigure
+                    item={r}
+                    src={r.url}
+                    alt=""
+                    onError={() => {
+                      const gid = r.artifactId || r.id;
+                      if (gid) dropGalleryId(gid);
+                    }}
+                  />
                 </button>
                 <div className="agent-gallery-tile-actions">{renderFreyaGalleryActions(r)}</div>
               </li>

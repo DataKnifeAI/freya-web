@@ -15,4 +15,16 @@ describe("visibleSessionSetItems", () => {
       ["example-a"],
     );
   });
+
+  it("drops ids the server already deleted", () => {
+    const items = [
+      { artifactId: "example-a", url: "/v1/gallery/example-a/image" },
+      { artifactId: "example-gone", url: "/v1/gallery/example-gone/image" },
+    ];
+    const out = visibleSessionSetItems(items, new Set(["example-gone"]));
+    assert.deepEqual(
+      out.map((r) => r.artifactId),
+      ["example-a"],
+    );
+  });
 });
