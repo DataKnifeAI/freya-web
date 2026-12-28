@@ -12,6 +12,7 @@ import {
   mergeSessionsByUpdatedAt,
   normalizeWorkspaceUiPrefs,
   withClearedConversation,
+  stripInlineDataUrls,
 } from "../src/workspaceSync.js";
 
 const emptySession = () => ({
@@ -209,5 +210,27 @@ describe("workspace ui prefs", () => {
     const forPut = localUi;
     assert.equal(forPut.gallery.query, "example-local");
     assert.notEqual(forPut.gallery.query, serverUi.gallery.query);
+  });
+});
+
+describe("stripInlineDataUrls", () => {
+  it("drops data: image blobs and keeps artifact ids", () => {
+    const blob = "data:image/png;base64," + "A".repeat(400);
+    const sessions = [
+      exampleEntry({
+        messages: [
+          {
+            role: "assistant",
+            content: "Generated picture via local",
+            artifactIds: ["example-art-1"],
+            imageUrls: [blob],
+          },
+        ],
+      }),
+    ];
+    const out = stripInlineDataUrls(sessions);
+    assert.deepEqual(out[0].session.messages[0].artifactIds, ["example-art-1"]);
+    assert.equal(out[0].session.messages[0].imageUrls[0], "");
+    assert.ok(!JSON.stringify(out).includes("data:image"));
   });
 });
