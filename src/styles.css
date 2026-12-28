@@ -683,6 +683,10 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 }
 .composer-cost-menu .chrome-popover-list { max-height: none; }
 .icon-btn svg { display: block; }
+.icon-btn.danger-ghost {
+  color: var(--err-on-chrome);
+  border-color: color-mix(in srgb, var(--err-on-chrome) 45%, var(--chrome-line));
+}
 .icon-btn-primary { box-shadow: none; }
 /* Primary action cluster: Model + $ cost + Suggest + Send + Run on the right */
 .composer-primary-cluster {
