@@ -17,7 +17,8 @@ describe("galleryDeleteConfirmUi", () => {
 });
 
 describe("galleryDeleteIdAfterPointerLeave", () => {
-  it("leaving the armed control resets confirm", () => {
-    assert.equal(galleryDeleteIdAfterPointerLeave("example-a"), null);
+  it("mouse leave resets confirm; touch leave keeps it armed", () => {
+    assert.equal(galleryDeleteIdAfterPointerLeave("example-a", "mouse"), null);
+    assert.equal(galleryDeleteIdAfterPointerLeave("example-a", "touch"), "example-a");
   });
 });

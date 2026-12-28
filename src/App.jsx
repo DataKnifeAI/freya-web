@@ -4768,8 +4768,12 @@ export default function App() {
     const onKey = (e) => {
       if (e.key === "Escape") setConfirmGalleryDeleteId(null);
     };
+    const t = window.setTimeout(() => setConfirmGalleryDeleteId(null), 5000);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [confirmGalleryDeleteId]);
 
   // Apply theme to <html data-theme>; persistence happens only on toggle,
@@ -10827,9 +10831,11 @@ export default function App() {
             className={delUi.className}
             title={delUi.label}
             aria-label={delUi.label}
-            onPointerLeave={() => {
+            onPointerLeave={(e) => {
               if (confirmGalleryDeleteId === id) {
-                setConfirmGalleryDeleteId(galleryDeleteIdAfterPointerLeave(id));
+                setConfirmGalleryDeleteId(
+                  galleryDeleteIdAfterPointerLeave(id, e.pointerType),
+                );
               }
             }}
             onClick={(e) => {

@@ -14,6 +14,7 @@ export function galleryDeleteConfirmUi(armed) {
   };
 }
 
-export function galleryDeleteIdAfterPointerLeave(_id) {
+export function galleryDeleteIdAfterPointerLeave(id, pointerType) {
+  if (pointerType === "touch") return id;
   return null;
 }
