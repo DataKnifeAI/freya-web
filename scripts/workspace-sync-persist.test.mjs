@@ -233,4 +233,10 @@ describe("stripInlineDataUrls", () => {
     assert.equal(out[0].session.messages[0].imageUrls[0], "");
     assert.ok(!JSON.stringify(out).includes("data:image"));
   });
+
+  it("keeps a long data: chat line that is not an image URL", () => {
+    const line = "data: example notes " + "x".repeat(300);
+    const out = stripInlineDataUrls({ content: line });
+    assert.equal(out.content, line);
+  });
 });
