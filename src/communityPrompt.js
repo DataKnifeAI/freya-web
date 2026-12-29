@@ -123,3 +123,24 @@ export function communityCopyScale(lora, item, resource) {
   if (loras.length !== 1) return undefined;
   return finiteWeight(loras[0].weight);
 }
+
+
+const VAE_SKIP = new Set(["", "automatic", "none", "baked vae"]);
+
+/** Installed models/vae path for an A1111 VAE filename. */
+export function communityVaePath(assets, name) {
+  const raw = String(name || "").trim();
+  if (!raw || VAE_SKIP.has(raw.toLowerCase())) return "";
+  const want = raw.replace(/\\/g, "/").split("/").pop().toLowerCase();
+  const list = Array.isArray(assets) ? assets : [];
+  const hit = list.find((a) => {
+    const kind = String(a?.kind || a?.type || "").toLowerCase();
+    const path = String(a?.path || "").replace(/\\/g, "/");
+    if (kind && kind !== "vae" && !path.toLowerCase().startsWith("vae/")) return false;
+    const base = (path.split("/").pop() || String(a?.name || "")).toLowerCase();
+    return base === want;
+  });
+  if (!hit) return raw;
+  const path = String(hit.path || "").replace(/\\/g, "/");
+  return path.startsWith("vae/") ? path : `vae/${path.split("/").pop()}`;
+}

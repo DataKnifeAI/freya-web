@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stripA1111ResourceTags, appendMissingLoraTriggers, communityLoraScale, communityCopyScale } from "./communityPrompt.js";
+import { stripA1111ResourceTags, appendMissingLoraTriggers, communityLoraScale, communityCopyScale, communityVaePath } from "./communityPrompt.js";
 
 test("stripA1111ResourceTags drops lora tags", () => {
   const out = stripA1111ResourceTags(
@@ -147,4 +147,16 @@ test("communityCopyScale matches a singular modelVersionId", () => {
     },
   );
   assert.equal(scale, 0.8);
+});
+
+test("communityVaePath matches an installed VAE file", () => {
+  const path = communityVaePath(
+    [{ kind: "vae", path: "vae/example-sdxl.vae.safetensors", name: "example-sdxl" }],
+    "example-sdxl.vae.safetensors",
+  );
+  assert.equal(path, "vae/example-sdxl.vae.safetensors");
+});
+
+test("communityVaePath skips Automatic", () => {
+  assert.equal(communityVaePath([{ kind: "vae", path: "vae/example.safetensors" }], "Automatic"), "");
 });
