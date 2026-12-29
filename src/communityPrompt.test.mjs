@@ -103,3 +103,12 @@ test("communityCopyScale does not take a lone LoRA weight from a different versi
   );
   assert.equal(scale, undefined);
 });
+
+test("communityCopyScale prefers an explicit resource weight", () => {
+  const scale = communityCopyScale(
+    { name: "Example Character | Illustrious", path: "loras/example.safetensors", versionId: 1001 },
+    { modelVersionId: 1001, resources: [] },
+    { weight: 0.8 },
+  );
+  assert.equal(scale, 0.8);
+});
