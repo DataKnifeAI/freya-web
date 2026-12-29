@@ -55,7 +55,7 @@ import {
 import { workerLocalCtlAvailable } from "./workerCtl.js";
 import { composerBlockedByWorkspace as workspaceComposerBlocked, typedWorkspaceAnswer } from "./workspaceComposer.js";
 import { draftReadyForGenerate, pinBaseNotice, pinShouldSelectBase } from "./checkpointLock.js";
-import { appendMissingLoraTriggers, communityLoraScale, stripA1111ResourceTags } from "./communityPrompt.js";
+import { appendMissingLoraTriggers, communityCopyScale, stripA1111ResourceTags } from "./communityPrompt.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -10733,7 +10733,7 @@ export default function App() {
     const freshPins = [];
     for (const lora of lorasToPin) {
       const resource = postResourceForLora(lora, postResources);
-      const scale = communityLoraScale(lora, item) ?? loraScaleDefault(lora, {}, resource?.weight);
+      const scale = communityCopyScale(lora, item, resource) ?? loraScaleDefault(lora, { scale: resource?.weight });
       const merged = mergePinFromInstalled(lora, lora, galleryContext);
       freshPins.push({
         id: lora.id,
