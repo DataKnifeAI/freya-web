@@ -10737,9 +10737,16 @@ export default function App() {
         ...lora,
         versionId: lora.versionId ?? lora.modelVersionId ?? galleryContext?.modelVersionId ?? galleryContext?.versionId,
       };
+      const galleryVersion = galleryContext?.modelVersionId ?? galleryContext?.versionId;
+      const imageVersion = item.modelVersionId ?? galleryVersion;
       const imageForScale = {
         ...item,
-        modelVersionId: item.modelVersionId ?? galleryContext?.modelVersionId ?? galleryContext?.versionId,
+        modelVersionId: imageVersion,
+        modelVersionIds: item.modelVersionIds?.length
+          ? item.modelVersionIds
+          : imageVersion != null
+            ? [imageVersion]
+            : [],
       };
       const scale =
         communityCopyScale(pinForScale, imageForScale, resource) ??

@@ -130,3 +130,21 @@ test("communityCopyScale uses gallery versionId when the installed row has none"
   );
   assert.equal(scale, 0.8);
 });
+
+test("communityCopyScale matches a singular modelVersionId", () => {
+  const scale = communityCopyScale(
+    {
+      name: "Example Character | Illustrious",
+      path: "loras/example-character-illustrious.safetensors",
+      versionId: 1001,
+    },
+    {
+      modelVersionId: 1001,
+      resources: [
+        { name: "exchar_tt_2", type: "lora", weight: 0.8 },
+        { name: "example-checkpoint", type: "model" },
+      ],
+    },
+  );
+  assert.equal(scale, 0.8);
+});
