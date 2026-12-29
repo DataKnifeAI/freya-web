@@ -28,10 +28,10 @@ test("appendMissingLoraTriggers does not duplicate activation", () => {
 
 test("communityLoraScale uses the post LoRA weight when the filename does not match the catalog name", () => {
   const scale = communityLoraScale(
-    { name: "Example Character (Illustrious)", path: "loras/example-char.safetensors" },
+    { name: "Example Character (Illustrious)", path: "loras/example-char-000010.safetensors" },
     {
       resources: [
-        { name: "example_char_v2", type: "lora", weight: 0.8 },
+        { name: "example_char_2", type: "lora", weight: 0.8 },
         { name: "example-checkpoint", type: "model" },
       ],
     },
@@ -51,6 +51,14 @@ test("communityLoraScale does not prefix-match a longer unrelated stem", () => {
   const scale = communityLoraScale(
     { name: "Vanilla Ice", path: "loras/vanillaice.safetensors" },
     { resources: [{ name: "vanilla", type: "lora", weight: 0.4 }] },
+  );
+  assert.equal(scale, undefined);
+});
+
+test("communityLoraScale keeps v2 and v3 distinct", () => {
+  const scale = communityLoraScale(
+    { name: "Example Character v3", path: "loras/example_char_v3.safetensors" },
+    { resources: [{ name: "example_char_v2", type: "lora", weight: 0.8 }] },
   );
   assert.equal(scale, undefined);
 });

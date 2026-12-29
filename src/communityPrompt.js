@@ -49,8 +49,9 @@ function resourceLooksLikeLora(resource) {
 function alnumCore(s) {
   return String(s || "")
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, "")
-    .replace(/v?\d+$/g, "");
+    .replace(/-0+\d+$/g, "")
+    .replace(/_\d+$/g, "")
+    .replace(/[^a-z0-9]/g, "");
 }
 
 function fileStem(path) {
