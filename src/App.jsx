@@ -10733,7 +10733,24 @@ export default function App() {
     const freshPins = [];
     for (const lora of lorasToPin) {
       const resource = postResourceForLora(lora, postResources);
-      const scale = communityCopyScale(lora, item, resource) ?? loraScaleDefault(lora, { scale: resource?.weight });
+      const pinForScale = {
+        ...lora,
+        versionId: lora.versionId ?? lora.modelVersionId ?? galleryContext?.modelVersionId ?? galleryContext?.versionId,
+      };
+      const galleryVersion = galleryContext?.modelVersionId ?? galleryContext?.versionId;
+      const imageVersion = item.modelVersionId ?? galleryVersion;
+      const imageForScale = {
+        ...item,
+        modelVersionId: imageVersion,
+        modelVersionIds: item.modelVersionIds?.length
+          ? item.modelVersionIds
+          : imageVersion != null
+            ? [imageVersion]
+            : [],
+      };
+      const scale =
+        communityCopyScale(pinForScale, imageForScale, resource) ??
+        loraScaleDefault(pinForScale, { scale: resource?.weight });
       const merged = mergePinFromInstalled(lora, lora, galleryContext);
       freshPins.push({
         id: lora.id,
@@ -10747,7 +10764,7 @@ export default function App() {
         baseModel: lora.baseModel || null,
         path: lora.path || null,
         versionId:
-          positiveId(resource?.modelVersionId ?? lora.versionId) ?? lora.versionId ?? null,
+          positiveId(resource?.modelVersionId ?? pinForScale.versionId ?? lora.versionId) ?? pinForScale.versionId ?? lora.versionId ?? null,
         modelId: positiveId(resource?.modelId ?? lora.modelId) ?? lora.modelId ?? null,
         scale,
       });
