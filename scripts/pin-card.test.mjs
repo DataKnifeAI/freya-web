@@ -8,6 +8,7 @@ import {
   pinFallbackTriggers,
   pinHeadline,
   pinTriggerList,
+  pinActivationToken,
   pinTriggerWord,
 } from "../src/pinCard.js";
 
@@ -169,4 +170,34 @@ test("mergePinsKeepTrigger restores triggerWord after remix drops it", () => {
   const merged = mergePinsKeepTrigger(applied, previous);
   assert.equal(merged[0].triggerWord, "examplechar");
   assert.equal(merged[0].name, EXAMPLE_PIN.name);
+});
+
+test("pinActivationToken is the first trainedWord slot token, not the catalog headline", () => {
+  assert.equal(
+    pinActivationToken({
+      name: "Example Character | Illustrious",
+      trainedWords: ["examplechar, grey skin, leotard"],
+    }),
+    "examplechar",
+  );
+});
+
+test("mergePinFromInstalled prefers catalog trainedWords over headline fallback", () => {
+  const merged = mergePinFromInstalled(
+    { name: "Example Character | Illustrious", path: "loras/example.safetensors" },
+    { path: "loras/example.safetensors" },
+    { trainedWords: ["examplechar, grey skin, leotard"] },
+  );
+  assert.equal(merged.triggerWord, "examplechar");
+  assert.equal(merged.triggerWord.includes("Illustrious"), false);
+});
+
+test("chatPinPayload sends the activation token, not the headline fallback", () => {
+  const body = chatPinPayload({
+    name: "Example Character | Illustrious",
+    path: "loras/example.safetensors",
+    trainedWords: ["examplechar, grey skin"],
+    triggerWord: "Example Character, Illustrious",
+  });
+  assert.equal(body.triggerWord, "examplechar");
 });

@@ -57,6 +57,23 @@ export function pinTriggerWord(item) {
   return "";
 }
 
+/** First activation token (trainedWords slot / || / comma), not catalog headline. */
+export function pinActivationToken(item) {
+  const listed = pinTriggerWord({
+    triggerWord: null,
+    trainedWords: item?.trainedWords,
+  });
+  const fromTrained = listed.split("||")[0].split(",")[0].trim();
+  if (fromTrained) return fromTrained;
+  const raw = pinTriggerWord(item);
+  const first = raw.split("||")[0].split(",")[0].trim();
+  const fallback = pinFallbackTriggers(item);
+  if (first && !fallback.some((word) => word.toLowerCase() === first.toLowerCase())) {
+    return first;
+  }
+  return fromTrained;
+}
+
 export function pinFallbackTriggers(pin) {
   if (pinIsStyleOrLandscape(pin)) return [];
   const out = [];
@@ -114,8 +131,12 @@ export function mergePinFromInstalled(item, installed, catalog) {
     kind: live.kind || item?.kind || null,
     trainedWords,
   };
-  const listed = pinTriggerWord(live) || pinTriggerWord(overlay) || pinTriggerWord(item);
-  merged.triggerWord = listed || pinFallbackTriggers(merged).join(", ") || null;
+  merged.triggerWord =
+    pinActivationToken(merged) ||
+    pinActivationToken(overlay) ||
+    pinActivationToken(item) ||
+    pinFallbackTriggers(merged).join(", ") ||
+    null;
   return merged;
 }
 
@@ -141,7 +162,7 @@ export function chatPinPayload(pin) {
     baseModel: pin?.baseModel || undefined,
     versionId: pin?.versionId ?? undefined,
     modelId: pin?.modelId ?? pin?.civitaiModelId ?? undefined,
-    triggerWord: pin?.triggerWord || undefined,
+    triggerWord: pinActivationToken(pin) || undefined,
     subject: subject || undefined,
     modelType: pin?.modelType || undefined,
     kind: pin?.kind || pin?.modelType || undefined,
