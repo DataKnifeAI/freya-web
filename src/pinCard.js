@@ -57,6 +57,29 @@ export function pinTriggerWord(item) {
   return "";
 }
 
+/** First activation token (trainedWords slot / || / comma), not catalog headline. */
+function firstSlotToken(raw) {
+  return String(raw || "").split("||")[0].split(",")[0].trim();
+}
+
+function isHeadlineFallbackToken(item, token) {
+  const t = String(token || "").toLowerCase();
+  if (!t) return true;
+  return pinFallbackTriggers(item).some((word) => word.toLowerCase() === t);
+}
+
+/** First activation token. User triggerWord wins unless it is the catalog headline. */
+export function pinActivationToken(item) {
+  const fromUser = firstSlotToken(item?.triggerWord);
+  if (fromUser && !isHeadlineFallbackToken(item, fromUser)) return fromUser;
+  const words = Array.isArray(item?.trainedWords) ? item.trainedWords : [];
+  for (const w of words) {
+    const token = firstSlotToken(w);
+    if (token && !isHeadlineFallbackToken(item, token)) return token;
+  }
+  return "";
+}
+
 export function pinFallbackTriggers(pin) {
   if (pinIsStyleOrLandscape(pin)) return [];
   const out = [];
@@ -114,8 +137,12 @@ export function mergePinFromInstalled(item, installed, catalog) {
     kind: live.kind || item?.kind || null,
     trainedWords,
   };
-  const listed = pinTriggerWord(live) || pinTriggerWord(overlay) || pinTriggerWord(item);
-  merged.triggerWord = listed || pinFallbackTriggers(merged).join(", ") || null;
+  merged.triggerWord =
+    pinActivationToken(merged) ||
+    pinActivationToken(overlay) ||
+    pinActivationToken(item) ||
+    pinFallbackTriggers(merged).join(", ") ||
+    null;
   return merged;
 }
 
@@ -141,7 +168,7 @@ export function chatPinPayload(pin) {
     baseModel: pin?.baseModel || undefined,
     versionId: pin?.versionId ?? undefined,
     modelId: pin?.modelId ?? pin?.civitaiModelId ?? undefined,
-    triggerWord: pin?.triggerWord || undefined,
+    triggerWord: pinActivationToken(pin) || pin?.triggerWord || undefined,
     subject: subject || undefined,
     modelType: pin?.modelType || undefined,
     kind: pin?.kind || pin?.modelType || undefined,

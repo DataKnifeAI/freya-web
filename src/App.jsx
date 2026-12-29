@@ -47,6 +47,7 @@ import {
   chatPinPayload,
   mergePinFromInstalled,
   mergePinsKeepTrigger,
+  pinActivationToken,
   pinFallbackTriggers,
   pinHeadline,
   pinTriggerWord,
@@ -6669,6 +6670,8 @@ export default function App() {
       modelId: modelId ?? null,
       modelVersionId,
       name: item.name || "This model",
+      triggerWord: item.triggerWord || null,
+      trainedWords: item.trainedWords || null,
     });
   };
 
@@ -10731,12 +10734,14 @@ export default function App() {
     for (const lora of lorasToPin) {
       const resource = postResourceForLora(lora, postResources);
       const scale = communityLoraScale(lora, item) ?? loraScaleDefault(lora, {}, resource?.weight);
+      const merged = mergePinFromInstalled(lora, lora, galleryContext);
       freshPins.push({
         id: lora.id,
         name: lora.name,
         modelType: lora.modelType || lora.kind || "LORA",
         downloadUrl: lora.downloadUrl,
-        triggerWord: pinTriggerWord(lora) || pinFallbackTriggers(lora).join(", ") || null,
+        triggerWord: pinActivationToken(merged) || pinFallbackTriggers(merged).join(", ") || null,
+        trainedWords: merged.trainedWords || lora.trainedWords || null,
         subject: lora.subject || null,
         kind: lora.kind || null,
         baseModel: lora.baseModel || null,
