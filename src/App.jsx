@@ -11036,8 +11036,8 @@ export default function App() {
         <button
           type="button"
           className="ghost icon-btn"
-          title="Clear the composer, then fill prompt, negative prompt, and generation meta"
-          aria-label="Copy input"
+          title="Copy generation metadata: prompt, negative, sampler, steps, CFG, seed"
+          aria-label="Copy generation metadata"
           onClick={(e) => {
             e.stopPropagation();
             void copyImageInput(item);
