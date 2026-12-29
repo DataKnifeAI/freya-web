@@ -88,3 +88,38 @@ export function communityLoraScale(lora, item) {
   if (n <= 0 || n > 2) return undefined;
   return n;
 }
+
+
+function pinVersionId(lora) {
+  const v = lora?.versionId ?? lora?.modelVersionId;
+  return v == null || v === "" ? "" : String(v);
+}
+
+function itemVersionIds(item) {
+  const ids = [];
+  if (item?.modelVersionId != null && item.modelVersionId !== "") ids.push(String(item.modelVersionId));
+  for (const id of item?.modelVersionIds || []) {
+    if (id != null && id !== "") ids.push(String(id));
+  }
+  return ids;
+}
+
+function finiteWeight(w) {
+  if (w == null || w === "") return undefined;
+  const n = Number(w);
+  if (!Number.isFinite(n) || n <= 0 || n > 2) return undefined;
+  return n;
+}
+
+/** Copy uses the post weight even when the worker file is the catalog title. */
+export function communityCopyScale(lora, item, resource) {
+  const matched = communityLoraScale(lora, item);
+  if (matched != null) return matched;
+  const fromResource = finiteWeight(resource?.weight);
+  if (fromResource != null) return fromResource;
+  const vid = pinVersionId(lora);
+  if (!vid || !itemVersionIds(item).includes(vid)) return undefined;
+  const loras = Array.isArray(item?.resources) ? item.resources.filter(resourceLooksLikeLora) : [];
+  if (loras.length !== 1) return undefined;
+  return finiteWeight(loras[0].weight);
+}

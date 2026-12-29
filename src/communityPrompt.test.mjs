@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stripA1111ResourceTags, appendMissingLoraTriggers, communityLoraScale } from "./communityPrompt.js";
+import { stripA1111ResourceTags, appendMissingLoraTriggers, communityLoraScale, communityCopyScale } from "./communityPrompt.js";
 
 test("stripA1111ResourceTags drops lora tags", () => {
   const out = stripA1111ResourceTags(
@@ -67,6 +67,39 @@ test("communityLoraScale keeps _2 and _3 file versions distinct", () => {
   const scale = communityLoraScale(
     { name: "Example Character 3", path: "loras/example_char_3.safetensors" },
     { resources: [{ name: "example_char_2", type: "lora", weight: 0.8 }] },
+  );
+  assert.equal(scale, undefined);
+});
+
+test("communityCopyScale uses the post LoRA weight when the worker filename is the catalog title", () => {
+  const scale = communityCopyScale(
+    {
+      name: "Example Character | Illustrious",
+      path: "loras/example-character-illustrious.safetensors",
+      versionId: 1001,
+    },
+    {
+      modelVersionId: 1001,
+      resources: [
+        { name: "exchar_tt_2", type: "lora", weight: 0.8 },
+        { name: "example-checkpoint", type: "model" },
+      ],
+    },
+  );
+  assert.equal(scale, 0.8);
+});
+
+test("communityCopyScale does not take a lone LoRA weight from a different version", () => {
+  const scale = communityCopyScale(
+    {
+      name: "Example Character | Illustrious",
+      path: "loras/example-character-illustrious.safetensors",
+      versionId: 1001,
+    },
+    {
+      modelVersionId: 2002,
+      resources: [{ name: "otherstyle", type: "lora", weight: 0.35 }],
+    },
   );
   assert.equal(scale, undefined);
 });
