@@ -10733,7 +10733,17 @@ export default function App() {
     const freshPins = [];
     for (const lora of lorasToPin) {
       const resource = postResourceForLora(lora, postResources);
-      const scale = communityCopyScale(lora, item, resource) ?? loraScaleDefault(lora, { scale: resource?.weight });
+      const pinForScale = {
+        ...lora,
+        versionId: lora.versionId ?? lora.modelVersionId ?? galleryContext?.modelVersionId ?? galleryContext?.versionId,
+      };
+      const imageForScale = {
+        ...item,
+        modelVersionId: item.modelVersionId ?? galleryContext?.modelVersionId ?? galleryContext?.versionId,
+      };
+      const scale =
+        communityCopyScale(pinForScale, imageForScale, resource) ??
+        loraScaleDefault(lora, { scale: resource?.weight });
       const merged = mergePinFromInstalled(lora, lora, galleryContext);
       freshPins.push({
         id: lora.id,
