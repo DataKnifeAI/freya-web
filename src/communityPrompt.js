@@ -64,10 +64,7 @@ function resourceMatchesPin(resource, lora) {
   const r = alnumCore(resource?.name);
   if (!r || r.length < 6) return false;
   const pathCore = alnumCore(fileStem(lora?.path));
-  if (pathCore.length >= 6 && (pathCore === r || pathCore.startsWith(r) || r.startsWith(pathCore))) {
-    return true;
-  }
-  return false;
+  return pathCore.length >= 6 && pathCore === r;
 }
 
 /** Weight from the community post when the A1111 filename is not the catalog title. */

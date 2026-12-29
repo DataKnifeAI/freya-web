@@ -46,3 +46,11 @@ test("communityLoraScale does not use an unrelated single LoRA weight", () => {
   );
   assert.equal(scale, undefined);
 });
+
+test("communityLoraScale does not prefix-match a longer unrelated stem", () => {
+  const scale = communityLoraScale(
+    { name: "Vanilla Ice", path: "loras/vanillaice.safetensors" },
+    { resources: [{ name: "vanilla", type: "lora", weight: 0.4 }] },
+  );
+  assert.equal(scale, undefined);
+});
