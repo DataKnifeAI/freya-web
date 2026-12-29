@@ -144,3 +144,28 @@ export function communityVaePath(assets, name) {
   const path = String(hit.path || "").replace(/\\/g, "/");
   return path.startsWith("vae/") ? path : `vae/${path.split("/").pop()}`;
 }
+
+
+/** A1111 After Detailer block from a community image. */
+export function communityAdetailer(item) {
+  if (item?.adetailer && typeof item.adetailer === "object" && item.adetailer.model) {
+    return item.adetailer;
+  }
+  const meta = item?.meta && typeof item.meta === "object" ? item.meta : item || {};
+  const model = String(meta["ADetailer model"] || meta.adetailerModel || "").trim();
+  if (!model || model.toLowerCase() === "none") return null;
+  const num = (v, d) => {
+    if (v == null || v === "") return d;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : d;
+  };
+  return {
+    model,
+    confidence: num(meta["ADetailer confidence"] ?? meta.adetailerConfidence, 0.3),
+    denoising: num(meta["ADetailer denoising strength"] ?? meta.adetailerDenoisingStrength, 0.4),
+    maskBlur: num(meta["ADetailer mask blur"] ?? meta.adetailerMaskBlur, 4),
+    dilate: num(meta["ADetailer dilate erode"] ?? meta.adetailerDilateErode, 4),
+    padding: num(meta["ADetailer inpaint padding"] ?? meta.adetailerInpaintPadding, 32),
+    onlyMasked: String(meta["ADetailer inpaint only masked"] ?? meta.adetailerInpaintOnlyMasked ?? "true").toLowerCase() !== "false",
+  };
+}

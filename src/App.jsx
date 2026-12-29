@@ -55,7 +55,7 @@ import {
 import { workerLocalCtlAvailable } from "./workerCtl.js";
 import { composerBlockedByWorkspace as workspaceComposerBlocked, typedWorkspaceAnswer } from "./workspaceComposer.js";
 import { draftReadyForGenerate, pinBaseNotice, pinShouldSelectBase } from "./checkpointLock.js";
-import { appendMissingLoraTriggers, communityCopyScale, communityVaePath, stripA1111ResourceTags } from "./communityPrompt.js";
+import { appendMissingLoraTriggers, communityAdetailer, communityCopyScale, communityVaePath, stripA1111ResourceTags } from "./communityPrompt.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -1328,6 +1328,7 @@ const BLANK_GEN_META = {
   seed: "",
   size: "",
   vae: "",
+  adetailer: null,
   quantity: 1,
   source: "",
   sourceLabel: "",
@@ -5509,6 +5510,7 @@ export default function App() {
       clipSkipApplied: s.clipSkipApplied ?? null,
       enhance: s.enhance || "",
       vae: s.vae || "",
+      adetailer: s.adetailer || null,
     };
     genMetaDirtyRef.current = false;
     genMetaRef.current = next;
@@ -5539,6 +5541,7 @@ export default function App() {
       quantity: num(form.quantity) || 1,
       enhance: form.enhance === "off" ? "off" : null,
       vae: form.vae || null,
+      adetailer: form.adetailer || null,
     };
     if (extra.source) body.source = extra.source;
     if (extra.sourceLabel) body.sourceLabel = extra.sourceLabel;
@@ -10642,6 +10645,7 @@ export default function App() {
     const seed = metaField(item, "seed");
     const size = metaField(item, "size");
     const vae = communityVaePath(installedAssets, metaField(item, "vae") || item?.vae);
+    const adetailer = communityAdetailer(item);
     const hasAnything = [prompt, negative, sampler, steps, cfg, clipSkip, seed, size, vae].some(
       (value) => value !== "" && value != null,
     );
@@ -10667,6 +10671,7 @@ export default function App() {
       seed,
       size: size ? String(size) : "",
       vae,
+      adetailer,
       negativePrompt: negative,
       enhance: "off",
       source: "gallery",
@@ -12906,6 +12911,21 @@ export default function App() {
                 placeholder="checkpoint"
                 value={genMeta.vae || ""}
                 onChange={(e) => patchGenMeta({ vae: e.target.value })}
+                onBlur={() => void flushGenMeta()}
+              />
+            </label>
+            <label>
+              Face detail
+              <input
+                placeholder="off"
+                value={genMeta.adetailer?.model || ""}
+                onChange={(e) =>
+                  patchGenMeta({
+                    adetailer: e.target.value
+                      ? { ...(genMeta.adetailer || { denoising: 0.4 }), model: e.target.value }
+                      : null,
+                  })
+                }
                 onBlur={() => void flushGenMeta()}
               />
             </label>
