@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { stripA1111ResourceTags, appendMissingLoraTriggers } from "./communityPrompt.js";
+
+test("stripA1111ResourceTags drops lora tags", () => {
+  const out = stripA1111ResourceTags(
+    "masterpiece, <lora:Raven_TT_ILLUS-000010:0.8> , rav1, 1girl",
+  );
+  assert.equal(out.includes("<lora:"), false);
+  assert.match(out, /rav1/);
+});
+
+test("appendMissingLoraTriggers adds only the activation token", () => {
+  const out = appendMissingLoraTriggers("1girl, solo, grey skin", [
+    { triggerWord: "examplechar, grey skin, leotard, boots" },
+  ]);
+  assert.match(out, /examplechar/);
+  assert.equal(out.includes("leotard"), false);
+});
+
+test("appendMissingLoraTriggers does not duplicate activation", () => {
+  const out = appendMissingLoraTriggers("rav1, 1girl, solo", [
+    { triggerWord: "rav1, grey skin, leotard" },
+  ]);
+  assert.equal((out.match(/rav1/g) || []).length, 1);
+  assert.equal(out.includes("leotard"), false);
+});
