@@ -46,20 +46,37 @@ function resourceLooksLikeLora(resource) {
   return t.includes("lora") || t === "locon" || t === "lycoris" || t === "lyco" || t === "dora";
 }
 
+function alnumCore(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/v?\d+$/g, "");
+}
+
+function fileStem(path) {
+  return String(path || "")
+    .split(/[\\\\/]/)
+    .pop()
+    .replace(/\.[^.]+$/, "");
+}
+
+function resourceMatchesPin(resource, lora) {
+  const r = alnumCore(resource?.name);
+  if (!r || r.length < 6) return false;
+  const pathCore = alnumCore(fileStem(lora?.path));
+  if (pathCore.length >= 6 && (pathCore === r || pathCore.startsWith(r) || r.startsWith(pathCore))) {
+    return true;
+  }
+  return false;
+}
+
 /** Weight from the community post when the A1111 filename is not the catalog title. */
 export function communityLoraScale(lora, item) {
   const resources = Array.isArray(item?.resources) ? item.resources.filter(resourceLooksLikeLora) : [];
-  const wantName = String(lora?.name || "").toLowerCase();
-  const wantPath = String(lora?.path || "").toLowerCase();
-  const named = resources.find((r) => {
-    const n = String(r?.name || "").toLowerCase();
-    if (!n) return false;
-    if (wantName && (wantName.includes(n) || n.includes(wantName))) return true;
-    if (wantPath && wantPath.includes(n.replace(/_/g, "-"))) return true;
-    return false;
-  });
-  const pick = named || (resources.length === 1 ? resources[0] : null);
+  const pick = resources.find((r) => resourceMatchesPin(r, lora));
   const w = pick?.weight;
   if (w == null || w === "" || Number.isNaN(Number(w))) return undefined;
-  return Number(w);
+  const n = Number(w);
+  if (n <= 0 || n > 2) return undefined;
+  return n;
 }

@@ -38,3 +38,11 @@ test("communityLoraScale uses the post LoRA weight when the filename does not ma
   );
   assert.equal(scale, 0.8);
 });
+
+test("communityLoraScale does not use an unrelated single LoRA weight", () => {
+  const scale = communityLoraScale(
+    { name: "Example Character (Illustrious)", path: "loras/example-char.safetensors" },
+    { resources: [{ name: "otherstyle", type: "lora", weight: 0.35 }] },
+  );
+  assert.equal(scale, undefined);
+});
