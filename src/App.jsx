@@ -55,7 +55,7 @@ import {
 import { workerLocalCtlAvailable } from "./workerCtl.js";
 import { composerBlockedByWorkspace as workspaceComposerBlocked, typedWorkspaceAnswer } from "./workspaceComposer.js";
 import { draftReadyForGenerate, pinBaseNotice, pinShouldSelectBase } from "./checkpointLock.js";
-import { appendMissingLoraTriggers, communityCopyScale, stripA1111ResourceTags } from "./communityPrompt.js";
+import { appendMissingLoraTriggers, communityCopyScale, communityVaePath, stripA1111ResourceTags } from "./communityPrompt.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -1327,6 +1327,7 @@ const BLANK_GEN_META = {
   negativePrompt: "",
   seed: "",
   size: "",
+  vae: "",
   quantity: 1,
   source: "",
   sourceLabel: "",
@@ -4443,6 +4444,7 @@ export default function App() {
     cfg: "",
     steps: "",
     clipSkip: "",
+    vae: "",
     negativePrompt: "",
     seed: "",
     size: "",
@@ -5506,6 +5508,7 @@ export default function App() {
       samplerNote: s.samplerNote || "",
       clipSkipApplied: s.clipSkipApplied ?? null,
       enhance: s.enhance || "",
+      vae: s.vae || "",
     };
     genMetaDirtyRef.current = false;
     genMetaRef.current = next;
@@ -5535,6 +5538,7 @@ export default function App() {
       size: form.size || null,
       quantity: num(form.quantity) || 1,
       enhance: form.enhance === "off" ? "off" : null,
+      vae: form.vae || null,
     };
     if (extra.source) body.source = extra.source;
     if (extra.sourceLabel) body.sourceLabel = extra.sourceLabel;
@@ -10637,7 +10641,8 @@ export default function App() {
     const clipSkip = metaField(item, "clipSkip");
     const seed = metaField(item, "seed");
     const size = metaField(item, "size");
-    const hasAnything = [prompt, negative, sampler, steps, cfg, clipSkip, seed, size].some(
+    const vae = communityVaePath(installedAssets, metaField(item, "vae") || item?.vae);
+    const hasAnything = [prompt, negative, sampler, steps, cfg, clipSkip, seed, size, vae].some(
       (value) => value !== "" && value != null,
     );
     if (!hasAnything && !item?.checkpoint) {
@@ -10661,6 +10666,7 @@ export default function App() {
       clipSkip,
       seed,
       size: size ? String(size) : "",
+      vae,
       negativePrompt: negative,
       enhance: "off",
       source: "gallery",
@@ -12891,6 +12897,15 @@ export default function App() {
                 placeholder="1024x1024"
                 value={genMeta.size}
                 onChange={(e) => patchGenMeta({ size: e.target.value })}
+                onBlur={() => void flushGenMeta()}
+              />
+            </label>
+            <label>
+              VAE
+              <input
+                placeholder="checkpoint"
+                value={genMeta.vae || ""}
+                onChange={(e) => patchGenMeta({ vae: e.target.value })}
                 onBlur={() => void flushGenMeta()}
               />
             </label>
