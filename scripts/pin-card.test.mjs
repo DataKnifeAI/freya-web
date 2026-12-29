@@ -212,3 +212,12 @@ test("pinActivationToken keeps a user-set activation over trainedWords", () => {
     "customact",
   );
 });
+
+test("chatPinPayload keeps a stored fallback triggerWord when there is no activation", () => {
+  const body = chatPinPayload({
+    name: "Example Character | Illustrious",
+    path: "loras/example.safetensors",
+    triggerWord: "Example Character, Illustrious",
+  });
+  assert.equal(body.triggerWord, "Example Character, Illustrious");
+});

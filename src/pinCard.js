@@ -168,7 +168,7 @@ export function chatPinPayload(pin) {
     baseModel: pin?.baseModel || undefined,
     versionId: pin?.versionId ?? undefined,
     modelId: pin?.modelId ?? pin?.civitaiModelId ?? undefined,
-    triggerWord: pinActivationToken(pin) || undefined,
+    triggerWord: pinActivationToken(pin) || pin.triggerWord || undefined,
     subject: subject || undefined,
     modelType: pin?.modelType || undefined,
     kind: pin?.kind || pin?.modelType || undefined,
