@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stripA1111ResourceTags, appendMissingLoraTriggers } from "./communityPrompt.js";
+import { stripA1111ResourceTags, appendMissingLoraTriggers, communityLoraScale } from "./communityPrompt.js";
 
 test("stripA1111ResourceTags drops lora tags", () => {
   const out = stripA1111ResourceTags(
@@ -24,4 +24,17 @@ test("appendMissingLoraTriggers does not duplicate activation", () => {
   ]);
   assert.equal((out.match(/rav1/g) || []).length, 1);
   assert.equal(out.includes("leotard"), false);
+});
+
+test("communityLoraScale uses the post LoRA weight when the filename does not match the catalog name", () => {
+  const scale = communityLoraScale(
+    { name: "Example Character (Illustrious)", path: "loras/example-char.safetensors" },
+    {
+      resources: [
+        { name: "example_char_v2", type: "lora", weight: 0.8 },
+        { name: "example-checkpoint", type: "model" },
+      ],
+    },
+  );
+  assert.equal(scale, 0.8);
 });

@@ -39,3 +39,27 @@ export function appendMissingLoraTriggers(prompt, loras) {
   if (!add.length) return next;
   return next ? `${next}, ${add.join(", ")}` : add.join(", ");
 }
+
+
+function resourceLooksLikeLora(resource) {
+  const t = String(resource?.type || resource?.modelType || "").toLowerCase();
+  return t.includes("lora") || t === "locon" || t === "lycoris" || t === "lyco" || t === "dora";
+}
+
+/** Weight from the community post when the A1111 filename is not the catalog title. */
+export function communityLoraScale(lora, item) {
+  const resources = Array.isArray(item?.resources) ? item.resources.filter(resourceLooksLikeLora) : [];
+  const wantName = String(lora?.name || "").toLowerCase();
+  const wantPath = String(lora?.path || "").toLowerCase();
+  const named = resources.find((r) => {
+    const n = String(r?.name || "").toLowerCase();
+    if (!n) return false;
+    if (wantName && (wantName.includes(n) || n.includes(wantName))) return true;
+    if (wantPath && wantPath.includes(n.replace(/_/g, "-"))) return true;
+    return false;
+  });
+  const pick = named || (resources.length === 1 ? resources[0] : null);
+  const w = pick?.weight;
+  if (w == null || w === "" || Number.isNaN(Number(w))) return undefined;
+  return Number(w);
+}
