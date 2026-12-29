@@ -58,20 +58,26 @@ export function pinTriggerWord(item) {
 }
 
 /** First activation token (trainedWords slot / || / comma), not catalog headline. */
+function firstSlotToken(raw) {
+  return String(raw || "").split("||")[0].split(",")[0].trim();
+}
+
+function isHeadlineFallbackToken(item, token) {
+  const t = String(token || "").toLowerCase();
+  if (!t) return true;
+  return pinFallbackTriggers(item).some((word) => word.toLowerCase() === t);
+}
+
+/** First activation token. User triggerWord wins unless it is the catalog headline. */
 export function pinActivationToken(item) {
-  const listed = pinTriggerWord({
-    triggerWord: null,
-    trainedWords: item?.trainedWords,
-  });
-  const fromTrained = listed.split("||")[0].split(",")[0].trim();
-  if (fromTrained) return fromTrained;
-  const raw = pinTriggerWord(item);
-  const first = raw.split("||")[0].split(",")[0].trim();
-  const fallback = pinFallbackTriggers(item);
-  if (first && !fallback.some((word) => word.toLowerCase() === first.toLowerCase())) {
-    return first;
+  const fromUser = firstSlotToken(item?.triggerWord);
+  if (fromUser && !isHeadlineFallbackToken(item, fromUser)) return fromUser;
+  const words = Array.isArray(item?.trainedWords) ? item.trainedWords : [];
+  for (const w of words) {
+    const token = firstSlotToken(w);
+    if (token && !isHeadlineFallbackToken(item, token)) return token;
   }
-  return fromTrained;
+  return "";
 }
 
 export function pinFallbackTriggers(pin) {

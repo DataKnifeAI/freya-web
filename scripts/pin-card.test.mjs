@@ -201,3 +201,14 @@ test("chatPinPayload sends the activation token, not the headline fallback", () 
   });
   assert.equal(body.triggerWord, "examplechar");
 });
+
+test("pinActivationToken keeps a user-set activation over trainedWords", () => {
+  assert.equal(
+    pinActivationToken({
+      name: "Example Character | Illustrious",
+      triggerWord: "customact",
+      trainedWords: ["examplechar, grey skin"],
+    }),
+    "customact",
+  );
+});

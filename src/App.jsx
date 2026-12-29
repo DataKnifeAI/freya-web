@@ -10740,7 +10740,7 @@ export default function App() {
         name: lora.name,
         modelType: lora.modelType || lora.kind || "LORA",
         downloadUrl: lora.downloadUrl,
-        triggerWord: pinActivationToken(merged) || null,
+        triggerWord: pinActivationToken(merged) || pinFallbackTriggers(merged).join(", ") || null,
         trainedWords: merged.trainedWords || lora.trainedWords || null,
         subject: lora.subject || null,
         kind: lora.kind || null,
