@@ -39,3 +39,52 @@ export function appendMissingLoraTriggers(prompt, loras) {
   if (!add.length) return next;
   return next ? `${next}, ${add.join(", ")}` : add.join(", ");
 }
+
+
+function resourceLooksLikeLora(resource) {
+  const t = String(resource?.type || resource?.modelType || "").toLowerCase();
+  return t.includes("lora") || t === "locon" || t === "lycoris" || t === "lyco" || t === "dora";
+}
+
+function alnum(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function fileStem(path) {
+  return String(path || "")
+    .split(/[\\/]/)
+    .pop()
+    .replace(/\.[^.]+$/, "");
+}
+
+function stripEpoch(stem) {
+  return String(stem || "").replace(/-0+\d+$/i, "");
+}
+
+function stripSlot(name) {
+  return String(name || "").replace(/_\d+$/, "");
+}
+
+function resourceMatchesPin(resource, lora) {
+  const name = String(resource?.name || "");
+  const stem = fileStem(lora?.path);
+  const r = alnum(name);
+  const p = alnum(stem);
+  if (r.length >= 6 && p.length >= 6 && r === p) return true;
+  const pEpoch = alnum(stripEpoch(stem));
+  const rSlot = alnum(stripSlot(name));
+  return pEpoch.length >= 6 && rSlot.length >= 6 && pEpoch === rSlot && pEpoch !== p;
+}
+
+/** Weight from the community post when the A1111 filename is not the catalog title. */
+export function communityLoraScale(lora, item) {
+  const resources = Array.isArray(item?.resources) ? item.resources.filter(resourceLooksLikeLora) : [];
+  const pick = resources.find((r) => resourceMatchesPin(r, lora));
+  const w = pick?.weight;
+  if (w == null || w === "" || Number.isNaN(Number(w))) return undefined;
+  const n = Number(w);
+  if (n <= 0 || n > 2) return undefined;
+  return n;
+}

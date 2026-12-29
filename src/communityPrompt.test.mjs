@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stripA1111ResourceTags, appendMissingLoraTriggers } from "./communityPrompt.js";
+import { stripA1111ResourceTags, appendMissingLoraTriggers, communityLoraScale } from "./communityPrompt.js";
 
 test("stripA1111ResourceTags drops lora tags", () => {
   const out = stripA1111ResourceTags(
@@ -24,4 +24,49 @@ test("appendMissingLoraTriggers does not duplicate activation", () => {
   ]);
   assert.equal((out.match(/rav1/g) || []).length, 1);
   assert.equal(out.includes("leotard"), false);
+});
+
+test("communityLoraScale uses the post LoRA weight when the filename does not match the catalog name", () => {
+  const scale = communityLoraScale(
+    { name: "Example Character (Illustrious)", path: "loras/example-char-000010.safetensors" },
+    {
+      resources: [
+        { name: "example_char_2", type: "lora", weight: 0.8 },
+        { name: "example-checkpoint", type: "model" },
+      ],
+    },
+  );
+  assert.equal(scale, 0.8);
+});
+
+test("communityLoraScale does not use an unrelated single LoRA weight", () => {
+  const scale = communityLoraScale(
+    { name: "Example Character (Illustrious)", path: "loras/example-char.safetensors" },
+    { resources: [{ name: "otherstyle", type: "lora", weight: 0.35 }] },
+  );
+  assert.equal(scale, undefined);
+});
+
+test("communityLoraScale does not prefix-match a longer unrelated stem", () => {
+  const scale = communityLoraScale(
+    { name: "Vanilla Ice", path: "loras/vanillaice.safetensors" },
+    { resources: [{ name: "vanilla", type: "lora", weight: 0.4 }] },
+  );
+  assert.equal(scale, undefined);
+});
+
+test("communityLoraScale keeps v2 and v3 distinct", () => {
+  const scale = communityLoraScale(
+    { name: "Example Character v3", path: "loras/example_char_v3.safetensors" },
+    { resources: [{ name: "example_char_v2", type: "lora", weight: 0.8 }] },
+  );
+  assert.equal(scale, undefined);
+});
+
+test("communityLoraScale keeps _2 and _3 file versions distinct", () => {
+  const scale = communityLoraScale(
+    { name: "Example Character 3", path: "loras/example_char_3.safetensors" },
+    { resources: [{ name: "example_char_2", type: "lora", weight: 0.8 }] },
+  );
+  assert.equal(scale, undefined);
 });
