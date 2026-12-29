@@ -12058,8 +12058,7 @@ export default function App() {
                       disabled={busy || primaryLocked}
                       title="Refine the last generated image using chat context"
                       onClick={() => {
-                        const hint = "make it ";
-                        setPrompt((prev) => (prev.trim() ? prev : hint));
+                        void submitChat("another one", { confirm: true });
                       }}
                     >
                       Refine last image
