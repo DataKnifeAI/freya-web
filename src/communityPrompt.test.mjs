@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stripA1111ResourceTags, appendMissingLoraTriggers, communityLoraScale, communityCopyScale, communityVaePath } from "./communityPrompt.js";
+import { stripA1111ResourceTags, appendMissingLoraTriggers, communityLoraScale, communityCopyScale, communityVaePath, communityAdetailer } from "./communityPrompt.js";
 
 test("stripA1111ResourceTags drops lora tags", () => {
   const out = stripA1111ResourceTags(
@@ -159,4 +159,20 @@ test("communityVaePath matches an installed VAE file", () => {
 
 test("communityVaePath skips Automatic", () => {
   assert.equal(communityVaePath([{ kind: "vae", path: "vae/example.safetensors" }], "Automatic"), "");
+});
+
+test("communityAdetailer reads A1111 face keys", () => {
+  const got = communityAdetailer({
+    meta: {
+      "ADetailer model": "face_yolov8n.pt",
+      "ADetailer denoising strength": "0.4",
+      "ADetailer confidence": "0.3",
+    },
+  });
+  assert.equal(got.model, "face_yolov8n.pt");
+  assert.equal(got.denoising, 0.4);
+});
+
+test("communityAdetailer skips None", () => {
+  assert.equal(communityAdetailer({ meta: { "ADetailer model": "None" } }), null);
 });
