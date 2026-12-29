@@ -54,6 +54,7 @@ import {
 import { workerLocalCtlAvailable } from "./workerCtl.js";
 import { composerBlockedByWorkspace as workspaceComposerBlocked, typedWorkspaceAnswer } from "./workspaceComposer.js";
 import { draftReadyForGenerate, pinBaseNotice, pinShouldSelectBase } from "./checkpointLock.js";
+import { appendMissingLoraTriggers, stripA1111ResourceTags } from "./communityPrompt.js";
 
 const AUTOMATION_MODES = ["plan", "auto", "yolo"];
 const AUTOMATION_LABELS = { plan: "Plan", auto: "Auto", yolo: "YOLO" };
@@ -3786,18 +3787,6 @@ function postResourceForLora(lora, postResources) {
 }
 
 /** Append trigger tokens for pinned LoRAs when they are not already in the prompt. */
-function appendMissingLoraTriggers(prompt, loras) {
-  let next = String(prompt || "").trim();
-  const lower = next.toLowerCase();
-  const add = [];
-  for (const lora of loras || []) {
-    const tw = String(lora?.triggerWord || "").trim();
-    if (!tw || lower.includes(tw.toLowerCase())) continue;
-    add.push(tw);
-  }
-  if (!add.length) return next;
-  return `${next}, ${add.join(", ")}`;
-}
 
 /** Gallery opened for a model — pin that LoRA when it is already on the worker. */
 function installedGalleryContextLora(ctx, installed) {
@@ -10637,7 +10626,7 @@ export default function App() {
   /** Copy clears the composer first, then fills prompt, negative, meta, base, and installed LoRA pins. */
   const copyImageInput = async (item) => {
     await resetReproductionInputs({ quiet: true });
-    const prompt = String(item?.prompt || "").trim();
+    const prompt = stripA1111ResourceTags(String(item?.prompt || "").trim());
     const negative = String(item?.negativePrompt || item?.negative || "").trim();
     const sampler = metaField(item, "sampler");
     const steps = metaField(item, "steps");
