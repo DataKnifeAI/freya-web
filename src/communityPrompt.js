@@ -46,26 +46,36 @@ function resourceLooksLikeLora(resource) {
   return t.includes("lora") || t === "locon" || t === "lycoris" || t === "lyco" || t === "dora";
 }
 
-function alnumCore(s) {
+function alnum(s) {
   return String(s || "")
     .toLowerCase()
-    .replace(/-0+\d+$/g, "")
-    .replace(/_\d+$/g, "")
     .replace(/[^a-z0-9]/g, "");
 }
 
 function fileStem(path) {
   return String(path || "")
-    .split(/[\\\\/]/)
+    .split(/[\\/]/)
     .pop()
     .replace(/\.[^.]+$/, "");
 }
 
+function stripEpoch(stem) {
+  return String(stem || "").replace(/-0+\d+$/i, "");
+}
+
+function stripSlot(name) {
+  return String(name || "").replace(/_\d+$/, "");
+}
+
 function resourceMatchesPin(resource, lora) {
-  const r = alnumCore(resource?.name);
-  if (!r || r.length < 6) return false;
-  const pathCore = alnumCore(fileStem(lora?.path));
-  return pathCore.length >= 6 && pathCore === r;
+  const name = String(resource?.name || "");
+  const stem = fileStem(lora?.path);
+  const r = alnum(name);
+  const p = alnum(stem);
+  if (r.length >= 6 && p.length >= 6 && r === p) return true;
+  const pEpoch = alnum(stripEpoch(stem));
+  const rSlot = alnum(stripSlot(name));
+  return pEpoch.length >= 6 && rSlot.length >= 6 && pEpoch === rSlot && pEpoch !== p;
 }
 
 /** Weight from the community post when the A1111 filename is not the catalog title. */

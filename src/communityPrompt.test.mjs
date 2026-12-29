@@ -62,3 +62,11 @@ test("communityLoraScale keeps v2 and v3 distinct", () => {
   );
   assert.equal(scale, undefined);
 });
+
+test("communityLoraScale keeps _2 and _3 file versions distinct", () => {
+  const scale = communityLoraScale(
+    { name: "Example Character 3", path: "loras/example_char_3.safetensors" },
+    { resources: [{ name: "example_char_2", type: "lora", weight: 0.8 }] },
+  );
+  assert.equal(scale, undefined);
+});
