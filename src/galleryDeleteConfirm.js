@@ -21,16 +21,16 @@ export function galleryDeleteIdAfterPointerLeave(id, pointerType) {
 
 /** Session list: same control, check when armed. Archive is not danger. */
 export function sessionActionConfirmUi(kind, armed) {
-  if (kind === "archive") {
+  if (kind === "delete") {
     if (armed) {
-      return { icon: "check", label: "Confirm archive", className: "ghost icon-btn" };
+      return { icon: "check", label: "Confirm delete", className: "ghost icon-btn danger-ghost" };
     }
-    return { icon: "archive", label: "Archive session", className: "ghost icon-btn" };
+    return { icon: "trash", label: "Delete session", className: "ghost icon-btn danger-ghost" };
   }
   if (armed) {
-    return { icon: "check", label: "Confirm delete", className: "ghost icon-btn danger-ghost" };
+    return { icon: "check", label: "Confirm archive", className: "ghost icon-btn" };
   }
-  return { icon: "trash", label: "Delete session", className: "ghost icon-btn danger-ghost" };
+  return { icon: "archive", label: "Archive session", className: "ghost icon-btn" };
 }
 
 /** Gallery DELETE 404 body. Do not match Civitai model-not-found copy. */
