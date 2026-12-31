@@ -49,7 +49,7 @@ import {
   CIVITAI_SEARCH_LIMIT_MAX,
   CIVITAI_SEARCH_LIMIT_MIN,
   clampCivitaiSearchLimit,
-} from "./civitaiSearchLimit.js";
+} from "./civitaiSearchLimit.mjs";
 import {
   chatPinPayload,
   mergePinFromInstalled,

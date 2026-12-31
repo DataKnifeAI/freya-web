@@ -5,7 +5,7 @@ import {
   CIVITAI_SEARCH_LIMIT_MAX,
   CIVITAI_SEARCH_LIMIT_MIN,
   clampCivitaiSearchLimit,
-} from "../src/civitaiSearchLimit.js";
+} from "../src/civitaiSearchLimit.mjs";
 
 describe("clampCivitaiSearchLimit", () => {
   it("floors below 100 and caps at 1000", () => {
