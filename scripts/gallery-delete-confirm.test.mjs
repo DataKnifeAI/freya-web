@@ -4,7 +4,26 @@ import {
   galleryDeleteConfirmUi,
   galleryDeleteIdAfterPointerLeave,
   isGalleryGoneError,
+  sessionActionConfirmUi,
 } from "../src/galleryDeleteConfirm.js";
+
+describe("sessionActionConfirmUi", () => {
+  it("archive and delete swap to check when armed", () => {
+    const idleA = sessionActionConfirmUi("archive", false);
+    assert.equal(idleA.icon, "archive");
+    assert.equal(idleA.label, "Archive session");
+    const armedA = sessionActionConfirmUi("archive", true);
+    assert.equal(armedA.icon, "check");
+    assert.equal(armedA.label, "Confirm archive");
+    assert.equal(armedA.className.includes("danger-ghost"), false);
+    const idleD = sessionActionConfirmUi("delete", false);
+    assert.equal(idleD.icon, "trash");
+    const armedD = sessionActionConfirmUi("delete", true);
+    assert.equal(armedD.icon, "check");
+    assert.equal(armedD.label, "Confirm delete");
+    assert.equal(armedD.className.includes("danger-ghost"), true);
+  });
+});
 
 describe("galleryDeleteConfirmUi", () => {
   it("idle trash becomes check when armed", () => {
