@@ -42,7 +42,7 @@ import {
   withForkSuggestion,
 } from "./sessionFork.js";
 import { visibleSessionSetItems } from "./gallerySessionSet.js";
-import { galleryDeleteConfirmUi, galleryDeleteIdAfterPointerLeave, isGalleryGoneError } from "./galleryDeleteConfirm.js";
+import { galleryDeleteConfirmUi, galleryDeleteIdAfterPointerLeave, isGalleryGoneError, sessionActionConfirmUi } from "./galleryDeleteConfirm.js";
 import {
   chatPinPayload,
   mergePinFromInstalled,
@@ -1502,14 +1502,16 @@ function SessionRow({
   imageCount,
   active,
   archived,
-  confirming,
+  armedKind,
   onOpen,
   onArchive,
   onUnarchive,
-  onAskDelete,
-  onConfirmDelete,
-  onCancelDelete,
+  onDelete,
+  onActionLeave,
+  onCancelArmed,
 }) {
+  const archiveUi = sessionActionConfirmUi("archive", armedKind === "archive");
+  const deleteUi = sessionActionConfirmUi("delete", armedKind === "delete");
   return (
     <li className={`session-row${active ? " is-active" : ""}`}>
       <button
@@ -1519,7 +1521,7 @@ function SessionRow({
         className={`session-item${active ? " active" : ""}`}
         title={tooltip || title}
         onClick={() => {
-          onCancelDelete();
+          onCancelArmed();
           onOpen();
         }}
       >
@@ -1536,62 +1538,45 @@ function SessionRow({
           )}
         </span>
       </button>
-      <div className={`session-row-actions${confirming ? " is-confirm" : ""}`}>
-        {confirming ? (
-          <>
-            <button
-              type="button"
-              className="ghost danger-ghost session-confirm"
-              title="Delete this session"
-              aria-label="Confirm delete"
-              onClick={onConfirmDelete}
-            >
-              Delete?
-            </button>
-            <button
-              type="button"
-              className="ghost session-confirm"
-              title="Cancel"
-              aria-label="Cancel delete"
-              onClick={onCancelDelete}
-            >
-              No
-            </button>
-          </>
+      <div className="session-row-actions">
+        {archived ? (
+          <button
+            type="button"
+            className="ghost icon-btn"
+            title="Unarchive"
+            aria-label="Unarchive session"
+            onClick={onUnarchive}
+          >
+            <IconUnarchive />
+          </button>
         ) : (
-          <>
-            {archived ? (
-              <button
-                type="button"
-                className="ghost icon-btn"
-                title="Unarchive"
-                aria-label="Unarchive session"
-                onClick={onUnarchive}
-              >
-                <IconUnarchive />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="ghost icon-btn"
-                title="Archive"
-                aria-label="Archive session"
-                onClick={onArchive}
-              >
-                <IconArchive />
-              </button>
-            )}
-            <button
-              type="button"
-              className="ghost danger-ghost icon-btn"
-              title="Delete"
-              aria-label="Delete session"
-              onClick={onAskDelete}
-            >
-              <IconTrash />
-            </button>
-          </>
+          <button
+            type="button"
+            className={archiveUi.className}
+            title={archiveUi.label}
+            aria-label={archiveUi.label}
+            onPointerLeave={(e) => onActionLeave("archive", e.pointerType)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onArchive();
+            }}
+          >
+            {archiveUi.icon === "check" ? <IconCheck /> : <IconArchive />}
+          </button>
         )}
+        <button
+          type="button"
+          className={deleteUi.className}
+          title={deleteUi.label}
+          aria-label={deleteUi.label}
+          onPointerLeave={(e) => onActionLeave("delete", e.pointerType)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}
+        >
+          {deleteUi.icon === "check" ? <IconCheck /> : <IconTrash />}
+        </button>
       </div>
     </li>
   );
@@ -4676,7 +4661,7 @@ export default function App() {
   const [sessions, setSessions] = useState(() =>
     storedSessions?.sessions?.length ? storedSessions.sessions : [bootSession],
   );
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmSession, setConfirmSession] = useState(null);
   const [confirmGalleryDeleteId, setConfirmGalleryDeleteId] = useState(null);
   const [goneGalleryIds, setGoneGalleryIds] = useState(() => new Set());
   const [archivedOpen, setArchivedOpen] = useState(() => {
@@ -4754,13 +4739,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!confirmDeleteId) return;
+    if (!confirmSession) return;
     const onKey = (e) => {
-      if (e.key === "Escape") setConfirmDeleteId(null);
+      if (e.key === "Escape") setConfirmSession(null);
     };
+    const t = window.setTimeout(() => setConfirmSession(null), 5000);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [confirmDeleteId]);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [confirmSession]);
 
   useEffect(() => {
     if (!confirmGalleryDeleteId) return;
@@ -4918,7 +4907,7 @@ export default function App() {
   };
 
   const startNewSession = () => {
-    setConfirmDeleteId(null);
+    setConfirmSession(null);
     const snap = snapshotCurrent();
     const blank = blankSessionEntry();
     const list = [blank, ...upsertSessionList(snap).filter((s) => s.id !== blank.id)];
@@ -5029,7 +5018,7 @@ export default function App() {
       return;
     }
     if (choiceId !== "new-chat") return;
-    setConfirmDeleteId(null);
+    setConfirmSession(null);
     const settings = carrySettings({
       generateBackend,
       automationMode,
@@ -5081,7 +5070,7 @@ export default function App() {
     if (!id || id === activeSessionId) return;
     const target = sessionsRef.current.find((s) => s.id === id);
     if (!target) return;
-    setConfirmDeleteId(null);
+    setConfirmSession(null);
     const snap = snapshotCurrent();
     const list = upsertSessionList(snap);
     persistAll(id, list);
@@ -5103,7 +5092,7 @@ export default function App() {
   /** Hide from the active list. Session record stays in localStorage. */
   const setSessionArchived = (id, archived) => {
     if (!id) return;
-    setConfirmDeleteId(null);
+    setConfirmSession(null);
     const now = new Date().toISOString();
     const currentId = activeIdRef.current;
     let list = sessionsRef.current;
@@ -5142,7 +5131,7 @@ export default function App() {
   /** Drop the session record only. Gallery images stay; they are not owned by the session. */
   const deleteSession = (id) => {
     if (!id) return;
-    setConfirmDeleteId(null);
+    setConfirmSession(null);
     pendingDeletedSessionIdsRef.current.add(id);
     pendingArchivedSessionIdsRef.current.delete(id);
     const currentId = activeIdRef.current;
@@ -11727,12 +11716,32 @@ export default function App() {
                       createdAt={s.createdAt}
                       imageCount={sessionImageCount(active ? { ...s, session, results: batchResults, result } : s)}
                       active={active}
-                      confirming={confirmDeleteId === s.id}
+                      armedKind={
+                        confirmSession?.id === s.id ? confirmSession.kind : null
+                      }
                       onOpen={() => switchSession(s.id)}
-                      onArchive={() => setSessionArchived(s.id, true)}
-                      onAskDelete={() => setConfirmDeleteId(s.id)}
-                      onConfirmDelete={() => deleteSession(s.id)}
-                      onCancelDelete={() => setConfirmDeleteId((cur) => (cur === s.id ? null : cur))}
+                      onArchive={() => {
+                        if (confirmSession?.id === s.id && confirmSession?.kind === "archive") {
+                          setSessionArchived(s.id, true);
+                        } else {
+                          setConfirmSession({ id: s.id, kind: "archive" });
+                        }
+                      }}
+                      onDelete={() => {
+                        if (confirmSession?.id === s.id && confirmSession?.kind === "delete") {
+                          deleteSession(s.id);
+                        } else {
+                          setConfirmSession({ id: s.id, kind: "delete" });
+                        }
+                      }}
+                      onActionLeave={(kind, pointerType) => {
+                        if (confirmSession?.id !== s.id || confirmSession?.kind !== kind) return;
+                        const next = galleryDeleteIdAfterPointerLeave(s.id, pointerType);
+                        setConfirmSession(next ? { id: next, kind } : null);
+                      }}
+                      onCancelArmed={() =>
+                        setConfirmSession((cur) => (cur?.id === s.id ? null : cur))
+                      }
                     />
                   );
                 })
@@ -11779,13 +11788,26 @@ export default function App() {
                           )}
                           active={active}
                           archived
-                          confirming={confirmDeleteId === s.id}
+                          armedKind={
+                            confirmSession?.id === s.id ? confirmSession.kind : null
+                          }
                           onOpen={() => switchSession(s.id)}
                           onUnarchive={() => setSessionArchived(s.id, false)}
-                          onAskDelete={() => setConfirmDeleteId(s.id)}
-                          onConfirmDelete={() => deleteSession(s.id)}
-                          onCancelDelete={() =>
-                            setConfirmDeleteId((cur) => (cur === s.id ? null : cur))
+                          onArchive={() => {}}
+                          onDelete={() => {
+                            if (confirmSession?.id === s.id && confirmSession?.kind === "delete") {
+                              deleteSession(s.id);
+                            } else {
+                              setConfirmSession({ id: s.id, kind: "delete" });
+                            }
+                          }}
+                          onActionLeave={(kind, pointerType) => {
+                            if (confirmSession?.id !== s.id || confirmSession?.kind !== kind) return;
+                            const next = galleryDeleteIdAfterPointerLeave(s.id, pointerType);
+                            setConfirmSession(next ? { id: next, kind } : null);
+                          }}
+                          onCancelArmed={() =>
+                            setConfirmSession((cur) => (cur?.id === s.id ? null : cur))
                           }
                         />
                       );
