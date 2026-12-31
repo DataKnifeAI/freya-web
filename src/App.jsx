@@ -307,7 +307,11 @@ function readCivitaiSearchLimit() {
     if (raw == null || raw === "") return CIVITAI_SEARCH_LIMIT_DEFAULT;
     const clamped = clampCivitaiSearchLimit(raw);
     if (String(clamped) !== String(raw).trim()) {
-      localStorage.setItem(CIVITAI_SEARCH_LIMIT_KEY, String(clamped));
+      try {
+        localStorage.setItem(CIVITAI_SEARCH_LIMIT_KEY, String(clamped));
+      } catch {
+        /* quota / private mode — still use the clamped value */
+      }
     }
     return clamped;
   } catch {
