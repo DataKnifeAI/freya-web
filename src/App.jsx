@@ -44,6 +44,13 @@ import {
 import { visibleSessionSetItems } from "./gallerySessionSet.js";
 import { galleryDeleteConfirmUi, galleryDeleteIdAfterPointerLeave, isGalleryGoneError, sessionActionConfirmUi } from "./galleryDeleteConfirm.js";
 import {
+  CIVITAI_SEARCH_LIMIT_DEFAULT,
+  CIVITAI_SEARCH_LIMIT_KEY,
+  CIVITAI_SEARCH_LIMIT_MAX,
+  CIVITAI_SEARCH_LIMIT_MIN,
+  clampCivitaiSearchLimit,
+} from "./civitaiSearchLimit.mjs";
+import {
   chatPinPayload,
   mergePinFromInstalled,
   mergePinsKeepTrigger,
@@ -293,20 +300,20 @@ const CIVITAI_SEARCH_DEBOUNCE_MS = 350;
 const CIVITAI_SEARCH_TYPES = "LORA,LoCon,DoRA,Checkpoint,TextualInversion,VAE";
 /** Page size for Agent → Search infinite scroll (cap is freya.civitaiSearchLimit). */
 const CIVITAI_SEARCH_PAGE_SIZE = 20;
-const CIVITAI_SEARCH_LIMIT_KEY = "freya.civitaiSearchLimit";
-const CIVITAI_SEARCH_LIMIT_DEFAULT = 100;
-const CIVITAI_SEARCH_LIMIT_MIN = 1;
-const CIVITAI_SEARCH_LIMIT_MAX = 100;
 
 function readCivitaiSearchLimit() {
   try {
-    const n = Number(localStorage.getItem(CIVITAI_SEARCH_LIMIT_KEY));
-    if (Number.isFinite(n)) {
-      return Math.min(
-        CIVITAI_SEARCH_LIMIT_MAX,
-        Math.max(CIVITAI_SEARCH_LIMIT_MIN, Math.round(n)),
-      );
+    const raw = localStorage.getItem(CIVITAI_SEARCH_LIMIT_KEY);
+    if (raw == null || raw === "") return CIVITAI_SEARCH_LIMIT_DEFAULT;
+    const clamped = clampCivitaiSearchLimit(raw);
+    if (String(clamped) !== String(raw).trim()) {
+      try {
+        localStorage.setItem(CIVITAI_SEARCH_LIMIT_KEY, String(clamped));
+      } catch {
+        /* quota / private mode — still use the clamped value */
+      }
     }
+    return clamped;
   } catch {
     /* ignore */
   }
@@ -314,10 +321,7 @@ function readCivitaiSearchLimit() {
 }
 
 function persistCivitaiSearchLimit(n) {
-  const clamped = Math.min(
-    CIVITAI_SEARCH_LIMIT_MAX,
-    Math.max(CIVITAI_SEARCH_LIMIT_MIN, Math.round(Number(n) || CIVITAI_SEARCH_LIMIT_DEFAULT)),
-  );
+  const clamped = clampCivitaiSearchLimit(n);
   try {
     localStorage.setItem(CIVITAI_SEARCH_LIMIT_KEY, String(clamped));
   } catch {
@@ -9711,10 +9715,7 @@ export default function App() {
     )
       .map((s) => String(s || "").trim())
       .filter(Boolean);
-    const cap = Math.min(
-      CIVITAI_SEARCH_LIMIT_MAX,
-      Math.max(CIVITAI_SEARCH_LIMIT_MIN, Number(opts.limit ?? civitaiSearchLimit) || CIVITAI_SEARCH_LIMIT_DEFAULT),
-    );
+    const cap = clampCivitaiSearchLimit(opts.limit ?? civitaiSearchLimit);
     const key = opts.key || civitaiSearchKey;
 
     if (!q) {
@@ -14282,7 +14283,7 @@ export default function App() {
             />
           </label>
           <p className="hint" style={{ marginTop: "-0.35rem" }}>
-            Agent → Search stops loading after this many results (1–100, default 100). Stored as{" "}
+            Agent → Search stops loading after this many results (100–1000, default 100). Stored as{" "}
             <code>{CIVITAI_SEARCH_LIMIT_KEY}</code>.
           </p>
 
