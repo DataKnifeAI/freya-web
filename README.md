@@ -77,7 +77,7 @@ Published image name: **`library/freya-web`** (Harbor). Operator pins Studio `ui
 
 ## Guidelines
 
-Freya is a tool: you supply keys and hardware, and you are liable for prompts and outputs. Third-party terms (OpenRouter, Civitai, Hugging Face) still apply. The in-app **Guidelines** tab is authoritative for operators of an instance.
+Freya is a tool: you supply keys and hardware, and you are liable for prompts and outputs. Third-party terms (OpenRouter, Civitai, Hugging Face, **and each model file’s license**) still apply. Civitai is used through their **public API** (your key) — not scraping. Community prompts are not republished in this tree. Tag **roles** for the local classifier: [freya-tags](https://github.com/DataKnifeAI/freya-tags). The in-app **Guidelines** tab is authoritative for operators of an instance.
 
 ## License
 

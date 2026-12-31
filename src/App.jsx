@@ -258,6 +258,10 @@ function GuidelinesBody({ compact = false }) {
         each provider’s terms, privacy, and content rules for any keys you configure and any
         prompts or assets you send or download:
       </p>
+      <p>
+        Civitai is accessed through their public API with your key. Each downloaded model file
+        has its own license. This instance is intended for adults.
+      </p>
       <ul className="guidelines-policy-list">
         <li>
           <strong>OpenRouter</strong> — <PolicyLinkRow links={POLICY_LINKS.openrouter} />

@@ -24,3 +24,7 @@ Freya’s light **request router** classifies each chat/run/generate ask the way
 Settings defaults (all **Auto**): Agent `openrouter/auto`, Image `auto` → Flux NL default, Router `auto` → a light instruct model. Pinned models always win over router suggestions.
 
 Automation north star: user provides intent (and optionally API keys); Freya installs LoRAs and generates without folder clicking.
+
+### Prompt assembly (local stills)
+
+Pinned LoRA **activation** is the first `trainedWords` token (not the whole author dump). Covering-pin generate fetches ~12 community posts for that `modelVersionId` via Civitai’s API (`withMeta=true`) and ranks tags against the **user line** (lift + classifier). Anatomy comes from matching posts when Show NSFW is on — not a Freya body list. Checkpoints usually have empty `trainedWords`. Tag **roles** (what a tag is for) are meant to be pulled from [freya-tags](https://github.com/DataKnifeAI/freya-tags) `dist/freya-tags.json`. Do not scrape Civitai HTML or commit community prompts.
