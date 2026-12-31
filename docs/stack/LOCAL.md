@@ -144,9 +144,11 @@ Worker health/stats:
 
 - Search/Suggest returns installable types (LoRA, LoCon, DoRA, Checkpoint, TextualInversion, VAE) with thumbnails and type badges — not LoRA-only.
 - **Pin** = session-scoped (current generate). **★ Favorite** = persistent library in `localStorage`.
-- Click a card for details (previews, triggers, base model, related checkpoints).
+- Click a card for details (previews, **activation** = first `trainedWords` token, base model, related checkpoints). Author dumps after that comma are default look, not extra triggers.
 - Install / pin forward `baseModel` (+ `versionId` / `modelType`) to the worker; generate sends `path` + `baseModel` so the API can select a matching active base.
-- API: `GET /v1/civitai/search`, `GET /v1/civitai/models/{id}`, `POST /v1/civitai/install`.
+- Covering-pin **generate** also `GET`s community images for that version (`withMeta=true`, official API). Ranked tags merge into the stamped prompt. Adult **words** in those prompts (`nude` / `naked` / …) select the adult slice; Civitai `nsfwLevel` alone is not enough. First page is popularity-shaped — explicit anatomy is not guaranteed.
+- Show NSFW / uncensored gates **local** adult generate only. Cloud is unchanged.
+- API: `GET /v1/civitai/search`, `GET /v1/civitai/models/{id}`, `GET /v1/civitai/images`, `POST /v1/civitai/install`. No HTML scrape (including unofficial mirrors).
 
 ### Intent router (picture / gif / video / chat)
 
