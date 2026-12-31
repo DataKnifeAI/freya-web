@@ -146,7 +146,7 @@ Worker health/stats:
 - **Pin** = session-scoped (current generate). **★ Favorite** = persistent library in `localStorage`.
 - Click a card for details (previews, **activation** = first `trainedWords` token, base model, related checkpoints). Author dumps after that comma are default look, not extra triggers.
 - Install / pin forward `baseModel` (+ `versionId` / `modelType`) to the worker; generate sends `path` + `baseModel` so the API can select a matching active base.
-- Covering-pin **generate** also `GET`s community images for that version (`withMeta=true`, official API). Ranked tags merge into the stamped prompt. Adult **words** in those prompts (`nude` / `naked` / …) select the adult slice; Civitai `nsfwLevel` alone is not enough. First page is popularity-shaped — explicit anatomy is not guaranteed.
+- Covering-pin **generate** also `GET`s community images for that version (`withMeta=true`, official API). Ranked tags merge into the stamped prompt. Show NSFW on selects the adult community slice by prompt keywords (not Civitai `nsfwLevel` alone). First page is popularity-shaped — matching posts are not a complete tag bible.
 - Show NSFW / uncensored gates **local** adult generate only. Cloud is unchanged.
 - API: `GET /v1/civitai/search`, `GET /v1/civitai/models/{id}`, `GET /v1/civitai/images`, `POST /v1/civitai/install`. No HTML scrape (including unofficial mirrors).
 
