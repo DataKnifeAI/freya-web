@@ -2501,6 +2501,13 @@ const IconSpark = () => (
     <path d="M18 4.5v3M19.5 6h-3" />
   </Svg>
 );
+const IconJump = () => (
+  <Svg>
+    <path d="M3 19h18" />
+    <path d="M5 15c3.2-9 10.8-9 14 0" />
+    <path d="M16.5 7.5 20 14l-7-.5" />
+  </Svg>
+);
 const IconX = () => (
   <Svg>
     <path d="M6 6l12 12M18 6 6 18" />
@@ -13575,13 +13582,13 @@ export default function App() {
                   type="button"
                   className="ghost icon-btn estimate-action"
                   disabled={busy}
-                  title="Generate anyway — skip the estimator gate"
-                  aria-label="Generate anyway"
+                  title="Send it — generate anyway"
+                  aria-label="Send it"
                   onClick={() => runForceGenerate()}
                 >
-                  <IconGenerate />
+                  <IconJump />
                 </button>
-                <p className="estimate-action-cap">Generate anyway</p>
+                <p className="estimate-action-cap">Send it</p>
               </div>
             </div>
           </div>

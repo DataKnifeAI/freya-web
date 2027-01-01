@@ -775,8 +775,8 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .prompt-estimate-actions .estimate-action[aria-label="Inspire"]:focus-visible:not(:disabled) svg {
   animation: estimate-spark-twinkle 0.7s ease;
 }
-.prompt-estimate-actions .estimate-action[aria-label="Generate anyway"]:hover:not(:disabled) svg,
-.prompt-estimate-actions .estimate-action[aria-label="Generate anyway"]:focus-visible:not(:disabled) svg {
+.prompt-estimate-actions .estimate-action[aria-label="Send it"]:hover:not(:disabled) svg,
+.prompt-estimate-actions .estimate-action[aria-label="Send it"]:focus-visible:not(:disabled) svg {
   animation: estimate-force-punch 0.45s ease;
 }
 @keyframes estimate-dice-roll {
