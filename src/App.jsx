@@ -5123,7 +5123,7 @@ export default function App() {
     setPendingPlan(entry.pendingPlan ?? null);
     setPendingQuestion(entry.pendingQuestion ?? null);
     setSessionLog(Array.isArray(entry.sessionLog) ? entry.sessionLog : []);
-    if (Object.prototype.hasOwnProperty.call(entry, "genMeta")) {
+    {
       const nextMeta = normalizeSessionGenMeta(entry.genMeta, emptyGenMeta());
       genMetaRef.current = nextMeta;
       genMetaDirtyRef.current = true;
@@ -5748,7 +5748,7 @@ export default function App() {
       steps: coerceOptionalNumber(s.steps),
       clipSkip: coerceOptionalNumber(s.clipSkip),
       negativePrompt: s.negativePrompt || "",
-      positivePrompt: s.positivePrompt || keep.positivePrompt || "",
+      positivePrompt: s.positivePrompt || keep.positivePrompt || genMetaRef.current?.positivePrompt || "",
       seed: coerceOptionalNumber(s.seed),
       size: s.size || "",
       quantity: s.quantity || 1,
@@ -12186,7 +12186,7 @@ export default function App() {
                   const body =
                     m.role === "user"
                       ? m.content
-                      : simplifyAssistantBody(debug?.body || m.content);
+                      : simplifyAssistantBody(debug ? debug.body : m.content);
                   const hasImg = (m.artifactIds || []).length > 0;
                   const routeLine =
                     (debug && debug.routeLine) ||
@@ -13249,7 +13249,11 @@ export default function App() {
           <label className="gen-meta-wide">
             Session
             <select
-              value={logViewId || activeSessionId}
+              value={
+                sessions.some((s) => s.id === (logViewId || activeSessionId))
+                  ? logViewId || activeSessionId
+                  : activeSessionId
+              }
               onChange={(e) => setLogViewId(e.target.value)}
             >
               {sessions.map((s) => (
@@ -13268,9 +13272,13 @@ export default function App() {
               const id = logViewId || activeSessionId;
               const entry = sessions.find((s) => s.id === id);
               const live = !entry || id === activeSessionId;
-              const text = sessionRawLog(entry || { sessionLog, session }, live ? conversation : entry?.session?.messages);
+              const msgs = live ? conversation : entry?.session?.messages;
+              const routes = (msgs || [])
+                .map((m) => (m.role !== "user" ? routeLineForMessage(m) : ""))
+                .filter(Boolean);
+              const text = sessionRawLog(entry || { sessionLog, session }, msgs);
               const liveLine = live && chatStatus ? `${chatStatus}\n` : "";
-              return liveLine + text;
+              return liveLine + (routes.length ? `${routes.join("\n")}\n` : "") + text;
             })()}
           />
         </section>
