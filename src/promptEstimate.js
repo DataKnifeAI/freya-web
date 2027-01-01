@@ -62,8 +62,7 @@ export function estimatePrompt(text, extras = {}) {
     return {
       level: "low",
       label: GAUGE_LABELS.low,
-      advice:
-        "Will guess details. Add who, a count (1girl / solo), and a camera (cowboy shot or full body).",
+      advice: "Add who, a count, and a camera.",
     };
   }
   if (posNegFight || conflictCount || tooMany) {
@@ -71,16 +70,16 @@ export function estimatePrompt(text, extras = {}) {
       level: "high",
       label: GAUGE_LABELS.high,
       advice: posNegFight
-        ? "A tag sits in both positive and negative. Pick one lane."
+        ? "Same tag in + and −."
         : conflictCount
-          ? "Girl and boy counts fight. Keep one lane, or say couple / 1girl, 1boy on purpose."
-          : "Too many tags — CLIP drops the tail. Cut quality fluff and competing outfits.",
+          ? "Counts fight — pick a lane."
+          : "Too many tags.",
     };
   }
   return {
     level: "balanced",
     label: GAUGE_LABELS.balanced,
-    advice: "Enough to reproduce and tweak. Pin a LoRA if you want a specific character.",
+    advice: "Ready to generate.",
   };
 }
 

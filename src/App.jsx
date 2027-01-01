@@ -12342,8 +12342,7 @@ export default function App() {
 
             {!hasTimeline && !pendingPlan && !pendingQuestion && sessionLog.length === 0 && (
               <p className="timeline-empty">
-                Chat with Freya here. Ask about style, or say “make an image of …” when you want a
-                generate. Suggest and Session shortcuts just send a message.
+                Chat with Freya here. Auto generates when the estimator is Balanced.
               </p>
             )}
 
@@ -13749,18 +13748,6 @@ export default function App() {
                 <span className="salon-meta">{s.backend}</span>
               </article>
             ))}
-          {!workspaceQuestions.length &&
-            !ideas.length &&
-            !selectedIdea &&
-            !suggestNote &&
-            chatLookupCount === 0 &&
-            styles.length === 0 && (
-              <p className="hint">
-                Interview answers, idea chips, and Civitai matches show up here while Freya asks
-                questions. Questions appear one page at a time — answer each or dismiss the whole
-                box before the composer proceeds. Chat history stays.
-              </p>
-            )}
         </section>
       )}
 
@@ -15411,6 +15398,7 @@ export default function App() {
               ["help-tone", "Tone"],
               ["help-prompts", "System prompts"],
               ["help-composer", "Composer"],
+              ["help-estimate", "Estimator"],
               ["help-backend", "Cloud | Local"],
               ["help-cost", "Cost"],
               ["help-auto", "Auto fallbacks"],
@@ -15562,6 +15550,35 @@ export default function App() {
             </p>
           </HelpSection>
 
+          <HelpSection id="help-estimate" title="Prompt estimator" active={helpFocus === "help-estimate"}>
+            <p>
+              Agent → Workspace. The bar is read-only. Auto generates only when it is{" "}
+              <strong>Balanced</strong>. Too low / too high: refine, then Send — or Force Generate
+              (paper plane, hint Send it). YOLO still generates. Plan still asks chips.
+            </p>
+            <dl className="help-dl">
+              <dt>Too low</dt>
+              <dd>
+                Freya will guess. Name who, a count (<code>1girl</code> / <code>solo</code>), and a
+                camera (<code>cowboy shot</code> or <code>full body</code>).
+              </dd>
+              <dt>Balanced</dt>
+              <dd>Enough to reproduce and tweak. Pin a LoRA for a specific character.</dd>
+              <dt>Too high</dt>
+              <dd>
+                Too many or conflicting tags — CLIP drops the tail. Cut quality fluff and competing
+                outfits. Same tag in Meta + and − is a fight. <code>1girl</code> + <code>1boy</code>{" "}
+                without <code>couple</code> is a fight.
+              </dd>
+              <dt>Randomize</dt>
+              <dd>Random community LoRA + a tag. NSFW only if Show NSFW is on and you already hinted adult.</dd>
+              <dt>Inspire</dt>
+              <dd>Community LoRA close to this prompt. Needs word overlap.</dd>
+              <dt>Force Generate</dt>
+              <dd>Skip the Balanced gate. Hover hint is Send it.</dd>
+            </dl>
+          </HelpSection>
+
           <HelpSection id="help-cost" title="Cost" active={helpFocus === "help-cost"}>
             <p>
               The $ button on the prompt bar opens Low, Medium, High, or Max and chooses which
@@ -15620,11 +15637,11 @@ export default function App() {
 
           <HelpSection id="help-modes" title="Plan / Auto / YOLO" active={helpFocus === "help-modes"}>
             <p>
-              <strong>Plan</strong> — Freya proposes tool calls; confirm before they run.{" "}
-              <strong>Auto</strong> — runs tools, asks when installs or character/LoRA choice are
-              ambiguous. <strong>YOLO</strong> — picks and runs (generate, search, install when a
-              worker is set). For character likeness, Freya prefers Installed base+LoRA combos
-              before Civitai.
+              <strong>Plan</strong> — Freya proposes tool calls; confirm before they run. Subject /
+              mood / pin-conflict chips stay in Plan. <strong>Auto</strong> — runs tools; generates
+              only when the estimator is Balanced (or Force Generate). Asks when installs are
+              ambiguous. <strong>YOLO</strong> — picks and runs, including generate. For character
+              likeness, Freya prefers Installed base+LoRA combos before Civitai.
             </p>
           </HelpSection>
         </section>

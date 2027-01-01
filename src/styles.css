@@ -727,9 +727,10 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .prompt-gauge.is-high .prompt-gauge-needle { left: 83.333%; color: var(--ember, #d46a6a); border-top-color: var(--ember, #d46a6a); }
 .prompt-estimate-advice {
   margin: 0;
-  font-size: 0.72rem;
-  line-height: 1.35;
-  opacity: 0.75;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  text-align: center;
+  opacity: 0.8;
 }
 .prompt-estimate-actions {
   display: grid;
@@ -2541,6 +2542,22 @@ button.help-q:hover,
 .help-section:target {
   border-left-color: var(--mist);
   background: color-mix(in srgb, var(--mist) 7%, transparent);
+}
+.help-dl {
+  display: grid;
+  gap: 0.55rem 0.85rem;
+  margin: 0.15rem 0 0;
+  grid-template-columns: 7.5rem 1fr;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+.help-dl dt {
+  margin: 0;
+  font-weight: 600;
+}
+.help-dl dd {
+  margin: 0;
+  color: var(--chrome-muted, inherit);
 }
 .help-section-title {
   margin: 0;
