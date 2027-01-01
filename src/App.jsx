@@ -8057,6 +8057,7 @@ export default function App() {
       },
       loras: pinnedPayload(),
       toolContext: priorToolContext(session),
+      promptFormat: localPromptFormat,
       ...apiExtra,
     };
     // Tell the API which interview topic this chip answered (avoids double-advancing pending).
