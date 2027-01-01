@@ -6,6 +6,7 @@
    composer / right wall surfaces, --paper-* = left timeline pane — flips
    with theme; --mat-* = warm bone gallery mats that stay light in both).
    Palette names below are re-mapped per theme, never hardcoded per component. */
+[hidden] { display: none !important; }
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -830,6 +831,10 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   width: 30px; height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center;
   padding: 0; line-height: 1;
 }
+.composer-bar .icon-btn,
+.composer-bar .chrome-chip-icon-only.icon-btn {
+  width: 26px; height: 26px;
+}
 /* $ cost tier — 30px icon-btn; popover list matches the model menus. */
 .composer-cost-menu { flex: none; }
 .cost-tier-mark {
@@ -897,6 +902,36 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   padding: 0.32rem 0.48rem; font-size: 0.72rem;
 }
 .composer-send { margin-left: 0; }
+.composer-send.is-force {
+  background: transparent;
+  color: var(--apricot);
+  border-color: var(--apricot);
+  box-shadow: none;
+}
+.compose .prompt-estimate { margin: 0.1rem 0 0.15rem; }
+.search-mark-filters { display: flex; gap: 0.2rem; margin: 0 0 0.45rem; }
+.search-mark-filters .icon-btn { width: 24px; height: 24px; font-size: 0.85rem; }
+.search-mark-filters .icon-btn[aria-pressed="true"] {
+  border-color: var(--apricot);
+  color: var(--apricot);
+}
+.workspace-attempt .sq {
+  display: block; width: 44px; height: 44px;
+  background: linear-gradient(180deg, #3a4a52, #1c262c);
+}
+.search-row-marks {
+  display: flex; gap: 0.25rem; margin: 0.08rem 0 0;
+  font-size: 0.7rem; opacity: 0.65; letter-spacing: 0.04em;
+}
+.workspace-attempts { display: grid; gap: 0.4rem; }
+.workspace-attempt {
+  display: grid; grid-template-columns: 44px 1fr; gap: 0.4rem; align-items: center;
+  width: 100%; text-align: left; cursor: pointer;
+  border: 1px solid var(--chrome-line); background: transparent; color: inherit;
+  padding: 0.35rem 0.4rem;
+}
+.workspace-attempt[aria-pressed="true"] { border-color: var(--apricot); }
+.workspace-attempt-prompt { margin: 0; font-size: 0.78rem; line-height: 1.35; }
 .icon-spin { display: inline-flex; animation: spin 0.9s linear infinite; }
 .icon-missing {
   display: inline-flex;

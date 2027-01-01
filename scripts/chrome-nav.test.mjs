@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  AGENT_SUBNAV,
+  AGENT_SUBNAV_LABELS,
+  clampSettingsFocus,
+  mergeSearchList,
+  resolveAgentFocus,
+  resolveSettingsFocus,
+  resolveStudioDestination,
+  resolveStudioTab,
+  searchRowVisible,
+  sendForcesGenerate,
+  sessionAttempts,
+  SETTINGS_SUBNAV,
+  TOP_TABS,
+  visibleSettingsSubs,
+  visibleStudioTabs,
+} from "../src/chromeNav.js";
+
+describe("studio tabs", () => {
+  it("top nav is Gallery · Agent · Help · Settings", () => {
+    assert.deepEqual(visibleStudioTabs(), ["gallery", "agent", "help", "settings"]);
+    assert.deepEqual(TOP_TABS, visibleStudioTabs());
+  });
+
+  it("maps leftover top tabs onto Settings", () => {
+    assert.equal(resolveStudioTab("metrics"), "settings");
+    assert.equal(resolveStudioTab("worker"), "settings");
+    assert.equal(resolveStudioTab("guidelines"), "settings");
+    assert.equal(resolveStudioTab("models"), "settings");
+    assert.equal(resolveStudioTab("admin"), "settings");
+    assert.equal(resolveStudioTab("gallery"), "gallery");
+    assert.equal(resolveStudioTab("civitai"), "agent");
+  });
+
+  it("settings subnav order is Log first", () => {
+    assert.deepEqual(SETTINGS_SUBNAV, [
+      "log",
+      "metrics",
+      "downloads",
+      "models",
+      "worker",
+      "admin",
+      "guidelines",
+    ]);
+  });
+
+  it("hides Admin unless auth needs it", () => {
+    assert.ok(!visibleSettingsSubs({ isAdmin: true, userAuthEnabled: false }).includes("admin"));
+    assert.ok(visibleSettingsSubs({ isAdmin: true, userAuthEnabled: true }).includes("admin"));
+    assert.ok(!visibleSettingsSubs({ isAdmin: false, userAuthEnabled: true }).includes("models"));
+  });
+
+  it("legacy stored tab restores the matching Settings pane", () => {
+    assert.equal(resolveSettingsFocus("worker"), "worker");
+    assert.equal(resolveSettingsFocus("gallery", "metrics"), "metrics");
+    assert.equal(resolveSettingsFocus("settings", "downloads"), "downloads");
+  });
+
+  it("resolveStudioDestination sends Worker to Settings", () => {
+    assert.deepEqual(resolveStudioDestination("worker"), {
+      tab: "settings",
+      settingsFocus: "worker",
+    });
+    assert.deepEqual(resolveStudioDestination("settings"), { tab: "settings" });
+  });
+
+  it("clampSettingsFocus drops admin panes for non-admins", () => {
+    assert.equal(clampSettingsFocus("models", { isAdmin: false }), "log");
+    assert.equal(clampSettingsFocus("prefs", { isAdmin: true }), "prefs");
+  });
+});
+
+describe("agent focus", () => {
+  it("Community is still gallery id with a new label", () => {
+    assert.equal(AGENT_SUBNAV_LABELS.gallery, "Community");
+    assert.deepEqual(AGENT_SUBNAV, ["suggestions", "gallery", "meta", "search"]);
+  });
+
+  it("drops Favorites / Installed / Log / Downloads from Agent", () => {
+    assert.equal(resolveAgentFocus("favorites"), "search");
+    assert.equal(resolveAgentFocus("installed"), "search");
+    assert.equal(resolveAgentFocus("debug"), "suggestions");
+    assert.equal(resolveAgentFocus("downloads"), "suggestions");
+    assert.equal(resolveAgentFocus("gallery"), "gallery");
+  });
+});
+
+describe("send force", () => {
+  it("Balanced Send is normal", () => {
+    assert.equal(sendForcesGenerate("balanced", "1girl, solo, looking at viewer, cafe"), false);
+  });
+
+  it("empty or not-balanced Send sets forceGenerate", () => {
+    assert.equal(sendForcesGenerate("low", "a person"), true);
+    assert.equal(sendForcesGenerate("high", "1girl, 1boy"), true);
+    assert.equal(sendForcesGenerate("balanced", ""), true);
+    assert.equal(sendForcesGenerate("balanced", "   "), true);
+  });
+});
+
+describe("search filters", () => {
+  it("★ and ▣ are OR; none shows every row", () => {
+    assert.equal(searchRowVisible({ favorite: false, installed: false }, {}), true);
+    assert.equal(searchRowVisible({ favorite: true, installed: false }, { favorite: true }), true);
+    assert.equal(searchRowVisible({ favorite: false, installed: true }, { favorite: true }), false);
+    assert.equal(
+      searchRowVisible({ favorite: false, installed: true }, { favorite: true, installed: true }),
+      true,
+    );
+  });
+
+  it("one list: fav/installed filters do not split Installed vs Other", () => {
+    const items = [
+      { name: "A", path: "loras/a.safetensors" },
+      { name: "B", modelId: 2 },
+    ];
+    const favorites = [{ name: "C", modelId: 3 }];
+    const installed = [{ name: "A", path: "loras/a.safetensors" }];
+    const all = mergeSearchList({ items, favorites, installed });
+    assert.equal(all.length, 2);
+    const fav = mergeSearchList({ items, favorites, installed, favOnly: true });
+    assert.equal(fav.length, 1);
+    assert.equal(fav[0].modelId, 3);
+    const disk = mergeSearchList({ items, favorites, installed, instOnly: true });
+    assert.equal(disk.length, 1);
+    assert.equal(disk[0].path, "loras/a.safetensors");
+  });
+});
+
+describe("session attempts", () => {
+  it("uses turns: thumb id + prompt, newest first", () => {
+    const rows = sessionAttempts({
+      turns: [
+        { prompt: "1girl, cafe", artifactIds: ["a"], at: "2" },
+        { prompt: "a person", artifactIds: [], at: "1" },
+      ],
+    });
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].prompt, "1girl, cafe");
+    assert.equal(rows[0].artifactId, "a");
+    assert.equal(rows[1].artifactId, null);
+  });
+});
