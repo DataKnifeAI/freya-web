@@ -12377,6 +12377,37 @@ export default function App() {
                   </button>
                 </div>
               </div>
+              <div className="chrome-strip" role="toolbar" aria-label="Local prompt">
+                <div className="backend-switch" role="group" aria-label="Local prompt format">
+                  <button
+                    type="button"
+                    className={`backend-switch-btn${localPromptFormat === "auto" ? " is-active" : ""}`}
+                    aria-pressed={localPromptFormat === "auto"}
+                    onClick={() => setLocalPromptFormat("auto")}
+                    title="Detect comma tags vs a sentence, then lock"
+                  >
+                    Auto
+                  </button>
+                  <button
+                    type="button"
+                    className={`backend-switch-btn${localPromptFormat === "tags" ? " is-active" : ""}`}
+                    aria-pressed={localPromptFormat === "tags"}
+                    onClick={() => setLocalPromptFormat("tags")}
+                    title="Stamp comma tags as written"
+                  >
+                    Tags
+                  </button>
+                  <button
+                    type="button"
+                    className={`backend-switch-btn${localPromptFormat === "nl" ? " is-active" : ""}`}
+                    aria-pressed={localPromptFormat === "nl"}
+                    onClick={() => setLocalPromptFormat("nl")}
+                    title="Map a sentence to matrix tags"
+                  >
+                    NL
+                  </button>
+                </div>
+              </div>
               <div
                 className="composer-primary-cluster"
                 role="group"
@@ -14297,8 +14328,8 @@ export default function App() {
             </select>
           </label>
           <p className="hint" style={{ marginTop: "-0.35rem" }}>
-            Auto reads this message (comma list vs a sentence) and switches this control. Tags
-            stay as written. Natural language maps to matrix tags for local stills.
+            Auto reads this message (comma list vs a sentence) and locks Auto → Tags or NL. Same
+            switch sits on the chat bar next to Cloud | Local.
           </p>
           <label>
             <span className="label-with-help">
