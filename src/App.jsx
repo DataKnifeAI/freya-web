@@ -51,6 +51,11 @@ import {
   clampCivitaiSearchLimit,
 } from "./civitaiSearchLimit.mjs";
 import {
+  cyclePromptFormat,
+  lockPromptFormatAfterGenerate,
+  sanitizePromptFormat,
+} from "./sessionPromptFormat.mjs";
+import {
   chatPinPayload,
   mergePinFromInstalled,
   mergePinsKeepTrigger,
@@ -1034,9 +1039,7 @@ function privacyAlignmentSnapshot({
       modelAlignment: String(modelAlignment || "balanced").trim() || "balanced",
       allowNsfwLocal: Boolean(allowNsfwLocal),
       instructionTone: String(instructionTone || "warm").trim() || "warm",
-      localPromptFormat: ["auto", "tags", "nl"].includes(String(localPromptFormat || "").trim())
-        ? String(localPromptFormat).trim()
-        : "auto",
+      localPromptFormat: "auto",
     },
     autoFallbacks: normalizeAutoFallbacks(autoFallbacks),
   };
@@ -1305,6 +1308,7 @@ const emptySession = () => ({
   turns: [],
   messages: [],
   sessionNote: "",
+  promptFormat: "auto",
   draft: emptyDraft(),
   fork: emptyForkState(),
 });
@@ -1415,6 +1419,7 @@ function normalizeSession(raw) {
     turns,
     messages: recovered.messages,
     sessionNote: raw.sessionNote || "",
+    promptFormat: sanitizePromptFormat(raw.promptFormat),
     draft: recovered.draft,
     fork: normalizeForkState(raw.fork),
     carriedSettings:
@@ -2260,10 +2265,6 @@ const IconPromptNl = () => (
 const PROMPT_FORMATS = ["auto", "tags", "nl"];
 const PROMPT_FORMAT_LABELS = { auto: "Auto", tags: "Tags", nl: "Natural language" };
 const PROMPT_FORMAT_ICONS = { auto: IconPromptAuto, tags: IconPromptTags, nl: IconPromptNl };
-function cycleLocalPromptFormat(cur) {
-  const i = Math.max(0, PROMPT_FORMATS.indexOf(cur));
-  return PROMPT_FORMATS[(i + 1) % PROMPT_FORMATS.length];
-}
 /** Plan mode — checklist / proposed steps. */
 const IconPlan = () => (
   <Svg>
@@ -4384,7 +4385,6 @@ export default function App() {
     setModelAlignment(snap.alignment.modelAlignment);
     setAllowNsfwLocal(snap.alignment.allowNsfwLocal);
     setInstructionTone(snap.alignment.instructionTone);
-    setLocalPromptFormat(snap.alignment.localPromptFormat || "auto");
     setAutoFallbacks(normalizeAutoFallbacks(snap.autoFallbacks));
     markPrivacyAlignmentSynced(snap);
   };
@@ -4863,6 +4863,7 @@ export default function App() {
         turns: session.turns || [],
         messages: session.messages || [],
         sessionNote: session.sessionNote || "",
+        promptFormat: sanitizePromptFormat(session.promptFormat),
         // Must persist draft — without it, reload/workspace sync resets interview/ready
         // state and Auto continue / classify fall back to empty-draft loops.
         draft: normalizeDraft(session.draft),
@@ -4892,6 +4893,7 @@ export default function App() {
     const carried = restored.carriedSettings;
     if (carried) restored.carriedSettings = null;
     setSession(restored);
+    setLocalPromptFormat(sanitizePromptFormat(restored.promptFormat));
     setIdeas(Array.isArray(entry.ideas) ? entry.ideas : []);
     const entryQuestions = recoveredWorkspaceQuestions(entry);
     setWorkspaceQuestions(entryQuestions);
@@ -4986,6 +4988,7 @@ export default function App() {
         turns: nextSession.turns || [],
         messages: nextSession.messages || [],
         sessionNote: nextSession.sessionNote || "",
+        promptFormat: sanitizePromptFormat(nextSession.promptFormat),
         draft: normalizeDraft(nextSession.draft),
         fork: normalizeForkState(nextSession.fork),
         carriedSettings: nextSession.carriedSettings || null,
@@ -7896,7 +7899,12 @@ export default function App() {
         a.status === "executed" &&
         (a.args?.promptFormat === "tags" || a.args?.promptFormat === "nl")
       ) {
-        setLocalPromptFormat((cur) => (cur === "auto" ? a.args.promptFormat : cur));
+        const detected = a.args.promptFormat;
+        setLocalPromptFormat((cur) => lockPromptFormatAfterGenerate(cur, detected));
+        setSession((s) => ({
+          ...s,
+          promptFormat: lockPromptFormatAfterGenerate(s.promptFormat, detected),
+        }));
       }
       if (a.type === "set_base_model" && a.result?.model) {
         setActiveBasePath(a.result.model);
@@ -12587,7 +12595,11 @@ export default function App() {
                 <button
                   type="button"
                   className="ghost icon-btn"
-                  onClick={() => setLocalPromptFormat((cur) => cycleLocalPromptFormat(cur))}
+                  onClick={() => {
+                    const next = cyclePromptFormat(localPromptFormat);
+                    setLocalPromptFormat(next);
+                    setSession((s) => ({ ...s, promptFormat: next }));
+                  }}
                   title={`${PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"} — click to cycle Auto / Tags / NL`}
                   aria-label={`Prompt format: ${PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"}`}
                 >
@@ -14313,7 +14325,11 @@ export default function App() {
             <select
               aria-label="Local prompt format"
               value={localPromptFormat}
-              onChange={(e) => setLocalPromptFormat(e.target.value)}
+              onChange={(e) => {
+                const next = sanitizePromptFormat(e.target.value);
+                setLocalPromptFormat(next);
+                setSession((s) => ({ ...s, promptFormat: next }));
+              }}
             >
               <option value="auto">Auto (detect, then lock)</option>
               <option value="tags">Tags</option>
@@ -14321,8 +14337,8 @@ export default function App() {
             </select>
           </label>
           <p className="hint" style={{ marginTop: "-0.35rem" }}>
-            Auto reads this message (comma list vs a sentence) and locks Auto → Tags or NL. Same
-            cycle is the icon left of Send on the chat bar.
+            Auto is per session. A new chat starts at Auto (comma list vs a sentence, then locks).
+            The same cycle is the icon left of Send.
           </p>
           <label>
             <span className="label-with-help">
