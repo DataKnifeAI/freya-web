@@ -33,16 +33,16 @@ export function sessionActionConfirmUi(kind, armed) {
   return { icon: "archive", label: "Archive session", className: "ghost icon-btn" };
 }
 
-/** Composer Clear: two-click, same as gallery. */
+/** Composer Clear: broom first, trash confirms. Leave to cancel. */
 export function chatClearConfirmUi(armed) {
   if (armed) {
     return {
-      icon: "check",
+      icon: "trash",
       label: "Confirm clear chat",
       className: "ghost icon-btn danger-ghost",
     };
   }
-  return { icon: "trash", label: "Clear chat", className: "ghost icon-btn" };
+  return { icon: "sweep", label: "Clear chat", className: "ghost icon-btn" };
 }
 
 /** Gallery DELETE 404 body. Do not match Civitai model-not-found copy. */

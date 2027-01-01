@@ -27,12 +27,12 @@ describe("sessionActionConfirmUi", () => {
 });
 
 describe("chatClearConfirmUi", () => {
-  it("idle trash becomes check when armed", () => {
+  it("idle sweep becomes trash when armed", () => {
     const idle = chatClearConfirmUi(false);
-    assert.equal(idle.icon, "trash");
+    assert.equal(idle.icon, "sweep");
     assert.equal(idle.label, "Clear chat");
     const armed = chatClearConfirmUi(true);
-    assert.equal(armed.icon, "check");
+    assert.equal(armed.icon, "trash");
     assert.equal(armed.label, "Confirm clear chat");
     assert.equal(armed.className.includes("danger-ghost"), true);
   });

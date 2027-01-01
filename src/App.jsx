@@ -2394,6 +2394,13 @@ const IconTrash = () => (
     <path d="M10 11v6M14 11v6" />
   </Svg>
 );
+const IconSweep = () => (
+  <Svg>
+    <path d="M14 3 7 17" />
+    <path d="M4 20h11l-2-6H7z" />
+    <path d="M16 5l4 2" />
+  </Svg>
+);
 const IconCheck = () => (
   <Svg>
     <path d="M5 12.5 10 17.5 19 7" />
@@ -12381,7 +12388,7 @@ export default function App() {
                     else setConfirmClearChat(true);
                   }}
                 >
-                  {confirmClearChat ? <IconCheck /> : <IconTrash />}
+                  {confirmClearChat ? <IconTrash /> : <IconSweep />}
                   <span className="sr-only">{chatClearConfirmUi(confirmClearChat).label}</span>
                 </button>
               </div>
