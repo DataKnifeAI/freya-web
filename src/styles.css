@@ -653,6 +653,30 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .compose-status { font-size: 0.72rem; line-height: 1.35; }
 
 /* Single-line control row: Sessions · Cloud|Local …… [ Agent · Gen · $ · Suggest · ↑ · Run ] */
+.prompt-estimate {
+  display: grid;
+  gap: 0.28rem;
+  margin: 0.4rem 0 0.15rem;
+}
+.prompt-estimate-level {
+  justify-self: start;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.12rem 0.4rem;
+  border: 1px solid var(--chrome-line, rgba(197,213,206,.22));
+}
+.prompt-estimate-level.is-low { color: var(--apricot, #e8c4a8); }
+.prompt-estimate-level.is-normal { color: var(--mist-light, #c5d5ce); }
+.prompt-estimate-level.is-high { color: var(--ember, #d46a6a); }
+.prompt-estimate-advice {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  opacity: 0.75;
+}
+.prompt-estimate-actions { display: flex; gap: 0.35rem; }
 .compose-shot {
   display: flex;
   gap: 0.25rem;

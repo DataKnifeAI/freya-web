@@ -22,6 +22,15 @@ import {
   sessionRawLog,
 } from "./sessionBind.js";
 import {
+  allowAdultSuggest,
+  estimatePrompt,
+  inspireQuery,
+  pickRandom,
+  RANDOMIZE_SFW_QUERIES,
+  RANDOMIZE_SFW_TAGS,
+  sessionHasAdultHint,
+} from "./promptEstimate.js";
+import {
   applyPendingFavoriteRemovals,
   applyPendingSessionArchives,
   defaultWorkspaceUiPrefs,
@@ -9314,6 +9323,69 @@ export default function App() {
     }
   };
 
+  const sessionAdultHint = sessionHasAdultHint([
+    prompt,
+    ...((session.messages || []).map((m) => m.content)),
+  ]);
+  const adultSuggest = allowAdultSuggest({
+    allowNsfw: allowNsfwLocal,
+    sessionHint: sessionAdultHint,
+  });
+  const promptGuess = estimatePrompt(prompt);
+
+  const searchLorasForQuery = async (q) => {
+    const params = new URLSearchParams();
+    params.set("q", q);
+    params.set("limit", "20");
+    params.set("types", "LORA");
+    const data = await api(`/v1/civitai/search?${params}`);
+    return (data.items || []).filter((item) => {
+      if (!isPinnableAsset(item) || isCheckpointAsset(item)) return false;
+      if (adultSuggest) return true;
+      return !sessionHasAdultHint([item.name, item.description, item.tags?.join?.(" ")]);
+    });
+  };
+
+  const runRandomizePrompt = async () => {
+    setError("");
+    try {
+      const q = adultSuggest
+        ? inspireQuery(prompt) || pickRandom(RANDOMIZE_SFW_QUERIES)
+        : pickRandom(RANDOMIZE_SFW_QUERIES);
+      const items = await searchLorasForQuery(q || "portrait illustration");
+      const hit = pickRandom(items);
+      if (hit) await pinToUse(hit);
+      const extra = pickRandom(RANDOMIZE_SFW_TAGS);
+      if (extra && !String(prompt).toLowerCase().includes(extra.toLowerCase())) {
+        setPrompt((p) => (String(p).trim() ? `${String(p).trim()}, ${extra}` : extra));
+      }
+      setSavedMsg(hit ? `Random LoRA: ${hit.name}` : "Random tag added.");
+    } catch (e) {
+      setError(e.message || "Randomize failed");
+    }
+  };
+
+  const runInspirePrompt = async () => {
+    const q = inspireQuery(prompt);
+    if (!q) {
+      setError("Type a prompt, then Inspire.");
+      return;
+    }
+    setError("");
+    try {
+      const items = await searchLorasForQuery(q);
+      const hit = items[0];
+      if (!hit) {
+        setSavedMsg("No close LoRA match.");
+        return;
+      }
+      await pinToUse(hit);
+      setSavedMsg(`Inspire: ${hit.name}`);
+    } catch (e) {
+      setError(e.message || "Inspire failed");
+    }
+  };
+
   const executeBatch = async (batch, goal) => {
     const sessionId = activeIdRef.current;
     const results = [];
@@ -10564,10 +10636,9 @@ export default function App() {
     workspaceQuestionTotal,
     workspaceQuestions.length,
   );
-  const workspaceGateOpen =
-    workspaceQuestions.length > 0 || (ideas.length > 0 && !selectedIdea);
+  const workspaceGateOpen = ideas.length > 0 && !selectedIdea;
   const composerBlockedByWorkspace = workspaceComposerBlocked({
-    questions: workspaceQuestions,
+    questions: [],
     ideas,
     selectedIdea,
     customAnswerFor,
@@ -12464,6 +12535,32 @@ export default function App() {
               }
               aria-describedby="freya-prompt-hint"
             />
+            <div className="prompt-estimate" aria-live="polite">
+              <span className={`prompt-estimate-level is-${promptGuess.level}`}>
+                {promptGuess.level}
+              </span>
+              <p className="prompt-estimate-advice">{promptGuess.advice}</p>
+              <div className="prompt-estimate-actions">
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={busy}
+                  title="Random community LoRA plus a camera/tag"
+                  onClick={() => void runRandomizePrompt()}
+                >
+                  Randomize
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={busy}
+                  title="Search community LoRAs close to this prompt"
+                  onClick={() => void runInspirePrompt()}
+                >
+                  Inspire
+                </button>
+              </div>
+            </div>
             <p id="freya-prompt-hint" className="sr-only">
               Chat with Freya. Ask to generate only when you want an image. Mode gates tool
               autonomy. {MODE_HINTS[automationMode]}
@@ -13383,7 +13480,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {workspaceQuestionPage && (
+          {false && workspaceQuestionPage && (
             <div
               className="suggestions agent-suggestions workspace-questions"
               aria-label="Interview answers"
