@@ -2405,6 +2405,17 @@ const IconRefine = () => (
     <path d="M17 3v5h-5M7 21v-5h5" />
   </Svg>
 );
+const IconGenerate = () => (
+  <Svg>
+    <rect x="3.5" y="5" width="17" height="14" rx="2" />
+    <path d="m10 9 6 3-6 3z" />
+  </Svg>
+);
+const IconX = () => (
+  <Svg>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </Svg>
+);
 const IconArchive = () => (
   <Svg>
     <path d="M4 7h16v4H4z" />
@@ -4381,13 +4392,6 @@ export default function App() {
   const [allowNsfwLocal, setAllowNsfwLocal] = useState(false);
   const [instructionTone, setInstructionTone] = useState("warm");
   const [localPromptFormat, setLocalPromptFormat] = useState("auto");
-  const [chatDetail, setChatDetail] = useState(() => {
-    try {
-      return localStorage.getItem("freya.chatDetail") === "detailed" ? "detailed" : "simple";
-    } catch {
-      return "simple";
-    }
-  });
   const [confirmClearChat, setConfirmClearChat] = useState(false);
   const [autoFallbacks, setAutoFallbacks] = useState(EMPTY_AUTO_FALLBACKS);
   /** Editable system prompts from GET /v1/settings → instructions[]. */
@@ -10393,14 +10397,6 @@ export default function App() {
   });
 
   useEffect(() => {
-    try {
-      localStorage.setItem("freya.chatDetail", chatDetail);
-    } catch {
-      /* ignore */
-    }
-  }, [chatDetail]);
-
-  useEffect(() => {
     if (!workspaceQuestions.length) return;
     setTab("agent");
     setAgentFocus("suggestions");
@@ -11483,6 +11479,14 @@ export default function App() {
       >
         Meta
       </button>
+      <button
+        type="button"
+        className={agentFocus === "debug" ? "primary" : "ghost"}
+        aria-pressed={agentFocus === "debug"}
+        onClick={() => setAgentFocus("debug")}
+      >
+        Log
+      </button>
       {CIVITAI_SUBNAV.filter((s) => !s.end).map(({ id, label }) => {
         const count =
           id === "favorites"
@@ -11960,11 +11964,7 @@ export default function App() {
         style={{ "--workspace-split": `${workspaceSplit}%` }}
       >
         <section className="pane pane-left" aria-label="Prompt and session">
-          <div
-            className={`timeline${chatDetail === "simple" ? " is-simple" : ""}`}
-            aria-label="Conversation"
-            ref={timelineRef}
-          >
+          <div className="timeline is-simple" aria-label="Conversation" ref={timelineRef}>
             <div className="timeline-head">
               <h2>Conversation</h2>
               <span className="timeline-count">
@@ -11972,24 +11972,6 @@ export default function App() {
                   ? `${conversation.length} message${conversation.length === 1 ? "" : "s"}`
                   : "no messages yet"}
               </span>
-              <div className="chat-view-toggle" role="group" aria-label="Chat view">
-                <button
-                  type="button"
-                  className={chatDetail === "simple" ? "primary" : "ghost"}
-                  aria-pressed={chatDetail === "simple"}
-                  onClick={() => setChatDetail("simple")}
-                >
-                  Simple
-                </button>
-                <button
-                  type="button"
-                  className={chatDetail === "detailed" ? "primary" : "ghost"}
-                  aria-pressed={chatDetail === "detailed"}
-                  onClick={() => setChatDetail("detailed")}
-                >
-                  Detailed
-                </button>
-              </div>
             </div>
 
             {!hasTimeline && !pendingPlan && !pendingQuestion && sessionLog.length === 0 && (
@@ -12019,11 +12001,7 @@ export default function App() {
                   const actions = Array.isArray(m.actions) ? m.actions : [];
                   const debug =
                     m.role === "user" ? null : partitionAssistantReply(m.content, actions);
-                  const body = debug
-                    ? chatDetail === "simple"
-                      ? simplifyAssistantBody(debug.body)
-                      : debug.body
-                    : m.content;
+                  const body = debug ? simplifyAssistantBody(debug.body) : m.content;
                   const routeLine =
                     (debug && debug.routeLine) ||
                     (m.role !== "user" ? routeLineForMessage(m) : "");
@@ -12035,14 +12013,11 @@ export default function App() {
                           String(line).startsWith(`${a.type} failed:`),
                       ),
                   );
-                  const showDebug =
-                    chatDetail === "detailed" &&
-                    m.role !== "user" &&
-                    (actions.length > 0 || Boolean(routeLine) || extraErrors.length > 0);
+                  const showDebug = false;
                   return (
                     <>
                       {body ? <p className="t-bubble">{body}</p> : null}
-                      {chatDetail === "detailed" &&
+                      {false &&
                         m.role !== "user" &&
                         (() => {
                           const offer = generateOfferForTurn(conversation, i);
@@ -12911,7 +12886,6 @@ export default function App() {
                   ? "Set from chat"
                   : "Sampler, CFG, steps, clip skip, LoRAs, and tag lists for the next generate.")}
             {genMeta.locked ? " · kept until you use the example again" : ""}
-            {genMeta.enhance === "off" ? " · rewrite off (prompt as-is)" : ""}
           </p>
           <details className="gen-meta-advanced" open>
             <summary>Controls</summary>
@@ -12922,10 +12896,9 @@ export default function App() {
                 value={genMeta.enhance === "off" ? "off" : "auto"}
                 onChange={(e) => patchGenMeta({ enhance: e.target.value })}
                 onBlur={() => void flushGenMeta()}
-                title="Auto maps NL to tags. Off sends the prompt as written (Copy / reproduce)."
               >
                 <option value="auto">Auto</option>
-                <option value="off">Off (as-is)</option>
+                <option value="off">Off</option>
               </select>
             </label>
             <label>
@@ -13072,6 +13045,15 @@ export default function App() {
                     onChange={(e) => setPinScale(l, e.target.value)}
                     aria-label={`Weight ${l.name}`}
                   />
+                  <button
+                    type="button"
+                    className="ghost icon-btn"
+                    title={`Unpin ${l.name}`}
+                    aria-label={`Unpin ${l.name}`}
+                    onClick={() => unpinLora(l)}
+                  >
+                    <IconX />
+                  </button>
                 </li>
               ))}
             </ul>
@@ -13092,6 +13074,46 @@ export default function App() {
               Use example
             </button>
           </div>
+        </section>
+      )}
+
+      {tab === "agent" && agentFocus === "debug" && (
+        <section className="panel gen-meta" aria-label="Log">
+          {renderAgentSubnav()}
+          <p className="hint">Tool and route log for this session. Chat stays simple.</p>
+          {sessionLog.length === 0 &&
+          !chatStatus &&
+          !(conversation || []).some((m) => (m.actions || []).length) ? (
+            <p className="hint">No log yet.</p>
+          ) : (
+            <ul className="debug-log">
+              {chatStatus ? <li className="debug-log-live">{chatStatus}</li> : null}
+              {sessionLog.map((line, i) => (
+                <li key={`slog-${i}`}>{line}</li>
+              ))}
+              {(conversation || []).flatMap((m, mi) => {
+                const actions = Array.isArray(m.actions) ? m.actions : [];
+                const route = m.role !== "user" ? routeLineForMessage(m) : "";
+                const rows = [];
+                if (route) {
+                  rows.push(
+                    <li key={`route-${mi}`} className="debug-log-route">
+                      {route}
+                    </li>,
+                  );
+                }
+                actions.forEach((a, ai) => {
+                  rows.push(
+                    <li key={`act-${mi}-${ai}`} className={`debug-log-${a.status || "done"}`}>
+                      {a.type} {a.status || "done"}
+                      {a.error ? ` — ${a.error}` : ""}
+                    </li>,
+                  );
+                });
+                return rows;
+              })}
+            </ul>
+          )}
         </section>
       )}
 
@@ -13171,7 +13193,7 @@ export default function App() {
                       });
                     }}
                   >
-                    <IconImage />
+                    <IconGenerate />
                   </button>
                 ) : null}
               </div>
@@ -13183,8 +13205,14 @@ export default function App() {
             chatLookupCount > 0) && (
             <div className="suggestions-head workspace-head">
               <h3>Workspace</h3>
-              <button type="button" className="ghost" onClick={clearWorkspaceInteractives}>
-                Dismiss
+              <button
+                type="button"
+                className="ghost icon-btn"
+                title="Dismiss"
+                aria-label="Dismiss"
+                onClick={clearWorkspaceInteractives}
+              >
+                <IconX />
               </button>
             </div>
           )}

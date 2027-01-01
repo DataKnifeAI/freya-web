@@ -1840,6 +1840,19 @@ a.civitai-open-link.civitai-link-sfw:hover {
   overflow: hidden;
 }
 .workspace-last-actions { display: flex; gap: 0.2rem; }
+.debug-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.debug-log li { padding: 0.25rem 0; border-bottom: 1px solid var(--line-soft); }
+.debug-log-error, .debug-log-failed { color: var(--err-on-chrome); }
+.debug-log-route { opacity: 0.75; }
 .panel.gen-meta { display: flex; flex-direction: column; min-height: 0; }
 .gen-meta-advanced summary { cursor: pointer; font-size: 0.8rem; letter-spacing: 0.02em; }
 .gen-meta textarea { min-height: 4.5rem; resize: vertical; }
