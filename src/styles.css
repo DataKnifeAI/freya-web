@@ -653,6 +653,17 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .compose-status { font-size: 0.72rem; line-height: 1.35; }
 
 /* Single-line control row: Sessions · Cloud|Local …… [ Agent · Gen · $ · Suggest · ↑ · Run ] */
+.compose-shot {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  margin: 0.35rem 0 0.15rem;
+}
+.compose-qty {
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 .composer-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem; min-width: 0; }
 .compose-actions { flex: none; display: flex; flex-wrap: nowrap; gap: 0.25rem; align-items: center; }
 .icon-btn {

@@ -1385,6 +1385,24 @@ const BLANK_GEN_META = {
   enhance: "",
 };
 
+const SIZE_PRESETS = [
+  { size: "1024x1024", label: "Square" },
+  { size: "832x1216", label: "Portrait" },
+  { size: "1216x832", label: "Landscape" },
+  { size: "768x1344", label: "Phone" },
+];
+
+function nextSizePreset(current) {
+  const cur = String(current || "").trim();
+  const i = SIZE_PRESETS.findIndex((p) => p.size === cur);
+  return SIZE_PRESETS[(i + 1) % SIZE_PRESETS.length];
+}
+
+function sizePresetLabel(current) {
+  const cur = String(current || "").trim();
+  return SIZE_PRESETS.find((p) => p.size === cur)?.label || (cur || "Size");
+}
+
 /** Recover draft scene / lastArtifact from turns when persistence stripped draft. */
 function hydrateDraftFromTurns(draft, turns, goal) {
   const next = normalizeDraft(draft);
@@ -2457,6 +2475,18 @@ function MediaDownload({ src, item, className, onError }) {
     </button>
   );
 }
+const IconSizeAspect = ({ size }) => {
+  const s = String(size || "1024x1024");
+  const [w, h] = s.split("x").map(Number);
+  const landscape = w > h;
+  const portrait = h > w;
+  const box = landscape ? [4, 7, 16, 10] : portrait ? [7, 3, 10, 18] : [5, 5, 14, 14];
+  return (
+    <Svg>
+      <rect x={box[0]} y={box[1]} width={box[2]} height={box[3]} rx="1.5" />
+    </Svg>
+  );
+};
 const IconCloud = () => (
   <Svg>
     <path d="M7 17h9a4 4 0 0 0 0-8 5.2 5.2 0 0 0-9.8 1.6A3.4 3.4 0 0 0 7 17z" />
@@ -12304,6 +12334,35 @@ export default function App() {
               }
               aria-describedby="freya-prompt-hint"
             />
+            <div className="compose-shot" role="group" aria-label="Size and quantity">
+              <button
+                type="button"
+                className="ghost icon-btn"
+                title={`${sizePresetLabel(genMeta.size)} ${genMeta.size || "1024x1024"} — click to cycle`}
+                aria-label={`Size ${sizePresetLabel(genMeta.size)}`}
+                onClick={() => {
+                  const next = nextSizePreset(genMeta.size);
+                  patchGenMeta({ size: next.size });
+                  void flushGenMeta();
+                }}
+              >
+                <IconSizeAspect size={genMeta.size} />
+                <span className="sr-only">{sizePresetLabel(genMeta.size)}</span>
+              </button>
+              <button
+                type="button"
+                className="ghost icon-btn compose-qty"
+                title={`Quantity ${genMeta.quantity || 1} — click to cycle 1–4`}
+                aria-label={`Quantity ${genMeta.quantity || 1}`}
+                onClick={() => {
+                  const n = Number(genMeta.quantity) || 1;
+                  patchGenMeta({ quantity: n >= 4 ? 1 : n + 1 });
+                  void flushGenMeta();
+                }}
+              >
+                {Number(genMeta.quantity) || 1}
+              </button>
+            </div>
             <p id="freya-prompt-hint" className="sr-only">
               Chat with Freya. Ask to generate only when you want an image. Mode gates tool
               autonomy. {MODE_HINTS[automationMode]}
