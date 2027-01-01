@@ -12334,35 +12334,6 @@ export default function App() {
               }
               aria-describedby="freya-prompt-hint"
             />
-            <div className="compose-shot" role="group" aria-label="Size and quantity">
-              <button
-                type="button"
-                className="ghost icon-btn"
-                title={`${sizePresetLabel(genMeta.size)} ${genMeta.size || "1024x1024"} — click to cycle`}
-                aria-label={`Size ${sizePresetLabel(genMeta.size)}`}
-                onClick={() => {
-                  const next = nextSizePreset(genMeta.size);
-                  patchGenMeta({ size: next.size });
-                  void flushGenMeta();
-                }}
-              >
-                <IconSizeAspect size={genMeta.size} />
-                <span className="sr-only">{sizePresetLabel(genMeta.size)}</span>
-              </button>
-              <button
-                type="button"
-                className="ghost icon-btn compose-qty"
-                title={`Quantity ${genMeta.quantity || 1} — click to cycle 1–4`}
-                aria-label={`Quantity ${genMeta.quantity || 1}`}
-                onClick={() => {
-                  const n = Number(genMeta.quantity) || 1;
-                  patchGenMeta({ quantity: n >= 4 ? 1 : n + 1 });
-                  void flushGenMeta();
-                }}
-              >
-                {Number(genMeta.quantity) || 1}
-              </button>
-            </div>
             <p id="freya-prompt-hint" className="sr-only">
               Chat with Freya. Ask to generate only when you want an image. Mode gates tool
               autonomy. {MODE_HINTS[automationMode]}
@@ -12449,6 +12420,33 @@ export default function App() {
                 >
                   {confirmClearChat ? <IconCheck /> : <IconEraser />}
                   <span className="sr-only">{chatClearConfirmUi(confirmClearChat).label}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ghost icon-btn"
+                  title={`${sizePresetLabel(genMeta.size)} ${genMeta.size || "1024x1024"} — click to cycle`}
+                  aria-label={`Size ${sizePresetLabel(genMeta.size)}`}
+                  onClick={() => {
+                    const next = nextSizePreset(genMeta.size);
+                    patchGenMeta({ size: next.size });
+                    void flushGenMeta();
+                  }}
+                >
+                  <IconSizeAspect size={genMeta.size} />
+                  <span className="sr-only">{sizePresetLabel(genMeta.size)}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ghost icon-btn compose-qty"
+                  title={`Quantity ${genMeta.quantity || 1} — click to cycle 1–4`}
+                  aria-label={`Quantity ${genMeta.quantity || 1}`}
+                  onClick={() => {
+                    const n = Number(genMeta.quantity) || 1;
+                    patchGenMeta({ quantity: n >= 4 ? 1 : n + 1 });
+                    void flushGenMeta();
+                  }}
+                >
+                  {Number(genMeta.quantity) || 1}
                 </button>
               </div>
               <div
@@ -12957,17 +12955,6 @@ export default function App() {
           <details className="gen-meta-advanced" open>
             <summary>Controls</summary>
           <div className="gen-meta-grid">
-            <label>
-              Rewrite
-              <select
-                value={genMeta.enhance === "off" ? "off" : "auto"}
-                onChange={(e) => patchGenMeta({ enhance: e.target.value })}
-                onBlur={() => void flushGenMeta()}
-              >
-                <option value="auto">Auto</option>
-                <option value="off">Off</option>
-              </select>
-            </label>
             <label>
               Sampler
               <input
