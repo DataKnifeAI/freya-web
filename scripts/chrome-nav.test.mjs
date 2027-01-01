@@ -72,6 +72,9 @@ describe("studio tabs", () => {
   it("clampSettingsFocus drops admin panes for non-admins", () => {
     assert.equal(clampSettingsFocus("models", { isAdmin: false }), "log");
     assert.equal(clampSettingsFocus("prefs", { isAdmin: true }), "prefs");
+    assert.equal(clampSettingsFocus("worker", { isAdmin: false }), "log");
+    assert.equal(clampSettingsFocus("prefs", { isAdmin: false }), "log");
+    assert.equal(clampSettingsFocus("admin", { isAdmin: true, userAuthEnabled: false }), "log");
   });
 });
 
@@ -96,11 +99,12 @@ describe("send force", () => {
     assert.equal(sendForcesGenerate("balanced", "1girl, solo, looking at viewer, cafe"), false);
   });
 
-  it("empty or not-balanced Send sets forceGenerate", () => {
+  it("not-balanced Send sets forceGenerate; empty is a no-op", () => {
     assert.equal(sendForcesGenerate("low", "a person"), true);
     assert.equal(sendForcesGenerate("high", "1girl, 1boy"), true);
-    assert.equal(sendForcesGenerate("balanced", ""), true);
-    assert.equal(sendForcesGenerate("balanced", "   "), true);
+    assert.equal(sendForcesGenerate("balanced", ""), false);
+    assert.equal(sendForcesGenerate("balanced", "   "), false);
+    assert.equal(sendForcesGenerate("low", ""), false);
   });
 });
 

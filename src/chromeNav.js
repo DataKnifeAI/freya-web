@@ -106,10 +106,10 @@ export function clampSettingsFocus(focus, auth = {}) {
   return allowed[0] || "log";
 }
 
-/** Empty or not-balanced Send sets forceGenerate. Balanced Send is normal. */
+/** Not-balanced Send with a prompt sets forceGenerate. Empty Send is a no-op. */
 export function sendForcesGenerate(level, promptText) {
-  const empty = !String(promptText || "").trim();
-  return empty || String(level || "") !== "balanced";
+  if (!String(promptText || "").trim()) return false;
+  return String(level || "") !== "balanced";
 }
 
 /**

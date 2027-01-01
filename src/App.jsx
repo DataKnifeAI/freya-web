@@ -6095,6 +6095,7 @@ export default function App() {
   const visibleTabs = STUDIO_TABS;
   const settingsSubs = visibleSettingsSubs({ isAdmin, userAuthEnabled });
   const settingsPane = clampSettingsFocus(settingsFocus, { isAdmin, userAuthEnabled });
+  const canOpenSettingsPane = (id) => settingsSubs.includes(id);
 
   /**
    * Auth-on hydrate: server workspace replaces local session list (incl. empty).
@@ -7305,7 +7306,7 @@ export default function App() {
     const ms = tab === "settings" && settingsPane === "worker" ? 5000 : 20000;
     const id = setInterval(refreshWorkerStats, ms);
     return () => clearInterval(id);
-  }, [tab, mock, studioToken, authStatus?.authRequired]);
+  }, [tab, settingsPane, mock, studioToken, authStatus?.authRequired]);
 
   const workerUnload = async () => {
     setWorkerCtlBusy(true);
@@ -12017,7 +12018,7 @@ export default function App() {
                 type="button"
                 className="ghost auth-banner-btn"
                 onClick={() => {
-                  setSettingsFocus("prefs");
+                  setSettingsFocus(isAdmin ? "prefs" : "log");
                   setTab("settings");
                 }}
               >
@@ -12688,7 +12689,7 @@ export default function App() {
                       type="button"
                       className="linkish"
                       onClick={() => {
-                        setSettingsFocus("prefs");
+                        setSettingsFocus(isAdmin ? "prefs" : "log");
                         setTab("settings");
                       }}
                     >
@@ -12936,6 +12937,7 @@ export default function App() {
                   }`}
                   disabled={primaryLocked || busy || composerBlockedByWorkspace}
                   onClick={() => {
+                    if (!prompt.trim() || busy || composerBlockedByWorkspace) return;
                     if (sendForcesGenerate(promptGuess.level, prompt)) runForceGenerate();
                     else submitChat();
                   }}
@@ -14032,7 +14034,7 @@ export default function App() {
         </section>
       )}
 
-      {tab === "settings" && settingsPane === "worker" && isAdmin && (
+      {tab === "settings" && settingsPane === "worker" && canOpenSettingsPane("worker") && (
         <section className="panel settings worker-tab" aria-label="Diffusion worker">
           <div className="worker-layout">
             <aside className="worker-setup-panel" aria-label="Setup and connect">
@@ -14613,7 +14615,7 @@ export default function App() {
         </section>
       )}
 
-      {tab === "settings" && settingsPane === "prefs" && isAdmin && (
+      {tab === "settings" && settingsPane === "prefs" && canOpenSettingsPane("prefs") && (
         <section className="panel settings">
           <aside className="settings-disclaimer" role="note">
             You are liable for what you generate.{" "}
@@ -14873,7 +14875,7 @@ export default function App() {
         </section>
       )}
 
-      {tab === "settings" && settingsPane === "admin" && isAdmin && userAuthEnabled && (
+      {tab === "settings" && settingsPane === "admin" && canOpenSettingsPane("admin") && (
         <section className="panel settings" aria-label="Admin users">
           <div className="settings-block">
             <div className="settings-block-head">
@@ -14941,7 +14943,7 @@ export default function App() {
         </section>
       )}
 
-      {tab === "settings" && settingsPane === "models" && isAdmin && (
+      {tab === "settings" && settingsPane === "models" && canOpenSettingsPane("models") && (
         <section className="panel settings" aria-label="Models">
           <div className="settings-block" aria-label="Composer defaults">
             <div className="settings-block-head">
