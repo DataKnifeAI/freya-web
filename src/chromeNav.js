@@ -2,8 +2,9 @@
 
 export const TOP_TABS = ["gallery", "agent", "help", "settings"];
 
-/** Signed-off Settings subnav (Log first). `prefs` is the keys/privacy panel, not listed. */
+/** Signed-off Settings subnav (Studio first). */
 export const SETTINGS_SUBNAV = [
+  "prefs",
   "log",
   "metrics",
   "downloads",
@@ -11,7 +12,6 @@ export const SETTINGS_SUBNAV = [
   "worker",
   "admin",
   "guidelines",
-  "prefs",
 ];
 
 export const SETTINGS_SUBNAV_LABELS = {
@@ -25,8 +25,8 @@ export const SETTINGS_SUBNAV_LABELS = {
   prefs: "Studio",
 };
 
-/** Agent wall: Workspace · Community · Meta · Search · ? */
-export const AGENT_SUBNAV = ["suggestions", "gallery", "meta", "search"];
+/** Agent wall: Workspace · Meta · Community · Search · ? */
+export const AGENT_SUBNAV = ["suggestions", "meta", "gallery", "search"];
 
 export const AGENT_SUBNAV_LABELS = {
   suggestions: "Workspace",
@@ -201,4 +201,59 @@ export function sessionAttempts(session) {
     });
   }
   return out.reverse();
+}
+
+const STOP = new Set([
+  "a", "an", "the", "of", "and", "or", "to", "at", "in", "on", "with", "for", "from",
+  "as", "by", "is", "are", "be", "looking", "looks", "viewer", "solo", "standing",
+  "stand", "sitting", "sit",
+]);
+
+export function pinShortFirstName(item) {
+  const raw = String(item?.name || item?.modelName || item?.title || "").trim();
+  if (!raw) return "";
+  const token = raw.split(/[\s/_-]+/).find(Boolean) || "";
+  return token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || token;
+}
+
+export function sessionTitleFromPins(pins) {
+  const seen = new Set();
+  const names = [];
+  for (const item of Array.isArray(pins) ? pins : []) {
+    const n = pinShortFirstName(item);
+    if (!n) continue;
+    const k = n.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    names.push(n);
+  }
+  return names.join(", ");
+}
+
+export function caveManAsk(text) {
+  const words = String(text || "")
+    .toLowerCase()
+    .replace(/[_.,/|]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((w) => !STOP.has(w) && !/^\d+$/.test(w));
+  const keep = [];
+  for (const w of words) {
+    if (keep.length >= 4) break;
+    if (keep.includes(w)) continue;
+    keep.push(w);
+  }
+  return keep.slice(0, 4).join(" ");
+}
+
+export function deriveSessionSubjectSummary(text, pins) {
+  const pinTitle = sessionTitleFromPins(pins);
+  const summary = caveManAsk(text);
+  const raw = String(text || "").trim().replace(/\s+/g, " ");
+  if (pinTitle) return { subject: pinTitle, summary };
+  if (!raw) return { subject: "", summary: "" };
+  const words = raw.split(" ").filter(Boolean);
+  const first = words[0] || "";
+  const subject = first.length > 32 ? `${first.slice(0, 32)}…` : first;
+  return { subject, summary: summary || "" };
 }

@@ -88,8 +88,10 @@ import {
 } from "./pinCard.js";
 import { workerLocalCtlAvailable } from "./workerCtl.js";
 import {
+  AGENT_SUBNAV,
   AGENT_SUBNAV_LABELS,
   clampSettingsFocus,
+  deriveSessionSubjectSummary,
   mergeSearchList,
   resolveAgentFocus,
   resolveSettingsFocus,
@@ -806,7 +808,7 @@ function readStoredSettingsFocus() {
   } catch {
     /* ignore */
   }
-  return "log";
+  return "prefs";
 }
 
 function persistSettingsFocus(focus) {
@@ -1536,44 +1538,18 @@ function makeSessionId() {
   return `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-/** Short subject + one-line summary from goal/prompt (until AI fills them). */
-function deriveSessionSubjectSummary(text) {
-  const raw = String(text || "").trim().replace(/\s+/g, " ");
-  if (!raw) return { subject: "", summary: "" };
-  const words = raw.split(" ");
-  let subject;
-  if (words.length <= 6) {
-    subject = raw.length > 40 ? `${raw.slice(0, 40).trim()}…` : raw;
-  } else {
-    subject = words.slice(0, 5).join(" ");
-    if (subject.length > 40) subject = `${subject.slice(0, 40).trim()}…`;
-  }
-  const remainder = raw.slice(subject.replace(/…$/, "").length).replace(/^[\s—\-–,.:;]+/, "").trim();
-  let summary = remainder || raw;
-  if (summary.length > 72) summary = `${summary.slice(0, 72).trim()}…`;
-  return { subject, summary };
-}
-
 function sessionSubjectSummary(prompt, session) {
-  const storedSubject = (session?.subject || "").trim();
-  const storedSummary = (session?.summary || "").trim();
-  if (storedSubject) {
-    return {
-      subject: storedSubject,
-      summary: storedSummary,
-      tooltip: storedSummary ? `${storedSubject} — ${storedSummary}` : storedSubject,
-    };
-  }
-  const derived = deriveSessionSubjectSummary(session?.goal || prompt || "");
+  const derived = deriveSessionSubjectSummary(
+    session?.goal || prompt || "",
+    session?.pinnedLoras,
+  );
   if (!derived.subject) {
     return { subject: "Untitled session", summary: "", tooltip: "Untitled session" };
   }
   return {
     subject: derived.subject,
     summary: derived.summary,
-    tooltip: derived.summary
-      ? `${derived.subject} — ${derived.summary}`
-      : derived.subject,
+    tooltip: derived.summary ? `${derived.subject} — ${derived.summary}` : derived.subject,
   };
 }
 
@@ -1585,8 +1561,7 @@ function sessionTitleFrom(prompt, session) {
 /** Fill subject/summary once when goal lands or first assistant reply arrives. */
 function withSessionSubjectSummary(session, promptHint) {
   const prev = session && typeof session === "object" ? session : emptySession();
-  if ((prev.subject || "").trim()) return prev;
-  const derived = deriveSessionSubjectSummary(prev.goal || promptHint || "");
+  const derived = deriveSessionSubjectSummary(prev.goal || promptHint || "", prev.pinnedLoras);
   if (!derived.subject) return prev;
   return { ...prev, subject: derived.subject, summary: derived.summary };
 }
@@ -11857,7 +11832,7 @@ export default function App() {
 
   const renderAgentSubnav = () => (
     <div className="row civitai-subnav" style={{ marginBottom: "0.75rem" }} hidden={tab !== "agent"} aria-label="Agent sections">
-      {["suggestions", "gallery", "meta", "search"].map((id) => (
+      {[...AGENT_SUBNAV].map((id) => (
         <button
           key={id}
           type="button"
@@ -12346,11 +12321,7 @@ export default function App() {
               </span>
             </div>
 
-            {!hasTimeline && !pendingPlan && !pendingQuestion && sessionLog.length === 0 && (
-              <p className="timeline-empty">
-                Chat with Freya here. Auto generates when the estimator is Balanced.
-              </p>
-            )}
+            {!hasTimeline && !pendingPlan && !pendingQuestion && sessionLog.length === 0 && null}
 
             {conversation.map((m, i) => (
               <article
@@ -12709,11 +12680,6 @@ export default function App() {
                 )}
               </p>
             )}
-            {savedMsg && (
-              <p className="hint saved-msg compose-status" role="status">
-                {savedMsg}
-              </p>
-            )}
             <div className="prompt-estimate" aria-live="polite">
               <div
                 className={`prompt-gauge is-${promptGuess.level}`}
@@ -12729,7 +12695,6 @@ export default function App() {
                   <i className="prompt-gauge-needle" aria-hidden="true" />
                 </div>
               </div>
-              <p className="prompt-estimate-advice">{promptGuess.advice}</p>
             </div>
             <div className="composer-bar" aria-label="Chat controls">
               <div className="compose-actions">
@@ -12785,6 +12750,7 @@ export default function App() {
                   onOpen={(v) => setMenuOpen(v ? "size" : null)}
                 />
               </div>
+              <p className="prompt-estimate-advice">{promptGuess.advice}</p>
               <div
                 className="composer-primary-cluster"
                 role="group"
@@ -12959,6 +12925,11 @@ export default function App() {
                 </button>
               </div>
             </div>
+            {savedMsg && (
+              <p className="hint saved-msg compose-status" role="status">
+                {savedMsg}
+              </p>
+            )}
           </div>
         </section>
 
@@ -13050,7 +13021,6 @@ export default function App() {
             className={tab === t ? "active" : "ghost"}
             aria-pressed={tab === t}
             onClick={() => {
-              if (t === "settings") setSettingsFocus("log");
               setTab(t);
             }}
           >
@@ -13059,56 +13029,6 @@ export default function App() {
         ))}
       </nav>
       {renderAgentSubnav()}
-      {tab === "agent" && agentFocus === "search" && (
-        <div className="search-query-bar" role="search">
-          <input
-            type="search"
-            value={searchQueryLocal}
-            onChange={(e) => {
-              setSearchQueryLocal(e.target.value);
-              setCivitaiQ(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                searchCivitai({ immediate: true, query: searchQueryLocal });
-              }
-            }}
-            placeholder="Search Civitai…"
-            aria-label="Search Civitai"
-          />
-          <button
-            type="button"
-            className="primary icon-btn icon-btn-primary"
-            disabled={busy}
-            title="Search"
-            aria-label="Search"
-            onClick={() => searchCivitai({ immediate: true, query: searchQueryLocal })}
-          >
-            <IconSearch />
-          </button>
-          <button
-            type="button"
-            className="ghost icon-btn"
-            aria-pressed={searchFavOnly}
-            title="Favorite"
-            aria-label="Favorite"
-            onClick={() => setSearchFavOnly((v) => !v)}
-          >
-            ★
-          </button>
-          <button
-            type="button"
-            className="ghost icon-btn"
-            aria-pressed={searchInstalledOnly}
-            title="Installed"
-            aria-label="Installed"
-            onClick={() => setSearchInstalledOnly((v) => !v)}
-          >
-            ▣
-          </button>
-        </div>
-      )}
       {renderSettingsSubnav()}
 
       {tab === "agent" && agentFocus === "gallery" && (
@@ -13258,15 +13178,6 @@ export default function App() {
 
       {tab === "agent" && agentFocus === "meta" && (
         <section className="panel gen-meta" aria-label="Generation meta">
-          <p className="hint gen-meta-source">
-            {genMeta.sourceLabel ||
-              (genMeta.source === "user"
-                ? "Hand edit"
-                : genMeta.source === "agent"
-                  ? "Set from chat"
-                  : "Sampler, CFG, steps, clip skip, LoRAs, and tag lists for the next generate.")}
-            {genMeta.locked ? " · kept until you use the example again" : ""}
-          </p>
           <details className="gen-meta-advanced" open>
             <summary>Controls</summary>
           <div className="gen-meta-grid">
@@ -13415,21 +13326,6 @@ export default function App() {
             </ul>
             </details>
           )}
-          {genMeta.lastSeed != null && genMeta.lastSeed !== "" && (
-            <p className="hint">Last seed {genMeta.lastSeed}</p>
-          )}
-          {genMeta.samplerNote ? <p className="hint">{genMeta.samplerNote}</p> : null}
-          {genMeta.clipSkipApplied === false && genMeta.clipSkip ? (
-            <p className="hint">Clip skip {genMeta.clipSkip} is stored. The last generate could not apply it.</p>
-          ) : null}
-          <div className="row">
-            <button type="button" className="ghost" onClick={() => void clearReproductionInputs()}>
-              Clear
-            </button>
-            <button type="button" className="ghost" onClick={() => void useExampleMeta()}>
-              Use example
-            </button>
-          </div>
         </section>
       )}
 
@@ -13655,12 +13551,61 @@ export default function App() {
           {agentFocus === "search" && (
             <>
               {(() => {
-                const list = mergeSearchList({
+                const opts = libraryOptionLists(civitaiItems || [], searchQueryLocal);
+                return (
+                  <LibraryFilterBar
+                    query={searchQueryLocal}
+                    onQueryChange={(v) => {
+                      setSearchQueryLocal(v);
+                      setCivitaiQ(v);
+                    }}
+                    onQuerySubmit={() => searchCivitai({ immediate: true, query: searchQueryLocal })}
+                    queryPlaceholder="Search Civitai…"
+                    authors={opts.authors}
+                    tags={opts.tags}
+                    types={opts.types}
+                    models={opts.models}
+                    selectedAuthors={searchAuthors}
+                    selectedTags={searchTags}
+                    selectedTypes={searchTypesFilter}
+                    selectedModels={searchModels}
+                    onAuthorsChange={setSearchAuthors}
+                    onTagsChange={setSearchTags}
+                    onTypesChange={setSearchTypesFilter}
+                    onModelsChange={setSearchModels}
+                    sort={searchSortLocal}
+                    onSortChange={setSearchSortLocal}
+                    groupBy={searchGroupBy}
+                    onGroupByChange={setSearchGroupBy}
+                    trailing={
+                      <button
+                        type="button"
+                        className="primary icon-btn icon-btn-primary"
+                        disabled={busy}
+                        title="Search"
+                        aria-label="Search"
+                        onClick={() => searchCivitai({ immediate: true, query: searchQueryLocal })}
+                      >
+                        <IconSearch />
+                      </button>
+                    }
+                  />
+                );
+              })()}
+              {(() => {
+                const merged = mergeSearchList({
                   items: civitaiItems || [],
                   favorites: (favorites || []).filter((item) => item?.kind !== "community-image"),
                   installed: installedAssets || [],
-                  favOnly: searchFavOnly,
-                  instOnly: searchInstalledOnly,
+                });
+                const list = filterSortLibraryItems(merged, {
+                  query: "",
+                  authors: searchAuthors,
+                  tags: searchTags,
+                  types: searchTypesFilter,
+                  models: searchModels,
+                  sort: searchSortLocal,
+                  mode: "search",
                 });
                 return (
                   <div className="asset-match-table" role="list">
