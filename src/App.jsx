@@ -1392,12 +1392,6 @@ const SIZE_PRESETS = [
   { size: "768x1344", label: "Phone" },
 ];
 
-function nextSizePreset(current) {
-  const cur = String(current || "").trim();
-  const i = SIZE_PRESETS.findIndex((p) => p.size === cur);
-  return SIZE_PRESETS[(i + 1) % SIZE_PRESETS.length];
-}
-
 function sizePresetLabel(current) {
   const cur = String(current || "").trim();
   return SIZE_PRESETS.find((p) => p.size === cur)?.label || (cur || "Size");
@@ -4167,6 +4161,7 @@ function CompactMenu({
   icon,
   title,
   menuNote,
+  iconOnly = false,
 }) {
   const ref = useRef(null);
   useChromeMenuDismiss(open, onOpen, ref);
@@ -4175,18 +4170,24 @@ function CompactMenu({
     <div className="chrome-menu" ref={ref}>
       <button
         type="button"
-        className={`chrome-chip${open ? " open" : ""}`}
+        className={`${iconOnly ? "ghost icon-btn chrome-chip chrome-chip-icon-only" : "chrome-chip"}${open ? " open" : ""}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`${label}: ${valueLabel}`}
         title={title || `${label}: ${valueLabel}`}
         onClick={() => onOpen(!open)}
       >
-        <span className="chrome-chip-icon">{icon}</span>
-        <span className="chrome-chip-v">{valueLabel}</span>
-        <span className="chrome-chip-caret">
-          <IconChevron />
-        </span>
+        <span className="chrome-chip-icon" aria-hidden="true">{icon}</span>
+        {iconOnly ? (
+          <span className="sr-only">{`${label}: ${valueLabel}`}</span>
+        ) : (
+          <>
+            <span className="chrome-chip-v">{valueLabel}</span>
+            <span className="chrome-chip-caret">
+              <IconChevron />
+            </span>
+          </>
+        )}
       </button>
       {open && (
         <ul className="chrome-menu-list" role="listbox">
@@ -12421,20 +12422,24 @@ export default function App() {
                   {confirmClearChat ? <IconCheck /> : <IconEraser />}
                   <span className="sr-only">{chatClearConfirmUi(confirmClearChat).label}</span>
                 </button>
-                <button
-                  type="button"
-                  className="ghost icon-btn"
-                  title={`${sizePresetLabel(genMeta.size)} ${genMeta.size || "1024x1024"} — click to cycle`}
-                  aria-label={`Size ${sizePresetLabel(genMeta.size)}`}
-                  onClick={() => {
-                    const next = nextSizePreset(genMeta.size);
-                    patchGenMeta({ size: next.size });
+                <CompactMenu
+                  iconOnly
+                  label="Size"
+                  valueLabel={`${sizePresetLabel(genMeta.size)} ${genMeta.size || "1024x1024"}`}
+                  icon={<IconSizeAspect size={genMeta.size} />}
+                  value={String(genMeta.size || "1024x1024").trim()}
+                  options={SIZE_PRESETS.map((p) => ({
+                    id: p.size,
+                    label: `${p.label} ${p.size}`,
+                    icon: <IconSizeAspect size={p.size} />,
+                  }))}
+                  onChange={(id) => {
+                    patchGenMeta({ size: id });
                     void flushGenMeta();
                   }}
-                >
-                  <IconSizeAspect size={genMeta.size} />
-                  <span className="sr-only">{sizePresetLabel(genMeta.size)}</span>
-                </button>
+                  open={menuOpen === "size"}
+                  onOpen={(v) => setMenuOpen(v ? "size" : null)}
+                />
               </div>
               <div
                 className="composer-primary-cluster"
