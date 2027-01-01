@@ -1021,6 +1021,7 @@ function privacyAlignmentSnapshot({
   modelAlignment,
   allowNsfwLocal,
   instructionTone,
+  localPromptFormat,
   autoFallbacks,
 }) {
   return {
@@ -1033,6 +1034,9 @@ function privacyAlignmentSnapshot({
       modelAlignment: String(modelAlignment || "balanced").trim() || "balanced",
       allowNsfwLocal: Boolean(allowNsfwLocal),
       instructionTone: String(instructionTone || "warm").trim() || "warm",
+      localPromptFormat: ["auto", "tags", "nl"].includes(String(localPromptFormat || "").trim())
+        ? String(localPromptFormat).trim()
+        : "auto",
     },
     autoFallbacks: normalizeAutoFallbacks(autoFallbacks),
   };
@@ -1074,6 +1078,9 @@ function privacyAlignmentFromSettings(st) {
       typeof a.instructionTone === "string" && a.instructionTone.trim()
         ? a.instructionTone.trim()
         : "warm",
+    localPromptFormat: ["auto", "tags", "nl"].includes(String(a.localPromptFormat || "").trim())
+      ? String(a.localPromptFormat).trim()
+      : "auto",
     autoFallbacks: st?.autoFallbacks,
   });
 }
@@ -4314,6 +4321,7 @@ export default function App() {
   const [modelAlignment, setModelAlignment] = useState("balanced");
   const [allowNsfwLocal, setAllowNsfwLocal] = useState(false);
   const [instructionTone, setInstructionTone] = useState("warm");
+  const [localPromptFormat, setLocalPromptFormat] = useState("auto");
   const [autoFallbacks, setAutoFallbacks] = useState(EMPTY_AUTO_FALLBACKS);
   /** Editable system prompts from GET /v1/settings → instructions[]. */
   const [instructions, setInstructions] = useState([]);
@@ -4347,6 +4355,7 @@ export default function App() {
     setModelAlignment(snap.alignment.modelAlignment);
     setAllowNsfwLocal(snap.alignment.allowNsfwLocal);
     setInstructionTone(snap.alignment.instructionTone);
+    setLocalPromptFormat(snap.alignment.localPromptFormat || "auto");
     setAutoFallbacks(normalizeAutoFallbacks(snap.autoFallbacks));
     markPrivacyAlignmentSynced(snap);
   };
@@ -7853,6 +7862,13 @@ export default function App() {
         applyPrivacyAlignmentFromSettings(a.result);
         setSettings((prev) => ({ ...(prev || {}), ...a.result }));
       }
+      if (
+        a.type === "generate_image" &&
+        a.status === "executed" &&
+        (a.args?.promptFormat === "tags" || a.args?.promptFormat === "nl")
+      ) {
+        setLocalPromptFormat((cur) => (cur === "auto" ? a.args.promptFormat : cur));
+      }
       if (a.type === "set_base_model" && a.result?.model) {
         setActiveBasePath(a.result.model);
         setLocalBaseModel(a.result.model);
@@ -9381,6 +9397,7 @@ export default function App() {
         modelAlignment,
         allowNsfwLocal,
         instructionTone,
+        localPromptFormat,
         autoFallbacks,
       });
       const body = {
@@ -9580,6 +9597,7 @@ export default function App() {
       modelAlignment,
       allowNsfwLocal,
       instructionTone,
+      localPromptFormat,
       autoFallbacks,
     });
     const fp = privacyAlignmentFingerprint(snap);
@@ -9626,6 +9644,7 @@ export default function App() {
     modelAlignment,
     allowNsfwLocal,
     instructionTone,
+    localPromptFormat,
     autoFallbacks,
   ]);
 
@@ -14265,6 +14284,22 @@ export default function App() {
               <HelpQ topic="help-nsfw" label="NSFW" onOpen={openHelp} />
             </span>
           </label>
+          <label>
+            Local prompt
+            <select
+              aria-label="Local prompt format"
+              value={localPromptFormat}
+              onChange={(e) => setLocalPromptFormat(e.target.value)}
+            >
+              <option value="auto">Auto (detect, then lock)</option>
+              <option value="tags">Tags</option>
+              <option value="nl">Natural language</option>
+            </select>
+          </label>
+          <p className="hint" style={{ marginTop: "-0.35rem" }}>
+            Auto reads this message (comma list vs a sentence) and switches this control. Tags
+            stay as written. Natural language maps to matrix tags for local stills.
+          </p>
           <label>
             <span className="label-with-help">
               Civitai search result cap
