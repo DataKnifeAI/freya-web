@@ -17,6 +17,11 @@ import {
   simplifyAssistantBody,
 } from "./mockApi.js";
 import {
+  filterGalleryForSession,
+  normalizeSessionGenMeta,
+  sessionRawLog,
+} from "./sessionBind.js";
+import {
   applyPendingFavoriteRemovals,
   applyPendingSessionArchives,
   defaultWorkspaceUiPrefs,
@@ -1686,6 +1691,7 @@ function blankSessionEntry(id = makeSessionId()) {
     pendingPlan: null,
     pendingQuestion: null,
     sessionLog: [],
+    genMeta: null,
   };
 }
 
@@ -4519,6 +4525,8 @@ export default function App() {
   );
   const [styles, setStyles] = useState([]);
   const [gallery, setGallery] = useState([]);
+  const [galleryShowAll, setGalleryShowAll] = useState(false);
+  const [logViewId, setLogViewId] = useState("");
   const [settings, setSettings] = useState(null);
   const [civitaiKey, setCivitaiKey] = useState("");
   const [openrouterKey, setOpenrouterKey] = useState("");
@@ -5080,6 +5088,7 @@ export default function App() {
       pendingPlan,
       pendingQuestion,
       sessionLog,
+      genMeta: { ...(genMetaRef.current || {}) },
     };
   };
 
@@ -5114,6 +5123,13 @@ export default function App() {
     setPendingPlan(entry.pendingPlan ?? null);
     setPendingQuestion(entry.pendingQuestion ?? null);
     setSessionLog(Array.isArray(entry.sessionLog) ? entry.sessionLog : []);
+    {
+      const nextMeta = normalizeSessionGenMeta(entry.genMeta, emptyGenMeta());
+      genMetaRef.current = nextMeta;
+      genMetaDirtyRef.current = true;
+      setGenMeta(nextMeta);
+      void flushGenMeta();
+    }
     setError("");
     setSavedMsg("");
     if (carried) {
@@ -5724,7 +5740,7 @@ export default function App() {
     }
   };
 
-  const applyGenMeta = (data, bearer = readBrowserBearer()) => {
+  const applyGenMeta = (data, bearer = readBrowserBearer(), keep = {}) => {
     const s = data?.settings || data || {};
     const next = {
       sampler: s.sampler || "",
@@ -5732,7 +5748,7 @@ export default function App() {
       steps: coerceOptionalNumber(s.steps),
       clipSkip: coerceOptionalNumber(s.clipSkip),
       negativePrompt: s.negativePrompt || "",
-      positivePrompt: s.positivePrompt || genMetaRef.current?.positivePrompt || "",
+      positivePrompt: s.positivePrompt || keep.positivePrompt || genMetaRef.current?.positivePrompt || "",
       seed: coerceOptionalNumber(s.seed),
       size: s.size || "",
       quantity: s.quantity || 1,
@@ -5788,7 +5804,7 @@ export default function App() {
       method: "PUT",
       body: JSON.stringify(genMetaBody(form, extra)),
     });
-    applyGenMeta(data);
+    applyGenMeta(data, readBrowserBearer(), { positivePrompt: form.positivePrompt });
     // Keep workspace studio.generation in sync so hydrate cannot restore an older value.
     if (!mock && userAuthEnabled && hasBrowserBearer()) {
       genMetaWorkspacePendingRef.current = true;
@@ -10344,7 +10360,13 @@ export default function App() {
   };
 
   /** Main preview: explicit selection/generation, else latest gallery item. */
-  const previewResult = result || galleryToResult(gallery[0]);
+  /** Session gallery unless Show all. */
+  const scopedGallery = filterGalleryForSession(
+    gallery,
+    { result, results: batchResults, session },
+    galleryShowAll,
+  );
+  const previewResult = result || galleryToResult(scopedGallery[0]);
   const previewIsLatest =
     !!previewResult &&
     (!result ||
@@ -10362,7 +10384,7 @@ export default function App() {
       if (r?.artifactId) galleryPreviewIds.add(r.artifactId);
     }
   }
-  const galleryWallItems = gallery.filter((g) => {
+  const galleryWallItems = scopedGallery.filter((g) => {
     const id = g.id || g.artifactId;
     return id && !galleryPreviewIds.has(id);
   });
@@ -12161,7 +12183,11 @@ export default function App() {
                   const actions = Array.isArray(m.actions) ? m.actions : [];
                   const debug =
                     m.role === "user" ? null : partitionAssistantReply(m.content, actions);
-                  const body = debug ? simplifyAssistantBody(debug.body) : m.content;
+                  const body =
+                    m.role === "user"
+                      ? m.content
+                      : simplifyAssistantBody(debug ? debug.body : m.content);
+                  const hasImg = (m.artifactIds || []).length > 0;
                   const routeLine =
                     (debug && debug.routeLine) ||
                     (m.role !== "user" ? routeLineForMessage(m) : "");
@@ -12176,7 +12202,13 @@ export default function App() {
                   const showDebug = false;
                   return (
                     <>
-                      {body ? <p className="t-bubble">{body}</p> : null}
+                      {m.role === "user"
+                        ? body
+                          ? <p className="t-bubble">{body}</p>
+                          : null
+                        : !hasImg && body
+                          ? <p className="t-bubble">{body}</p>
+                          : null}
                       {false &&
                         m.role !== "user" &&
                         (() => {
@@ -12227,22 +12259,8 @@ export default function App() {
                     </>
                   );
                 })()}
-                {(m.artifactIds?.length > 0 || referencedAssets(m).length > 0) && (
+                {m.artifactIds?.length > 0 && (
                   <div className="t-ref-row">
-                    {referencedAssets(m).map((item) => (
-                      <button
-                        key={`asset-${item.name}`}
-                        type="button"
-                        className="linkish t-ref-link"
-                        onClick={() => {
-                          setAgentFocus("suggestions");
-                          setTab("agent");
-                          openCivitaiDetail(item);
-                        }}
-                      >
-                        {item.name}
-                      </button>
-                    ))}
                     {(m.artifactIds || []).map((id, index) => {
                       const art =
                         batchResults.find((r) => r.artifactId === id) ||
@@ -12831,7 +12849,6 @@ export default function App() {
         <section className="salon">
           <div className="salon-head">
             <span className="t-kind">Session set</span>
-            <p className="salon-sub">Select a work to inspect it. Remix loads its settings for another pass.</p>
           </div>
           <ul className="agent-gallery-list">
             {visibleSessionSetItems(batchResults, goneGalleryIds).map((r) => (
@@ -13130,15 +13147,6 @@ export default function App() {
               />
             </label>
             <label>
-              Size
-              <input
-                placeholder="1024x1024"
-                value={genMeta.size}
-                onChange={(e) => patchGenMeta({ size: e.target.value })}
-                onBlur={() => void flushGenMeta()}
-              />
-            </label>
-            <label>
               VAE
               <input
                 placeholder="checkpoint"
@@ -13166,10 +13174,6 @@ export default function App() {
           </details>
             <details className="gen-meta-advanced">
             <summary>Advanced tags</summary>
-            <p className="hint">
-              Edit the built comma list. Empty positive uses chat. Put cancel tokens in
-              negative as-is (nipples), or no/remove/false in chat.
-            </p>
             <label className="gen-meta-wide">
               Positive tags
               <textarea
@@ -13242,40 +13246,41 @@ export default function App() {
       {tab === "agent" && agentFocus === "debug" && (
         <section className="panel gen-meta" aria-label="Log">
           {renderAgentSubnav()}
-          <p className="hint">Tool and route log for this session. Chat stays simple.</p>
-          {sessionLog.length === 0 &&
-          !chatStatus &&
-          !(conversation || []).some((m) => (m.actions || []).length) ? (
-            <p className="hint">No log yet.</p>
-          ) : (
-            <ul className="debug-log">
-              {chatStatus ? <li className="debug-log-live">{chatStatus}</li> : null}
-              {sessionLog.map((line, i) => (
-                <li key={`slog-${i}`}>{line}</li>
+          <label className="gen-meta-wide">
+            Session
+            <select
+              value={
+                sessions.some((s) => s.id === (logViewId || activeSessionId))
+                  ? logViewId || activeSessionId
+                  : activeSessionId
+              }
+              onChange={(e) => setLogViewId(e.target.value)}
+            >
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title || "Untitled session"}
+                </option>
               ))}
-              {(conversation || []).flatMap((m, mi) => {
-                const actions = Array.isArray(m.actions) ? m.actions : [];
-                const route = m.role !== "user" ? routeLineForMessage(m) : "";
-                const rows = [];
-                if (route) {
-                  rows.push(
-                    <li key={`route-${mi}`} className="debug-log-route">
-                      {route}
-                    </li>,
-                  );
-                }
-                actions.forEach((a, ai) => {
-                  rows.push(
-                    <li key={`act-${mi}-${ai}`} className={`debug-log-${a.status || "done"}`}>
-                      {a.type} {a.status || "done"}
-                      {a.error ? ` — ${a.error}` : ""}
-                    </li>,
-                  );
-                });
-                return rows;
-              })}
-            </ul>
-          )}
+            </select>
+          </label>
+          <textarea
+            className="session-log-raw"
+            readOnly
+            rows={18}
+            spellCheck={false}
+            value={(() => {
+              const id = logViewId || activeSessionId;
+              const entry = sessions.find((s) => s.id === id);
+              const live = !entry || id === activeSessionId;
+              const msgs = live ? conversation : entry?.session?.messages;
+              const routes = (msgs || [])
+                .map((m) => (m.role !== "user" ? routeLineForMessage(m) : ""))
+                .filter(Boolean);
+              const text = sessionRawLog(entry || { sessionLog, session }, msgs);
+              const liveLine = live && chatStatus ? `${chatStatus}\n` : "";
+              return liveLine + (routes.length ? `${routes.join("\n")}\n` : "") + text;
+            })()}
+          />
         </section>
       )}
 
@@ -13942,9 +13947,13 @@ export default function App() {
                   : "Gallery · selected"
                 : "Gallery"}
             </span>
-            <p className="salon-sub">
-              Select a work to inspect it. Remix loads its settings for another pass.
-            </p>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setGalleryShowAll((v) => !v)}
+            >
+              {galleryShowAll ? "This session" : "Show all"}
+            </button>
           </div>
           <ul className="agent-gallery-list" aria-label="Gallery wall">
             {galleryGridItems.map((g) => {

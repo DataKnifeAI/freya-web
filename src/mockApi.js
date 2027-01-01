@@ -1200,6 +1200,9 @@ export function simplifyAssistantBody(text) {
       if (/^draft\b/i.test(t)) return false;
       if (/^generated (picture|image) via\b/i.test(t)) return false;
       if (/generate_image/i.test(t) && /executed/i.test(t)) return false;
+      if (/<lora:/i.test(t) || /<lyco:/i.test(t)) return false;
+      if (/session lora pins/i.test(t)) return false;
+      if (/civitai\.com/i.test(t)) return false;
       return true;
     })
     .join("\n")

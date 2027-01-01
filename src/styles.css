@@ -1886,6 +1886,14 @@ a.civitai-open-link.civitai-link-sfw:hover {
 .panel.gen-meta { display: flex; flex-direction: column; min-height: 0; }
 .gen-meta-advanced summary { cursor: pointer; font-size: 0.8rem; letter-spacing: 0.02em; }
 .gen-meta textarea { min-height: 4.5rem; resize: vertical; }
+.session-log-raw {
+  width: 100%;
+  min-height: 16rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  resize: vertical;
+}
 
 /* Gallery / salon — warm bone mats in both themes */
 .salon { animation: fade 300ms ease both; }
