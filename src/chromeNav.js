@@ -140,6 +140,9 @@ export function searchRowKey(item) {
 }
 
 export function mergeSearchList({ items = [], favorites = [], installed = [], favOnly = false, instOnly = false } = {}) {
+  const src = Array.isArray(items) ? items : [];
+  const favs = Array.isArray(favorites) ? favorites : [];
+  const inst = Array.isArray(installed) ? installed : [];
   const rows = [];
   const seen = new Set();
   const push = (item) => {
@@ -149,14 +152,14 @@ export function mergeSearchList({ items = [], favorites = [], installed = [], fa
     if (key) seen.add(key);
     rows.push(item);
   };
-  for (const item of items) push(item);
-  if (favOnly) for (const item of favorites) push(item);
-  if (instOnly) for (const item of installed) push(item);
+  for (const item of src) push(item);
+  if (favOnly) for (const item of favs) push(item);
+  if (instOnly) for (const item of inst) push(item);
   if (!favOnly && !instOnly) return rows;
   return rows.filter((item) => {
     const key = searchRowKey(item);
-    const favorite = favorites.some((f) => searchRowKey(f) === key);
-    const installedHit = installed.some((a) => searchRowKey(a) === key);
+    const favorite = favs.some((f) => searchRowKey(f) === key);
+    const installedHit = inst.some((a) => searchRowKey(a) === key);
     return searchRowVisible({ favorite, installed: installedHit }, {
       favorite: favOnly,
       installed: instOnly,

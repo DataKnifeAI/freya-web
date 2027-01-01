@@ -13059,6 +13059,56 @@ export default function App() {
         ))}
       </nav>
       {renderAgentSubnav()}
+      {tab === "agent" && agentFocus === "search" && (
+        <div className="search-query-bar" role="search">
+          <input
+            type="search"
+            value={searchQueryLocal}
+            onChange={(e) => {
+              setSearchQueryLocal(e.target.value);
+              setCivitaiQ(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                searchCivitai({ immediate: true, query: searchQueryLocal });
+              }
+            }}
+            placeholder="Search Civitai…"
+            aria-label="Search Civitai"
+          />
+          <button
+            type="button"
+            className="primary icon-btn icon-btn-primary"
+            disabled={busy}
+            title="Search"
+            aria-label="Search"
+            onClick={() => searchCivitai({ immediate: true, query: searchQueryLocal })}
+          >
+            <IconSearch />
+          </button>
+          <button
+            type="button"
+            className="ghost icon-btn"
+            aria-pressed={searchFavOnly}
+            title="Favorite"
+            aria-label="Favorite"
+            onClick={() => setSearchFavOnly((v) => !v)}
+          >
+            ★
+          </button>
+          <button
+            type="button"
+            className="ghost icon-btn"
+            aria-pressed={searchInstalledOnly}
+            title="Installed"
+            aria-label="Installed"
+            onClick={() => setSearchInstalledOnly((v) => !v)}
+          >
+            ▣
+          </button>
+        </div>
+      )}
       {renderSettingsSubnav()}
 
       {tab === "agent" && agentFocus === "gallery" && (
@@ -13604,62 +13654,11 @@ export default function App() {
         <section className="panel">
           {agentFocus === "search" && (
             <>
-              <div className="row library-toolbar library-filter-bar">
-                <input
-                  style={{ flex: 1, minWidth: "10rem" }}
-                  type="search"
-                  value={searchQueryLocal}
-                  onChange={(e) => {
-                    setSearchQueryLocal(e.target.value);
-                    setCivitaiQ(e.target.value);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      searchCivitai({ immediate: true, query: searchQueryLocal });
-                    }
-                  }}
-                  placeholder="Search Civitai…"
-                  aria-label="Search Civitai…"
-                />
-                <button
-                  type="button"
-                  className="primary icon-btn icon-btn-primary"
-                  disabled={busy}
-                  title="Search"
-                  aria-label="Search"
-                  onClick={() => searchCivitai({ immediate: true, query: searchQueryLocal })}
-                >
-                  <IconSearch />
-                </button>
-              </div>
-              <div className="search-mark-filters" role="group" aria-label="Search filters">
-                <button
-                  type="button"
-                  className="ghost icon-btn"
-                  aria-pressed={searchFavOnly}
-                  title="Favorite"
-                  aria-label="Favorite"
-                  onClick={() => setSearchFavOnly((v) => !v)}
-                >
-                  ★
-                </button>
-                <button
-                  type="button"
-                  className="ghost icon-btn"
-                  aria-pressed={searchInstalledOnly}
-                  title="Installed"
-                  aria-label="Installed"
-                  onClick={() => setSearchInstalledOnly((v) => !v)}
-                >
-                  ▣
-                </button>
-              </div>
               {(() => {
                 const list = mergeSearchList({
-                  items: civitaiItems,
-                  favorites: favorites.filter((item) => item?.kind !== "community-image"),
-                  installed: installedAssets,
+                  items: civitaiItems || [],
+                  favorites: (favorites || []).filter((item) => item?.kind !== "community-image"),
+                  installed: installedAssets || [],
                   favOnly: searchFavOnly,
                   instOnly: searchInstalledOnly,
                 });

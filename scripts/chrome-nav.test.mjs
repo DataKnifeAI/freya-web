@@ -135,6 +135,10 @@ describe("search filters", () => {
     assert.equal(disk.length, 1);
     assert.equal(disk[0].path, "loras/a.safetensors");
   });
+
+  it("mergeSearchList does not throw on null lists", () => {
+    assert.deepEqual(mergeSearchList({ items: null, favorites: null, installed: undefined }), []);
+  });
 });
 
 describe("session attempts", () => {
