@@ -13451,26 +13451,32 @@ export default function App() {
             </div>
             <p className="prompt-estimate-advice">{promptGuess.advice}</p>
             <div className="prompt-estimate-actions">
-              <button
-                type="button"
-                className="ghost icon-btn estimate-action"
-                disabled={busy}
-                title="Randomize — random community LoRA plus a camera/tag"
-                aria-label="Randomize"
-                onClick={() => void runRandomizePrompt()}
-              >
-                <IconDice />
-              </button>
-              <button
-                type="button"
-                className="ghost icon-btn estimate-action"
-                disabled={busy}
-                title="Inspire — community LoRAs close to this prompt"
-                aria-label="Inspire"
-                onClick={() => void runInspirePrompt()}
-              >
-                <IconSpark />
-              </button>
+              <div className="estimate-action-wrap">
+                <button
+                  type="button"
+                  className="ghost icon-btn estimate-action"
+                  disabled={busy}
+                  title="Randomize — random community LoRA plus a camera/tag"
+                  aria-label="Randomize"
+                  onClick={() => void runRandomizePrompt()}
+                >
+                  <IconDice />
+                </button>
+                <p className="estimate-action-cap">Random LoRA + tag</p>
+              </div>
+              <div className="estimate-action-wrap">
+                <button
+                  type="button"
+                  className="ghost icon-btn estimate-action"
+                  disabled={busy}
+                  title="Inspire — community LoRAs close to this prompt"
+                  aria-label="Inspire"
+                  onClick={() => void runInspirePrompt()}
+                >
+                  <IconSpark />
+                </button>
+                <p className="estimate-action-cap">LoRAs matching this prompt</p>
+              </div>
             </div>
           </div>
           {(workspaceQuestions.length > 0 ||
