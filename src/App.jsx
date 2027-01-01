@@ -52,7 +52,6 @@ import {
 } from "./civitaiSearchLimit.mjs";
 import {
   cyclePromptFormat,
-  lockPromptFormatAfterGenerate,
   sanitizePromptFormat,
 } from "./sessionPromptFormat.mjs";
 import {
@@ -7894,18 +7893,6 @@ export default function App() {
         applyPrivacyAlignmentFromSettings(a.result);
         setSettings((prev) => ({ ...(prev || {}), ...a.result }));
       }
-      if (
-        a.type === "generate_image" &&
-        a.status === "executed" &&
-        (a.args?.promptFormat === "tags" || a.args?.promptFormat === "nl")
-      ) {
-        const detected = a.args.promptFormat;
-        setLocalPromptFormat((cur) => lockPromptFormatAfterGenerate(cur, detected));
-        setSession((s) => ({
-          ...s,
-          promptFormat: lockPromptFormatAfterGenerate(s.promptFormat, detected),
-        }));
-      }
       if (a.type === "set_base_model" && a.result?.model) {
         setActiveBasePath(a.result.model);
         setLocalBaseModel(a.result.model);
@@ -14331,14 +14318,14 @@ export default function App() {
                 setSession((s) => ({ ...s, promptFormat: next }));
               }}
             >
-              <option value="auto">Auto (detect, then lock)</option>
+              <option value="auto">Auto (detect each message)</option>
               <option value="tags">Tags</option>
               <option value="nl">Natural language</option>
             </select>
           </label>
           <p className="hint" style={{ marginTop: "-0.35rem" }}>
-            Auto is per session. A new chat starts at Auto (comma list vs a sentence, then locks).
-            The same cycle is the icon left of Send.
+            Auto is per session and stays Auto until you cycle it. Each message is still
+            comma-list vs sentence. The same cycle is the icon left of Send.
           </p>
           <label>
             <span className="label-with-help">
