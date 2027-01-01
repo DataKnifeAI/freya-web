@@ -75,7 +75,6 @@ import {
   clampCivitaiSearchLimit,
 } from "./civitaiSearchLimit.mjs";
 import {
-  cyclePromptFormat,
   sanitizePromptFormat,
 } from "./sessionPromptFormat.mjs";
 import {
@@ -88,6 +87,20 @@ import {
   pinTriggerWord,
 } from "./pinCard.js";
 import { workerLocalCtlAvailable } from "./workerCtl.js";
+import {
+  AGENT_SUBNAV_LABELS,
+  clampSettingsFocus,
+  mergeSearchList,
+  resolveAgentFocus,
+  resolveSettingsFocus,
+  resolveStudioDestination,
+  resolveStudioTab,
+  sendForcesGenerate,
+  sessionAttempts,
+  SETTINGS_SUBNAV_LABELS,
+  visibleSettingsSubs,
+  visibleStudioTabs,
+} from "./chromeNav.js";
 import { composerBlockedByWorkspace as workspaceComposerBlocked, typedWorkspaceAnswer } from "./workspaceComposer.js";
 import { draftReadyForGenerate, pinBaseNotice, pinShouldSelectBase } from "./checkpointLock.js";
 import { appendMissingLoraTriggers, communityAdetailer, communityCopyScale, communityVaePath, stripA1111ResourceTags } from "./communityPrompt.js";
@@ -107,24 +120,15 @@ const WORKSPACE_SPLIT_MIN_LEFT_PX = 340;
 const WORKSPACE_SPLIT_MIN_RIGHT_PX = 280;
 const THEME_STORAGE_KEY = "freya.theme";
 const TAB_STORAGE_KEY = "freya.tab";
+const SETTINGS_FOCUS_STORAGE_KEY = "freya.settingsFocus";
 /** Phone / narrow chrome: dedicated surface nav (chat vs studio). */
 const PHONE_MQ = "(max-width: 720px)";
 /** Primary destinations in the phone bottom bar (rest live under More). */
 const PHONE_PRIMARY_TABS = new Set(["gallery", "agent"]);
 /** Top-level Studio tabs (nav + restore must stay in sync). */
-const STUDIO_TABS = [
-  "gallery",
-  "agent",
-  "metrics",
-  "help",
-  "guidelines",
-  "models",
-  "worker",
-  "settings",
-  "admin",
-];
-/** Tabs only for admins when user auth is enabled. */
-const ADMIN_ONLY_TABS = new Set(["models", "worker", "settings", "admin"]);
+const STUDIO_TABS = visibleStudioTabs();
+/** Settings panes that stay admin-only when user auth is on. */
+const ADMIN_ONLY_TABS = new Set(["models", "worker", "admin", "prefs"]);
 
 function readIsPhoneViewport() {
   try {
@@ -779,9 +783,7 @@ function readHelpHash() {
 function readStoredTab() {
   try {
     if (readHelpHash()) return "help";
-    const v = localStorage.getItem(TAB_STORAGE_KEY);
-    if (v === "styles" || v === "civitai") return "agent";
-    if (STUDIO_TABS.includes(v)) return v;
+    return resolveStudioTab(localStorage.getItem(TAB_STORAGE_KEY));
   } catch {
     /* ignore */
   }
@@ -791,6 +793,25 @@ function readStoredTab() {
 function persistTab(tab) {
   try {
     if (STUDIO_TABS.includes(tab)) localStorage.setItem(TAB_STORAGE_KEY, tab);
+  } catch {
+    /* ignore */
+  }
+}
+
+function readStoredSettingsFocus() {
+  try {
+    const tab = localStorage.getItem(TAB_STORAGE_KEY);
+    const focus = localStorage.getItem(SETTINGS_FOCUS_STORAGE_KEY);
+    return resolveSettingsFocus(tab, focus);
+  } catch {
+    /* ignore */
+  }
+  return "log";
+}
+
+function persistSettingsFocus(focus) {
+  try {
+    if (focus) localStorage.setItem(SETTINGS_FOCUS_STORAGE_KEY, focus);
   } catch {
     /* ignore */
   }
@@ -2750,7 +2771,7 @@ const CIVITAI_SUBNAV = [
   { id: "installed", label: "Installed" },
   { id: "downloads", label: "Downloads", end: true },
 ];
-const CIVITAI_AGENT_FOCUS = new Set(CIVITAI_SUBNAV.map((s) => s.id));
+const CIVITAI_AGENT_FOCUS = new Set(["search"]);
 
 /** Favorites sub-tabs. Empty types stay hidden. Images are community gallery favorites. */
 const FAVORITE_TYPE_TABS = [
@@ -4494,20 +4515,27 @@ export default function App() {
   /** `make mock-ui` / `npm run dev:mock` bake mock in — Exit cannot leave. */
   const mockLocked = import.meta.env.VITE_FREYA_MOCK === "true";
   const [tab, setTabState] = useState(readStoredTab);
+  const [settingsFocus, setSettingsFocusState] = useState(readStoredSettingsFocus);
   const [helpFocus, setHelpFocus] = useState(() => readHelpHash());
   const [isPhone, setIsPhone] = useState(readIsPhoneViewport);
   /** Phone: show chat (left) or studio (right) — one surface at a time. Default Chat. */
   const [phoneSurface, setPhoneSurface] = useState("chat");
   const [phoneMoreOpen, setPhoneMoreOpen] = useState(false);
   const isPhoneRef = useRef(isPhone);
+  const setSettingsFocus = (next) => {
+    setSettingsFocusState(next);
+    persistSettingsFocus(next);
+  };
   const setTab = (next) => {
-    setTabState(next);
-    persistTab(next);
+    const dest = resolveStudioDestination(next);
+    setTabState(dest.tab);
+    persistTab(dest.tab);
+    if (dest.settingsFocus) setSettingsFocus(dest.settingsFocus);
     if (isPhoneRef.current) {
       setPhoneSurface("studio");
       setPhoneMoreOpen(false);
     }
-    if (next !== "help") {
+    if (dest.tab !== "help") {
       setHelpFocus(null);
       try {
         if (String(window.location.hash || "").startsWith("#help-")) {
@@ -4664,6 +4692,8 @@ export default function App() {
   const [searchModels, setSearchModels] = useState(() => bootUiPrefs.search.models);
   const [searchSortLocal, setSearchSortLocal] = useState(() => bootUiPrefs.search.sort);
   const [searchGroupBy, setSearchGroupBy] = useState(() => bootUiPrefs.search.groupBy);
+  const [searchFavOnly, setSearchFavOnly] = useState(false);
+  const [searchInstalledOnly, setSearchInstalledOnly] = useState(false);
   const [favoritesQuery, setFavoritesQuery] = useState(() => bootUiPrefs.favorites.query || "");
   const [favoritesAuthors, setFavoritesAuthors] = useState(() => bootUiPrefs.favorites.authors);
   const [favoritesTags, setFavoritesTags] = useState(() => bootUiPrefs.favorites.tags);
@@ -4694,7 +4724,25 @@ export default function App() {
     return readStoredCivitaiSubview();
   });
   /** Agent tab: Workspace (suggestions) table, Meta, or a Civitai library subview (search stays typed). */
-  const [agentFocus, setAgentFocus] = useState(() => bootUiPrefs.agentFocus || "suggestions");
+  const [agentFocus, setAgentFocusState] = useState(() =>
+    resolveAgentFocus(bootUiPrefs.agentFocus || "suggestions"),
+  );
+  const setAgentFocus = (id) => {
+    const raw = String(id || "");
+    if (raw === "debug") {
+      setSettingsFocus("log");
+      setTab("settings");
+      setAgentFocusState("suggestions");
+      return;
+    }
+    if (raw === "downloads") {
+      setSettingsFocus("downloads");
+      setTab("settings");
+      setAgentFocusState("suggestions");
+      return;
+    }
+    setAgentFocusState(resolveAgentFocus(id));
+  };
   const emptyGenMeta = () => ({
     sampler: "",
     cfg: "",
@@ -6044,14 +6092,10 @@ export default function App() {
     String(sessionRole || "").toLowerCase() === "admin" ||
     mock;
 
-  const visibleTabs = STUDIO_TABS.filter((t) => {
-    if (!userAuthEnabled || isAdmin) {
-      // Admin tab only when user auth is on.
-      if (t === "admin") return userAuthEnabled && isAdmin;
-      return true;
-    }
-    return !ADMIN_ONLY_TABS.has(t);
-  });
+  const visibleTabs = STUDIO_TABS;
+  const settingsSubs = visibleSettingsSubs({ isAdmin, userAuthEnabled });
+  const settingsPane = clampSettingsFocus(settingsFocus, { isAdmin, userAuthEnabled });
+  const canOpenSettingsPane = (id) => settingsSubs.includes(id);
 
   /**
    * Auth-on hydrate: server workspace replaces local session list (incl. empty).
@@ -6780,10 +6824,11 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (userAuthEnabled && !isAdmin && ADMIN_ONLY_TABS.has(tab)) {
-      setTab("agent");
+    if (userAuthEnabled && !isAdmin) {
+      const next = clampSettingsFocus(settingsFocus, { isAdmin, userAuthEnabled });
+      if (next !== settingsFocus) setSettingsFocus(next);
     }
-  }, [userAuthEnabled, isAdmin, tab]);
+  }, [userAuthEnabled, isAdmin, tab, settingsFocus]);
 
   // Keep save payload fields current for queued follow-up flushes.
   useEffect(() => {
@@ -6918,9 +6963,9 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (tab === "admin" && isAdmin) void refreshAdminUsers();
+    if (tab === "settings" && settingsPane === "admin" && isAdmin) void refreshAdminUsers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, isAdmin]);
+  }, [tab, settingsPane, isAdmin]);
 
   const isFavorite = (item) => favorites.some((f) => favoriteAssetsMatch(f, item));
 
@@ -7258,10 +7303,10 @@ export default function App() {
     if (mock) return undefined;
     // Keep topbar Worker status fresh; poll faster while on the Worker tab.
     refreshWorkerStats();
-    const ms = tab === "worker" ? 5000 : 20000;
+    const ms = tab === "settings" && settingsPane === "worker" ? 5000 : 20000;
     const id = setInterval(refreshWorkerStats, ms);
     return () => clearInterval(id);
-  }, [tab, mock, studioToken, authStatus?.authRequired]);
+  }, [tab, settingsPane, mock, studioToken, authStatus?.authRequired]);
 
   const workerUnload = async () => {
     setWorkerCtlBusy(true);
@@ -9365,6 +9410,7 @@ export default function App() {
     positive: genMeta.positivePrompt,
     negative: genMeta.negativePrompt,
   });
+  const attemptRows = sessionAttempts(session);
 
   const searchLorasForQuery = async (q) => {
     const params = new URLSearchParams();
@@ -9729,6 +9775,7 @@ export default function App() {
     if (!pendingPlan || !pendingQuestion) return;
 
     if (choice.value === "settings") {
+      setSettingsFocus("prefs");
       setTab("settings");
       setSavedMsg(
         "Add a worker URL (and Civitai key) for LoRA installs — OpenRouter still generates without one.",
@@ -10025,7 +10072,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (tab !== "metrics") return undefined;
+    if (tab !== "settings" || settingsPane !== "metrics") return undefined;
     if (!mock && !hasBrowserBearer() && authStatus?.authRequired) return undefined;
     refreshOpenRouterMetrics();
     return undefined;
@@ -10363,7 +10410,7 @@ export default function App() {
   }, [tab, agentFocus]);
 
   useEffect(() => {
-    if (tab !== "worker") return undefined;
+    if (tab !== "settings" || settingsPane !== "worker") return undefined;
     refreshInstalledAssets({ quiet: true });
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -10380,7 +10427,8 @@ export default function App() {
     const active = downloadJobs.some((j) =>
       ["queued", "downloading"].includes(j.status),
     );
-    const onCivitai = tab === "agent" && agentFocus !== "suggestions";
+    const onDownloads = tab === "settings" && settingsPane === "downloads";
+    const onCivitai = (tab === "agent" && agentFocus !== "suggestions") || onDownloads;
     // Follow in-flight installs from any tab. Success must refresh worker lists
     // even when this effect restarts because the job just left "downloading".
     if (!active && !(onCivitai && downloadJobs.length > 0)) return undefined;
@@ -10399,7 +10447,7 @@ export default function App() {
         await refreshInstalledAssets({ quiet: true });
       }
     };
-    const ms = active || (onCivitai && agentFocus === "downloads") ? 1500 : 5000;
+    const ms = active || (onCivitai && onDownloads) ? 1500 : 5000;
     const t = setInterval(tick, ms);
     const soon = setTimeout(tick, 250);
     return () => {
@@ -10911,6 +10959,10 @@ export default function App() {
             <button type="button" className="lora-card-title" onClick={() => openCivitaiDetail(item)}>
               <h4>{item.name}</h4>
             </button>
+            <p className="search-row-marks">
+              {favorited ? "★" : ""}
+              {findInstalledMatch(item, installedAssets) ? " ▣" : ""}
+            </p>
             {author ? <p className="lora-card-meta">by {author}</p> : null}
             {item.baseModel ? <p className="lora-card-meta">{item.baseModel}</p> : null}
           </div>
@@ -10969,24 +11021,11 @@ export default function App() {
   };
 
   const renderAssetLookup = ({ existing, fresh }) => {
-    if (!existing.length && !fresh.length) return null;
-    const rows = (items) => items.map((item) => renderLoraCard(item, { layout: "row" }));
+    const items = [...(existing || []), ...(fresh || [])];
+    if (!items.length) return null;
     return (
-      <div className="asset-match-table" role="table" aria-label="Civitai matches">
-        {existing.length > 0 && (
-          <div className="asset-match-group" role="rowgroup" aria-label="Installed">
-            <div className="asset-match-label">Installed</div>
-            {rows(existing)}
-          </div>
-        )}
-        {fresh.length > 0 && (
-          <div className="asset-match-group" role="rowgroup" aria-label="Other Civitai matches">
-            <div className="asset-match-label">Other Civitai matches</div>
-            <div className="asset-match-scroll">
-              <div className="asset-match-group">{rows(fresh)}</div>
-            </div>
-          </div>
-        )}
+      <div className="asset-match-table" role="table" aria-label="Matches">
+        {items.map((item) => renderLoraCard(item, { layout: "row" }))}
       </div>
     );
   };
@@ -11802,7 +11841,7 @@ export default function App() {
   // Favorites list load: hydrate author/tags/type/base/stats without opening detail.
   useEffect(() => {
     if (!settings?.civitaiConfigured) return undefined;
-    if (tab !== "agent" || agentFocus !== "favorites") return undefined;
+    if (tab !== "agent" || agentFocus !== "search") return undefined;
     const incomplete = favorites.some(libraryMetaIncomplete);
     if (!incomplete) return undefined;
     const t = setTimeout(() => {
@@ -11813,86 +11852,50 @@ export default function App() {
 
   const openAgentLibrary = (id) => {
     setAgentFocus(id);
-    setCivitaiSubview(id);
+    if (id === "search") setCivitaiSubview("search");
   };
 
   const renderAgentSubnav = () => (
-    <div className="row civitai-subnav" style={{ marginBottom: "0.75rem" }}>
-      <button
-        type="button"
-        className={agentFocus === "suggestions" ? "primary" : "ghost"}
-        aria-pressed={agentFocus === "suggestions"}
-        onClick={() => setAgentFocus("suggestions")}
-      >
-        Workspace
-      </button>
-      <button
-        type="button"
-        className={agentFocus === "gallery" ? "primary" : "ghost"}
-        aria-pressed={agentFocus === "gallery"}
-        onClick={() => setAgentFocus("gallery")}
-      >
-        Gallery
-      </button>
-      <button
-        type="button"
-        className={agentFocus === "meta" ? "primary" : "ghost"}
-        aria-pressed={agentFocus === "meta"}
-        onClick={() => {
-          setAgentFocus("meta");
-          if (!genMetaDirtyRef.current) void refreshGenMeta();
-        }}
-      >
-        Meta
-      </button>
-      <button
-        type="button"
-        className={agentFocus === "debug" ? "primary" : "ghost"}
-        aria-pressed={agentFocus === "debug"}
-        onClick={() => setAgentFocus("debug")}
-      >
-        Log
-      </button>
-      {CIVITAI_SUBNAV.filter((s) => !s.end).map(({ id, label }) => {
-        const count =
-          id === "favorites"
-            ? favorites.length + imageFavorites.length
-            : id === "installed"
-              ? installedAssets.length
-              : 0;
-        return (
-          <button
-            key={id}
-            type="button"
-            className={agentFocus === id ? "primary" : "ghost"}
-            aria-pressed={agentFocus === id}
-            onClick={() => openAgentLibrary(id)}
-          >
-            {count ? `${label} (${count})` : label}
-          </button>
-        );
-      })}
+    <div className="row civitai-subnav" style={{ marginBottom: "0.75rem" }} hidden={tab !== "agent"} aria-label="Agent sections">
+      {["suggestions", "gallery", "meta", "search"].map((id) => (
+        <button
+          key={id}
+          type="button"
+          className={agentFocus === id ? "primary" : "ghost"}
+          aria-pressed={agentFocus === id}
+          onClick={() => {
+            if (id === "meta") {
+              setAgentFocus("meta");
+              if (!genMetaDirtyRef.current) void refreshGenMeta();
+              return;
+            }
+            if (id === "search") openAgentLibrary("search");
+            else setAgentFocus(id);
+          }}
+        >
+          {AGENT_SUBNAV_LABELS[id]}
+        </button>
+      ))}
       <HelpQ topic="help-civitai" label="Civitai" onOpen={openHelp} />
-      {CIVITAI_SUBNAV.filter((s) => s.end).map(({ id, label }) => {
-        const activeDl = downloadJobs.some((j) =>
-          ["queued", "downloading"].includes(j.status),
-        );
-        return (
-          <button
-            key={id}
-            type="button"
-            className={`civitai-subnav-end${activeDl ? " dl-busy" : ""} ${
-              agentFocus === id ? "primary" : "ghost"
-            }`}
-            aria-pressed={agentFocus === id}
-            aria-busy={activeDl || undefined}
-            title={activeDl ? "Downloads in progress" : label}
-            onClick={() => openAgentLibrary(id)}
-          >
-            {label}
-          </button>
-        );
-      })}
+    </div>
+  );
+
+  const renderSettingsSubnav = () => (
+    <div className="row civitai-subnav" style={{ marginBottom: "0.75rem" }} hidden={tab !== "settings"}>
+      {settingsSubs.map((id) => (
+        <button
+          key={id}
+          type="button"
+          className={settingsPane === id ? "primary" : "ghost"}
+          aria-pressed={settingsPane === id}
+          onClick={() => {
+            setSettingsFocus(id);
+            if (id === "metrics") void refreshOpenRouterMetrics();
+          }}
+        >
+          {SETTINGS_SUBNAV_LABELS[id] || id}
+        </button>
+      ))}
     </div>
   );
 
@@ -12014,7 +12017,10 @@ export default function App() {
               <button
                 type="button"
                 className="ghost auth-banner-btn"
-                onClick={() => setTab("settings")}
+                onClick={() => {
+                  setSettingsFocus(isAdmin ? "prefs" : "log");
+                  setTab("settings");
+                }}
               >
                 Open Settings
               </button>
@@ -12636,7 +12642,10 @@ export default function App() {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  if (!busy && prompt.trim() && !composerBlockedByWorkspace) submitChat();
+                  if (!busy && prompt.trim() && !composerBlockedByWorkspace) {
+                    if (sendForcesGenerate(promptGuess.level, prompt)) runForceGenerate();
+                    else submitChat();
+                  }
                 }
               }}
               rows={3}
@@ -12679,7 +12688,10 @@ export default function App() {
                     <button
                       type="button"
                       className="linkish"
-                      onClick={() => setTab("settings")}
+                      onClick={() => {
+                        setSettingsFocus(isAdmin ? "prefs" : "log");
+                        setTab("settings");
+                      }}
                     >
                       Freya Settings → Privacy
                     </button>
@@ -12702,6 +12714,23 @@ export default function App() {
                 {savedMsg}
               </p>
             )}
+            <div className="prompt-estimate" aria-live="polite">
+              <div
+                className={`prompt-gauge is-${promptGuess.level}`}
+                role="img"
+                aria-label={`Prompt estimate ${promptGuess.label}`}
+              >
+                <div className="prompt-gauge-track">
+                  <span>{GAUGE_LABELS.low}</span>
+                  <span className="prompt-gauge-balanced" title={THANOS_QUOTE}>
+                    {GAUGE_LABELS.balanced}
+                  </span>
+                  <span>{GAUGE_LABELS.high}</span>
+                  <i className="prompt-gauge-needle" aria-hidden="true" />
+                </div>
+              </div>
+              <p className="prompt-estimate-advice">{promptGuess.advice}</p>
+            </div>
             <div className="composer-bar" aria-label="Chat controls">
               <div className="compose-actions">
                 <button
@@ -12759,38 +12788,26 @@ export default function App() {
               <div
                 className="composer-primary-cluster"
                 role="group"
-                aria-label="Models, cost, send, and run session"
+                aria-label="Agent, randomize, inspire, send"
               >
-                <button
-                  type="button"
-                  className={`ghost icon-btn backend-toggle${generateBackend === "local" ? " is-local" : ""}`}
-                  aria-pressed={generateBackend === "local"}
-                  aria-label={generateBackend === "local" ? "Local generate" : "Cloud generate"}
-                  title={
-                    generateBackend === "local"
-                      ? "Local GPU — click for Cloud"
-                      : localBackendOk
-                        ? "Cloud — click for Local GPU"
-                        : localBackendReason || "Cloud — Local worker unavailable"
-                  }
-                  onClick={() => {
-                    const next = generateBackend === "local" ? "cloud" : "local";
-                    if (next === "local" && !localBackendOk) return;
-                    changeGenerateBackend(next);
-                  }}
-                >
-                  {generateBackend === "local" ? <IconLocalGpu /> : <IconCloud />}
-                  <span className="sr-only">
-                    {generateBackend === "local" ? "Local" : "Cloud"}
-                  </span>
-                </button>
                 <GroupedChromeMenu
                   className="composer-model-menu"
-                  label="Agent, router & mode"
-                  icon={<ModeIcon />}
+                  label="Agent"
+                  icon={<IconAgent />}
                   align="end"
-                  valueLabel={`${modelShortLabel(agentOptions, agentMenuValue)} · ${AUTOMATION_LABELS[automationMode]}`}
+                  valueLabel={[
+                    generateBackend === "local" ? "Local" : "Cloud",
+                    modelShortLabel(agentOptions, agentMenuValue),
+                    AUTOMATION_LABELS[automationMode],
+                    PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto",
+                    costTierCurrent(autoFallbacks.costTier || "medium").label,
+                  ].join(" · ")}
                   title={[
+                    generateBackend === "local"
+                      ? localBackendOk
+                        ? "Source: Local GPU"
+                        : localBackendReason || "Local worker unavailable"
+                      : "Source: Cloud",
                     modelsCatalogReady
                       ? `Agent: ${modelLabel(agentOptions, agentModel)}`
                       : `Agent: Auto — ${MODELS_API_HINT}`,
@@ -12798,10 +12815,38 @@ export default function App() {
                       ? `Router: ${modelLabel(routerOptions, routerModel)}`
                       : `Router: Auto — ${MODELS_API_HINT}`,
                     `Mode: ${AUTOMATION_LABELS[automationMode]} — ${MODE_HINTS[automationMode]}`,
+                    `Format: ${PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"}`,
+                    `Cost: ${costTierCurrent(autoFallbacks.costTier || "medium").label}`,
                   ].join(" · ")}
                   open={menuOpen === "agent-bundle"}
                   onOpen={(v) => setMenuOpen(v ? "agent-bundle" : null)}
                   sections={[
+                    {
+                      id: "source",
+                      label: "Source",
+                      icon: generateBackend === "local" ? <IconLocalGpu /> : <IconCloud />,
+                      valueLabel: generateBackend === "local" ? "Local" : "Cloud",
+                      options: [
+                        {
+                          id: "local",
+                          label: "Local",
+                          icon: <IconLocalGpu />,
+                          disabled: !localBackendOk,
+                        },
+                        { id: "cloud", label: "Cloud", icon: <IconCloud /> },
+                      ],
+                      value: generateBackend === "local" ? "local" : "cloud",
+                      onChange: (id) => {
+                        if (id === "local" && !localBackendOk) return;
+                        changeGenerateBackend(id);
+                      },
+                      menuNote:
+                        generateBackend === "local"
+                          ? localBackendOk
+                            ? "Worker GPU"
+                            : localBackendReason || "Local worker unavailable"
+                          : "OpenRouter cloud",
+                    },
                     {
                       id: "agent",
                       label: "Agent",
@@ -12831,139 +12876,71 @@ export default function App() {
                       value: automationMode,
                       onChange: setMode,
                     },
+                    {
+                      id: "format",
+                      label: "Format",
+                      icon: (() => {
+                        const Ico = PROMPT_FORMAT_ICONS[localPromptFormat] || IconPromptAuto;
+                        return <Ico />;
+                      })(),
+                      valueLabel: PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto",
+                      options: [
+                        { id: "auto", label: "Auto", icon: <IconPromptAuto /> },
+                        { id: "tags", label: "Tags", icon: <IconPromptTags /> },
+                        { id: "nl", label: "NL", icon: <IconPromptNl /> },
+                      ],
+                      value: localPromptFormat,
+                      onChange: (id) => {
+                        setLocalPromptFormat(id);
+                        setSession((s) => ({ ...s, promptFormat: id }));
+                      },
+                    },
+                    {
+                      id: "cost",
+                      label: "Cost",
+                      valueLabel: costTierCurrent(autoFallbacks.costTier || "medium").label,
+                      options: COST_TIERS.map((t) => ({ id: t.id, label: t.label })),
+                      value: autoFallbacks.costTier || "medium",
+                      onChange: (costTier) =>
+                        setAutoFallbacks((prev) =>
+                          normalizeAutoFallbacks({ ...prev, costTier }),
+                        ),
+                    },
                   ]}
-                />
-                {generateBackend === "cloud" ? (
-                  <GroupedChromeMenu
-                    className="composer-model-menu"
-                    label="Generation models"
-                    icon={<IconImage />}
-                    align="end"
-                    valueLabel={`${modelShortLabel(imageOptions, imageMenuValue)} · ${modelShortLabel(videoOptions, videoMenuValue)}`}
-                    title={[
-                      modelsCatalogReady
-                        ? `Image: ${modelLabel(imageOptions, imageModel)}`
-                        : `Image: Auto — ${MODELS_API_HINT}`,
-                      modelsCatalogReady
-                        ? `Video: ${modelLabel(videoOptions, videoModel)}`
-                        : `Video: Auto — ${MODELS_API_HINT}`,
-                    ].join(" · ")}
-                    open={menuOpen === "gen-bundle"}
-                    onOpen={(v) => setMenuOpen(v ? "gen-bundle" : null)}
-                    sections={[
-                      {
-                        id: "image",
-                        label: "Image",
-                        icon: <IconImage />,
-                        valueLabel: modelShortLabel(imageOptions, imageMenuValue),
-                        options: imageOptions,
-                        value: imageMenuValue,
-                        onChange: changeImageModel,
-                        menuNote: modelsMenuNote,
-                      },
-                      {
-                        id: "video",
-                        label: "Video",
-                        icon: <IconVideo />,
-                        valueLabel: modelShortLabel(videoOptions, videoMenuValue),
-                        options: videoOptions,
-                        value: videoMenuValue,
-                        onChange: changeVideoModel,
-                        menuNote:
-                          modelsCatalogReady && videoOptions.length <= 1
-                            ? "No T2V models in catalog — OpenRouter video key/plan may be required"
-                            : modelsMenuNote,
-                      },
-                    ]}
-                  />
-                ) : (
-                  <GroupedChromeMenu
-                    className="composer-model-menu"
-                    label="Local base"
-                    icon={<IconImage />}
-                    align="end"
-                    valueLabel={
-                      localBaseModel
-                        ? localBaseModel.split("/").pop() || localBaseModel
-                        : "Base"
-                    }
-                    title={
-                      localBaseModel
-                        ? `Active base: ${localBaseModel}`
-                        : "Select worker checkpoint / active base"
-                    }
-                    open={menuOpen === "gen-bundle"}
-                    onOpen={(v) => setMenuOpen(v ? "gen-bundle" : null)}
-                    sections={[
-                      {
-                        id: "base",
-                        label: "Base",
-                        icon: <IconImage />,
-                        valueLabel: localBaseModel
-                          ? localBaseModel.split("/").pop() || localBaseModel
-                          : "Base",
-                        options: localCheckpoints.length
-                          ? localCheckpoints.map((c) => ({
-                              id: c.path,
-                              label: `${c.name || c.id}${c.baseModel ? ` (${c.baseModel})` : ""}`,
-                            }))
-                          : [
-                              {
-                                id: "",
-                                label: "No checkpoints — install from Civitai",
-                                disabled: true,
-                              },
-                            ],
-                        value: localBaseModel,
-                        onChange: (id) => {
-                          if (id) setComposerBaseModel(id);
-                        },
-                        menuNote: localBaseBusy
-                          ? "Setting active base…"
-                          : localBackendReason ||
-                            (localCheckpoints.length
-                              ? "Worker checkpoint for local generate"
-                              : "Install a checkpoint on the worker first"),
-                      },
-                    ]}
-                  />
-                )}
-                <CostTierMenu
-                  value={autoFallbacks.costTier || "medium"}
-                  open={menuOpen === "cost"}
-                  onOpen={(v) => setMenuOpen(v ? "cost" : null)}
-                  onChange={(costTier) =>
-                    setAutoFallbacks((prev) =>
-                      normalizeAutoFallbacks({ ...prev, costTier }),
-                    )
-                  }
                 />
                 <button
                   type="button"
                   className="ghost icon-btn"
-                  onClick={() => {
-                    const next = cyclePromptFormat(localPromptFormat);
-                    setLocalPromptFormat(next);
-                    setSession((s) => ({ ...s, promptFormat: next }));
-                  }}
-                  title={`${PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"} — click to cycle Auto / Tags / NL`}
-                  aria-label={`Prompt format: ${PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"}`}
+                  disabled={busy}
+                  title="Randomize — random community LoRA plus a camera/tag"
+                  aria-label="Randomize"
+                  onClick={() => void runRandomizePrompt()}
                 >
-                  {(() => {
-                    const Ico = PROMPT_FORMAT_ICONS[localPromptFormat] || IconPromptAuto;
-                    return <Ico />;
-                  })()}
-                  <span className="sr-only">
-                    Prompt format: {PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"}
-                  </span>
+                  <IconDice />
                 </button>
                 <button
                   type="button"
-                  className="primary icon-btn icon-btn-primary composer-send"
-                  disabled={
-                    primaryLocked || busy || !prompt.trim() || composerBlockedByWorkspace
-                  }
-                  onClick={() => submitChat()}
+                  className="ghost icon-btn"
+                  disabled={busy}
+                  title="Inspire — community LoRAs close to this prompt"
+                  aria-label="Inspire"
+                  onClick={() => void runInspirePrompt()}
+                >
+                  <IconSpark />
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn composer-send${
+                    sendForcesGenerate(promptGuess.level, prompt)
+                      ? " is-force"
+                      : " primary icon-btn-primary"
+                  }`}
+                  disabled={primaryLocked || busy || composerBlockedByWorkspace}
+                  onClick={() => {
+                    if (!prompt.trim() || busy || composerBlockedByWorkspace) return;
+                    if (sendForcesGenerate(promptGuess.level, prompt)) runForceGenerate();
+                    else submitChat();
+                  }}
                   title={
                     primaryLocked
                       ? primaryLockReason
@@ -12971,9 +12948,11 @@ export default function App() {
                         ? "Answer or dismiss Workspace questions/suggestions before sending"
                         : busy
                           ? "Working…"
-                          : "Send message"
+                          : sendForcesGenerate(promptGuess.level, prompt)
+                            ? "Send (force generate)"
+                            : "Send"
                   }
-                  aria-label={busy ? "Working" : "Send message"}
+                  aria-label={busy ? "Working" : "Send"}
                 >
                   {busy ? <IconSpinner /> : <IconSend />}
                   <span className="sr-only">{busy ? "Working…" : "Send"}</span>
@@ -13069,25 +13048,21 @@ export default function App() {
           <button
             key={t}
             className={tab === t ? "active" : "ghost"}
-            onClick={() => setTab(t)}
+            aria-pressed={tab === t}
+            onClick={() => {
+              if (t === "settings") setSettingsFocus("log");
+              setTab(t);
+            }}
           >
             {t[0].toUpperCase() + t.slice(1)}
           </button>
         ))}
       </nav>
+      {renderAgentSubnav()}
+      {renderSettingsSubnav()}
 
       {tab === "agent" && agentFocus === "gallery" && (
         <section className="panel agent-gallery" aria-label="Community images">
-          {renderAgentSubnav()}
-          <p className="hint">
-            {galleryContext
-              ? `Community images for ${galleryContext.name}${
-                  galleryContext.modelVersionId
-                    ? ` · version ${galleryContext.modelVersionId}`
-                    : ""
-                }. Click an image for details. Install missing deps when shown (animated download while queued); after install the same slot becomes Copy. A red ! means the dependency is missing on Civitai.`
-              : "Open a model, or use a suggested or installed row, to list community images for that version."}
-          </p>
           {(() => {
             const source = communityImages.map(communityLibraryItem);
             const opts = libraryOptionLists(source, galleryQuery);
@@ -13233,7 +13208,6 @@ export default function App() {
 
       {tab === "agent" && agentFocus === "meta" && (
         <section className="panel gen-meta" aria-label="Generation meta">
-          {renderAgentSubnav()}
           <p className="hint gen-meta-source">
             {genMeta.sourceLabel ||
               (genMeta.source === "user"
@@ -13409,9 +13383,8 @@ export default function App() {
         </section>
       )}
 
-      {tab === "agent" && agentFocus === "debug" && (
+      {tab === "settings" && settingsPane === "log" && (
         <section className="panel gen-meta" aria-label="Log">
-          {renderAgentSubnav()}
           <label className="gen-meta-wide">
             Session
             <select
@@ -13452,145 +13425,39 @@ export default function App() {
 
       {tab === "agent" && agentFocus === "suggestions" && (
         <section className="panel style-rail">
-          {renderAgentSubnav()}
-          {(session.draft?.lastArtifactId || session.draft?.prompt) && (
-            <div className="workspace-last" aria-label="Last generate">
-              {session.draft?.lastArtifactId
-                ? (() => {
-                    const id = session.draft.lastArtifactId;
-                    const art =
-                      batchResults.find((r) => r.artifactId === id) ||
-                      (result?.artifactId === id ? result : null) ||
-                      gallery.find((g) => g.id === id);
-                    const src = art?.url || `/v1/gallery/${id}/image`;
-                    return (
-                      <span
-                        className="t-thumb"
-                        role="button"
-                        tabIndex={0}
-                        title="Open last image"
-                        onClick={() => {
-                          if (art) selectGalleryPreview(art);
-                          else setTab("gallery");
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            if (art) selectGalleryPreview(art);
-                            else setTab("gallery");
-                          }
-                        }}
-                      >
-                        <MediaFigure item={art} src={src} alt="Last generate" />
-                      </span>
-                    );
-                  })()
-                : null}
-              <p className="workspace-last-prompt" title={session.draft?.prompt || ""}>
-                {session.draft?.prompt
-                  ? session.draft.prompt.length > 80
-                    ? `${session.draft.prompt.slice(0, 80)}…`
-                    : session.draft.prompt
-                  : "No stamp yet"}
-              </p>
-              <div className="workspace-last-actions">
-                {session.draft?.lastArtifactId ? (
+          {attemptRows.length ? (
+            <div className="workspace-attempts" aria-label="Session attempts">
+              {attemptRows.map((row) => {
+                const art =
+                  (row.artifactId &&
+                    (batchResults.find((r) => r.artifactId === row.artifactId) ||
+                      (result?.artifactId === row.artifactId ? result : null) ||
+                      gallery.find((g) => g.id === row.artifactId))) ||
+                  null;
+                const src = art?.url || (row.artifactId ? `/v1/gallery/${row.artifactId}/image` : "");
+                return (
                   <button
+                    key={row.id}
                     type="button"
-                    className="ghost icon-btn"
-                    disabled={busy || primaryLocked}
-                    title="Refine last image"
-                    aria-label="Refine last image"
-                    onClick={() => void submitChat("another one", { confirm: true })}
-                  >
-                    <IconRefine />
-                  </button>
-                ) : null}
-                {draftIsReadyForGenerate(session.draft, session.messages) ? (
-                  <button
-                    type="button"
-                    className="primary icon-btn"
-                    disabled={busy || primaryLocked}
-                    title="Generate from last stamp"
-                    aria-label="Generate from last stamp"
+                    className="workspace-attempt"
+                    aria-pressed={prompt === row.prompt}
                     onClick={() => {
-                      const action = generateActionForDraft(
-                        session.draft,
-                        localPromptFormat,
-                        genMeta,
-                      );
-                      if (!action) return;
-                      void submitChat(session.draft.prompt, {
-                        confirm: true,
-                        actions: [action],
-                      });
+                      setPrompt(row.prompt);
+                      setAgentFocus("search");
                     }}
                   >
-                    <IconGenerate />
+                    <span className="t-thumb" aria-hidden="true">
+                      {src ? <MediaFigure item={art} src={src} alt="" /> : <span className="sq" />}
+                    </span>
+                    <p className="workspace-attempt-prompt" title={row.prompt}>
+                      {row.prompt.length > 96 ? `${row.prompt.slice(0, 96)}…` : row.prompt}
+                    </p>
                   </button>
-                ) : null}
-              </div>
+                );
+              })}
             </div>
-          )}
-          <div className="prompt-estimate workspace-estimate" aria-live="polite">
-            <div
-              className={`prompt-gauge is-${promptGuess.level}`}
-              role="img"
-              aria-label={`Prompt estimate ${promptGuess.label}`}
-            >
-              <div className="prompt-gauge-track">
-                <span>{GAUGE_LABELS.low}</span>
-                <span className="prompt-gauge-balanced" title={THANOS_QUOTE}>
-                  {GAUGE_LABELS.balanced}
-                </span>
-                <span>{GAUGE_LABELS.high}</span>
-                <i className="prompt-gauge-needle" aria-hidden="true" />
-              </div>
-            </div>
-            <p className="prompt-estimate-advice">{promptGuess.advice}</p>
-            <div className="prompt-estimate-actions">
-              <div className="estimate-action-wrap">
-                <button
-                  type="button"
-                  className="ghost icon-btn estimate-action"
-                  disabled={busy}
-                  title="Randomize — random community LoRA plus a camera/tag"
-                  aria-label="Randomize"
-                  onClick={() => void runRandomizePrompt()}
-                >
-                  <IconDice />
-                </button>
-                <p className="estimate-action-cap">Random community tags</p>
-              </div>
-              <div className="estimate-action-wrap">
-                <button
-                  type="button"
-                  className="ghost icon-btn estimate-action"
-                  disabled={busy}
-                  title="Inspire — community LoRAs close to this prompt"
-                  aria-label="Inspire"
-                  onClick={() => void runInspirePrompt()}
-                >
-                  <IconSpark />
-                </button>
-                <p className="estimate-action-cap">Prompt-aligned community tags</p>
-              </div>
-              <div className="estimate-action-wrap">
-                <button
-                  type="button"
-                  className="ghost icon-btn estimate-action"
-                  disabled={busy}
-                  title="Send it"
-                  aria-label="Send it"
-                  onClick={() => runForceGenerate()}
-                >
-                  <IconJump />
-                </button>
-                <p className="estimate-action-cap">Force Generate</p>
-              </div>
-            </div>
-          </div>
-          {(workspaceQuestions.length > 0 ||
+          ) : null}
+                    {(workspaceQuestions.length > 0 ||
             ideas.length > 0 ||
             suggestNote ||
             chatLookupCount > 0) && (
@@ -13707,25 +13574,6 @@ export default function App() {
           )}
           {chatLookupCount > 0 && (
             <div className="style-matches">
-              <div className="style-matches-head">
-                <div>
-                  <span className="t-kind">Civitai matches</span>
-                  {civitaiQuery ? (
-                    <p className="style-matches-q">
-                      Civitai · <strong>{civitaiQuery}</strong>
-                    </p>
-                  ) : (
-                    <p className="style-matches-q">Suggested for this prompt</p>
-                  )}
-                </div>
-              </div>
-              <p className="hint">
-                Installed rows match this lookup by name, filename, or version id. Other Civitai
-                hits stay in the list below. Pin a row to use it: that installs the LoRA if it is
-                not on the worker, then pins it. The first pin in a session locks the matching
-                base; later pins stay mixable. A
-                plain download does not pin.
-              </p>
               {renderAssetLookup(chatLookup)}
             </div>
           )}
@@ -13751,89 +13599,80 @@ export default function App() {
         </section>
       )}
 
-      {tab === "agent" && CIVITAI_AGENT_FOCUS.has(agentFocus) && (
+      {(tab === "agent" && CIVITAI_AGENT_FOCUS.has(agentFocus) ||
+        (tab === "settings" && settingsPane === "downloads")) && (
         <section className="panel">
-          {renderAgentSubnav()}
           {agentFocus === "search" && (
             <>
-              {!settings?.civitaiConfigured && (
-                <p className="hint">
-                  Add a Civitai key in Settings
-                  {mock ? " (any value works in mock)" : ""}.
-                </p>
-              )}
-              {settings?.civitaiConfigured && !hasWorker() && (
-                <p className="hint">Worker needed to Install — search / favorite / pin work now.</p>
-              )}
-              {(() => {
-                // Options from full API page — do not haystack-filter by the Civitai query.
-                const opts = libraryOptionLists(civitaiItems, "");
-                return (
-                  <LibraryFilterBar
-                    query={searchQueryLocal}
-                    onQueryChange={(v) => {
-                      setSearchQueryLocal(v);
-                      setCivitaiQ(v);
-                    }}
-                    onQuerySubmit={() => searchCivitai({ immediate: true, query: searchQueryLocal })}
-                    queryPlaceholder="Search Civitai…"
-                    authors={opts.authors}
-                    tags={opts.tags}
-                    types={opts.types}
-                    models={opts.models}
-                    selectedAuthors={searchAuthors}
-                    selectedTags={searchTags}
-                    selectedTypes={searchTypesFilter}
-                    selectedModels={searchModels}
-                    onAuthorsChange={setSearchAuthors}
-                    onTagsChange={setSearchTags}
-                    onTypesChange={setSearchTypesFilter}
-                    onModelsChange={setSearchModels}
-                    sort={searchSortLocal}
-                    onSortChange={setSearchSortLocal}
-                    groupBy={searchGroupBy}
-                    onGroupByChange={setSearchGroupBy}
-                    trailing={
-                      <button
-                        type="button"
-                        className="primary icon-btn icon-btn-primary"
-                        disabled={busy}
-                        title="Search"
-                        aria-label="Search"
-                        onClick={() =>
-                          searchCivitai({ immediate: true, query: searchQueryLocal })
-                        }
-                      >
-                        <IconSearch />
-                      </button>
+              <div className="row library-toolbar library-filter-bar">
+                <input
+                  style={{ flex: 1, minWidth: "10rem" }}
+                  type="search"
+                  value={searchQueryLocal}
+                  onChange={(e) => {
+                    setSearchQueryLocal(e.target.value);
+                    setCivitaiQ(e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      searchCivitai({ immediate: true, query: searchQueryLocal });
                     }
-                  />
+                  }}
+                  placeholder="Search Civitai…"
+                  aria-label="Search Civitai…"
+                />
+                <button
+                  type="button"
+                  className="primary icon-btn icon-btn-primary"
+                  disabled={busy}
+                  title="Search"
+                  aria-label="Search"
+                  onClick={() => searchCivitai({ immediate: true, query: searchQueryLocal })}
+                >
+                  <IconSearch />
+                </button>
+              </div>
+              <div className="search-mark-filters" role="group" aria-label="Search filters">
+                <button
+                  type="button"
+                  className="ghost icon-btn"
+                  aria-pressed={searchFavOnly}
+                  title="Favorite"
+                  aria-label="Favorite"
+                  onClick={() => setSearchFavOnly((v) => !v)}
+                >
+                  ★
+                </button>
+                <button
+                  type="button"
+                  className="ghost icon-btn"
+                  aria-pressed={searchInstalledOnly}
+                  title="Installed"
+                  aria-label="Installed"
+                  onClick={() => setSearchInstalledOnly((v) => !v)}
+                >
+                  ▣
+                </button>
+              </div>
+              {(() => {
+                const list = mergeSearchList({
+                  items: civitaiItems,
+                  favorites: favorites.filter((item) => item?.kind !== "community-image"),
+                  installed: installedAssets,
+                  favOnly: searchFavOnly,
+                  instOnly: searchInstalledOnly,
+                });
+                return (
+                  <div className="asset-match-table" role="list">
+                    {list.map((item) => renderLoraCard(item, { layout: "row" }))}
+                  </div>
                 );
               })()}
-              {(() => {
-                // API already matched searchQueryLocal — only apply multi-selects + sort locally.
-                const list = filterSortLibraryItems(civitaiItems, {
-                  query: "",
-                  authors: searchAuthors,
-                  tags: searchTags,
-                  types: searchTypesFilter,
-                  models: searchModels,
-                  sort: searchSortLocal,
-                  mode: "search",
-                });
-                return renderGroupedLoraSections(list, searchGroupBy);
-              })()}
               <div ref={civitaiSearchSentinelRef} className="agent-gallery-sentinel" />
-              {civitaiSearchMore ? <p className="hint">Loading more results…</p> : null}
-              {civitaiQ.trim() && civitaiItems.length > 0 ? (
-                <p className="hint">
-                  Showing {civitaiItems.length} of max {civitaiSearchLimit}
-                  {civitaiSearchPagerRef.current.done ? "" : " · scroll for more"}
-                </p>
-              ) : null}
             </>
           )}
-          {agentFocus === "favorites" && (
+                    {agentFocus === "favorites" && (
             <>
               {favoriteTypeTabs.length === 0 && imageFavorites.length === 0 ? (
                 <div className="gallery-empty">
@@ -13923,7 +13762,7 @@ export default function App() {
               )}
             </>
           )}
-          {agentFocus === "downloads" && (
+          {tab === "settings" && settingsPane === "downloads" && (
             <>
               <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.5rem" }}>
                 <span className="label-with-help" style={{ flex: 1 }}>
@@ -14195,7 +14034,7 @@ export default function App() {
         </section>
       )}
 
-      {tab === "worker" && isAdmin && (
+      {tab === "settings" && settingsPane === "worker" && canOpenSettingsPane("worker") && (
         <section className="panel settings worker-tab" aria-label="Diffusion worker">
           <div className="worker-layout">
             <aside className="worker-setup-panel" aria-label="Setup and connect">
@@ -14653,7 +14492,7 @@ export default function App() {
         </section>
       )}
 
-      {tab === "metrics" && (
+      {tab === "settings" && settingsPane === "metrics" && (
         <section className="panel settings metrics-panel" aria-label="OpenRouter metrics">
           <div className="settings-block-head">
             <span className="label-with-help">
@@ -14672,7 +14511,10 @@ export default function App() {
           {!settings?.openRouterConfigured ? (
             <p className="hint">
               Add an OpenRouter key in{" "}
-              <button type="button" className="linkish" onClick={() => setTab("settings")}>
+              <button type="button" className="linkish" onClick={() => {
+                setSettingsFocus("prefs");
+                setTab("settings");
+              }}>
                 Settings
               </button>
               .
@@ -14773,7 +14615,7 @@ export default function App() {
         </section>
       )}
 
-      {tab === "settings" && isAdmin && (
+      {tab === "settings" && settingsPane === "prefs" && canOpenSettingsPane("prefs") && (
         <section className="panel settings">
           <aside className="settings-disclaimer" role="note">
             You are liable for what you generate.{" "}
@@ -15027,13 +14869,13 @@ export default function App() {
             <p className="save-toast" role="status">
               {savedMsg}
             </p>
-          ) : savedMsg && tab === "settings" ? (
+          ) : savedMsg && tab === "settings" && settingsPane === "prefs" ? (
             <p className="hint">{savedMsg}</p>
           ) : null}
         </section>
       )}
 
-      {tab === "admin" && isAdmin && userAuthEnabled && (
+      {tab === "settings" && settingsPane === "admin" && canOpenSettingsPane("admin") && (
         <section className="panel settings" aria-label="Admin users">
           <div className="settings-block">
             <div className="settings-block-head">
@@ -15101,7 +14943,7 @@ export default function App() {
         </section>
       )}
 
-      {tab === "models" && isAdmin && (
+      {tab === "settings" && settingsPane === "models" && canOpenSettingsPane("models") && (
         <section className="panel settings" aria-label="Models">
           <div className="settings-block" aria-label="Composer defaults">
             <div className="settings-block-head">
@@ -15542,19 +15384,21 @@ export default function App() {
 
           <HelpSection id="help-composer" title="Composer defaults" active={helpFocus === "help-composer"}>
             <p>
-              Pins for Agent / Image / Video / Router. <strong>Auto</strong> is Freya’s internal
-              router: it picks a concrete model for that job. If it fails, the cost / privacy /
-              alignment fallback is used. The $ button on the prompt bar opens Cost (Low /
-              Medium / High / Max) and is the same saved preference Auto uses. <strong>OpenRouter router (upstream)</strong> is{" "}
-              <code>openrouter/auto</code> — only when you select that row, not when you pick Auto.
+              Pins for Agent / Image / Video / Router live under Settings → Models. The composer
+              Agent icon holds Local/Cloud, agent model, router, Plan/Auto/YOLO, prompt format, and
+              cost. <strong>Auto</strong> is Freya’s internal router: it picks a concrete model for
+              that job. If it fails, the cost / privacy / alignment fallback is used.{" "}
+              <strong>OpenRouter router (upstream)</strong> is <code>openrouter/auto</code> — only
+              when you select that row, not when you pick Auto.
             </p>
           </HelpSection>
 
           <HelpSection id="help-estimate" title="Prompt estimator" active={helpFocus === "help-estimate"}>
             <p>
-              Agent → Workspace. The bar is read-only. Auto generates only when it is{" "}
-              <strong>Balanced</strong>. Too low / too high: refine, then Send — or Force Generate
-              (paper plane, hint Send it). YOLO still generates. Plan still asks chips.
+              The gauge sits under the composer. Auto generates only when it is{" "}
+              <strong>Balanced</strong>. Too low / too high: Send is outline and sets force
+              generate. Balanced Send is filled and normal. YOLO still generates. Plan still asks
+              chips.
             </p>
             <dl className="help-dl">
               <dt>Too low</dt>
@@ -15575,24 +15419,25 @@ export default function App() {
               <dt>Inspire</dt>
               <dd>Community LoRA close to this prompt. Needs word overlap.</dd>
               <dt>Force Generate</dt>
-              <dd>Skip the Balanced gate. Hover hint is Send it.</dd>
+              <dd>Not-balanced or empty Send sets forceGenerate. No extra caption on the arrow.</dd>
             </dl>
           </HelpSection>
 
           <HelpSection id="help-cost" title="Cost" active={helpFocus === "help-cost"}>
             <p>
-              The $ button on the prompt bar opens Low, Medium, High, or Max and chooses which
+              Cost is in the Agent menu (Low, Medium, High, or Max) and chooses which
               built-in model the internal router and Auto fallbacks use. Medium is the default.
               The choice is the saved cost preference. Privacy (ZDR / data collection) and
-              Alignment still change the set. A filled Auto fallback box on the Models tab
+              Alignment still change the set. A filled Auto fallback box on Settings → Models
               overrides that one cell.
             </p>
           </HelpSection>
 
           <HelpSection id="help-backend" title="Cloud | Local" active={helpFocus === "help-backend"}>
             <p>
-              Same switch as the composer bar (stored in this browser). Cloud = OpenRouter. Local =
-              GPU worker (needs a reachable worker URL).
+              Same switch as the Agent menu Source row (stored in this browser). Cloud = OpenRouter.
+              Local = GPU worker (needs a reachable worker URL). Local is a no-op if the worker is
+              down.
             </p>
           </HelpSection>
 
@@ -15639,7 +15484,7 @@ export default function App() {
             <p>
               <strong>Plan</strong> — Freya proposes tool calls; confirm before they run. Subject /
               mood / pin-conflict chips stay in Plan. <strong>Auto</strong> — runs tools; generates
-              only when the estimator is Balanced (or Force Generate). Asks when installs are
+              only when the estimator is Balanced (or a not-balanced Send). Asks when installs are
               ambiguous. <strong>YOLO</strong> — picks and runs, including generate. For character
               likeness, Freya prefers Installed base+LoRA combos before Civitai.
             </p>
@@ -15647,7 +15492,7 @@ export default function App() {
         </section>
       )}
 
-      {tab === "guidelines" && (
+      {tab === "settings" && settingsPane === "guidelines" && (
         <section className="panel settings guidelines-panel" aria-label="User guidelines">
           <h2 className="guidelines-heading">Guidelines</h2>
           <p className="guidelines-lead">

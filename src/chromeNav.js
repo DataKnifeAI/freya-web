@@ -1,0 +1,201 @@
+/** Studio chrome: top tabs, Settings/Agent subnav, Search filters, Send force. */
+
+export const TOP_TABS = ["gallery", "agent", "help", "settings"];
+
+/** Signed-off Settings subnav (Log first). `prefs` is the keys/privacy panel, not listed. */
+export const SETTINGS_SUBNAV = [
+  "log",
+  "metrics",
+  "downloads",
+  "models",
+  "worker",
+  "admin",
+  "guidelines",
+  "prefs",
+];
+
+export const SETTINGS_SUBNAV_LABELS = {
+  log: "Log",
+  metrics: "Metrics",
+  downloads: "Downloads",
+  models: "Models",
+  worker: "Worker",
+  admin: "Admin",
+  guidelines: "Guidelines",
+  prefs: "Studio",
+};
+
+/** Agent wall: Workspace · Community · Meta · Search · ? */
+export const AGENT_SUBNAV = ["suggestions", "gallery", "meta", "search"];
+
+export const AGENT_SUBNAV_LABELS = {
+  suggestions: "Workspace",
+  gallery: "Community",
+  meta: "Meta",
+  search: "Search",
+};
+
+export const LEGACY_TOP_TO_SETTINGS = {
+  metrics: "metrics",
+  guidelines: "guidelines",
+  models: "models",
+  worker: "worker",
+  admin: "admin",
+};
+
+const AGENT_FOCUS_REDIRECT = {
+  favorites: "search",
+  installed: "search",
+  civitai: "search",
+  debug: "suggestions",
+  downloads: "suggestions",
+};
+
+const ADMIN_SETTINGS = new Set(["models", "worker", "admin", "prefs"]);
+
+export function resolveStudioTab(stored) {
+  const v = String(stored || "").trim();
+  if (v === "styles" || v === "civitai") return "agent";
+  if (LEGACY_TOP_TO_SETTINGS[v]) return "settings";
+  if (TOP_TABS.includes(v)) return v;
+  return "gallery";
+}
+
+export function resolveSettingsFocus(storedTab, storedFocus) {
+  const tab = String(storedTab || "").trim();
+  if (LEGACY_TOP_TO_SETTINGS[tab]) return LEGACY_TOP_TO_SETTINGS[tab];
+  const focus = String(storedFocus || "").trim();
+  if (SETTINGS_SUBNAV.includes(focus) || focus === "prefs") return focus;
+  return "log";
+}
+
+export function resolveAgentFocus(id) {
+  const v = String(id || "").trim();
+  if (AGENT_FOCUS_REDIRECT[v]) return AGENT_FOCUS_REDIRECT[v];
+  if (AGENT_SUBNAV.includes(v)) return v;
+  return "suggestions";
+}
+
+export function resolveStudioDestination(next) {
+  const v = String(next || "").trim();
+  if (LEGACY_TOP_TO_SETTINGS[v]) {
+    return { tab: "settings", settingsFocus: LEGACY_TOP_TO_SETTINGS[v] };
+  }
+  if (v === "settings") return { tab: "settings" };
+  if (v === "styles" || v === "civitai") return { tab: "agent" };
+  if (TOP_TABS.includes(v)) return { tab: v };
+  return { tab: "gallery" };
+}
+
+export function visibleStudioTabs() {
+  return TOP_TABS.slice();
+}
+
+export function visibleSettingsSubs({ isAdmin = false, userAuthEnabled = false } = {}) {
+  return SETTINGS_SUBNAV.filter((id) => {
+    if (id === "admin") return Boolean(userAuthEnabled && isAdmin);
+    if (ADMIN_SETTINGS.has(id)) return Boolean(isAdmin);
+    return true;
+  });
+}
+
+export function clampSettingsFocus(focus, auth = {}) {
+  const allowed = visibleSettingsSubs(auth);
+  if (focus === "prefs" && auth.isAdmin) return "prefs";
+  if (allowed.includes(focus)) return focus;
+  return allowed[0] || "log";
+}
+
+/** Not-balanced Send with a prompt sets forceGenerate. Empty Send is a no-op. */
+export function sendForcesGenerate(level, promptText) {
+  if (!String(promptText || "").trim()) return false;
+  return String(level || "") !== "balanced";
+}
+
+/**
+ * ★ / ▣ filters: OR when any are on; no filter shows every row.
+ * `marks` is `{ favorite, installed }` for that row.
+ */
+export function searchRowVisible(marks, filters) {
+  const want = [];
+  if (filters?.favorite) want.push("star");
+  if (filters?.installed) want.push("disk");
+  if (!want.length) return true;
+  const k = [];
+  if (marks?.favorite) k.push("star");
+  if (marks?.installed) k.push("disk");
+  return want.some((w) => k.includes(w));
+}
+
+export function searchRowKey(item) {
+  if (!item || typeof item !== "object") return "";
+  if (item.path) return `p:${item.path}`;
+  if (item.versionId != null && String(item.versionId)) return `v:${item.versionId}`;
+  if (item.modelVersionId != null && String(item.modelVersionId)) {
+    return `v:${item.modelVersionId}`;
+  }
+  if (item.modelId != null && String(item.modelId)) return `m:${item.modelId}`;
+  if (item.id != null && String(item.id)) return `i:${item.id}`;
+  return String(item.name || item.modelName || "").trim().toLowerCase();
+}
+
+export function mergeSearchList({ items = [], favorites = [], installed = [], favOnly = false, instOnly = false } = {}) {
+  const rows = [];
+  const seen = new Set();
+  const push = (item) => {
+    if (!item) return;
+    const key = searchRowKey(item);
+    if (key && seen.has(key)) return;
+    if (key) seen.add(key);
+    rows.push(item);
+  };
+  for (const item of items) push(item);
+  if (favOnly) for (const item of favorites) push(item);
+  if (instOnly) for (const item of installed) push(item);
+  if (!favOnly && !instOnly) return rows;
+  return rows.filter((item) => {
+    const key = searchRowKey(item);
+    const favorite = favorites.some((f) => searchRowKey(f) === key);
+    const installedHit = installed.some((a) => searchRowKey(a) === key);
+    return searchRowVisible({ favorite, installed: installedHit }, {
+      favorite: favOnly,
+      installed: instOnly,
+    });
+  });
+}
+
+/** Workspace attempts: thumb + prompt, newest first. */
+export function sessionAttempts(session) {
+  const turns = Array.isArray(session?.turns) ? session.turns : [];
+  const fromTurns = [];
+  for (let i = 0; i < turns.length; i += 1) {
+    const t = turns[i];
+    const prompt = String(t?.prompt || "").trim();
+    if (!prompt) continue;
+    const ids = Array.isArray(t?.artifactIds) ? t.artifactIds.filter(Boolean) : [];
+    fromTurns.push({
+      id: `${t.at || i}:${prompt.slice(0, 32)}`,
+      prompt,
+      artifactId: ids[0] || null,
+      at: t.at || "",
+    });
+  }
+  if (fromTurns.length) return fromTurns;
+  const messages = Array.isArray(session?.messages) ? session.messages : [];
+  const out = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    const m = messages[i];
+    if (m?.role !== "user") continue;
+    const prompt = String(m.content || "").trim();
+    if (!prompt) continue;
+    const next = messages[i + 1];
+    const ids = Array.isArray(next?.artifactIds) ? next.artifactIds.filter(Boolean) : [];
+    out.push({
+      id: `${m.at || i}:${prompt.slice(0, 32)}`,
+      prompt,
+      artifactId: ids[0] || null,
+      at: m.at || "",
+    });
+  }
+  return out.reverse();
+}
