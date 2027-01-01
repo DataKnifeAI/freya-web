@@ -93,6 +93,7 @@ import {
   clampSettingsFocus,
   deriveSessionSubjectSummary,
   mergeSearchList,
+  sessionTitleFromPins,
   resolveAgentFocus,
   resolveSettingsFocus,
   resolveStudioDestination,
@@ -1543,13 +1544,17 @@ function sessionSubjectSummary(prompt, session) {
     session?.goal || prompt || "",
     session?.pinnedLoras,
   );
-  if (!derived.subject) {
+  const pinTitle = sessionTitleFromPins(session?.pinnedLoras);
+  const storedSubject = (session?.subject || "").trim();
+  const subject = pinTitle || storedSubject || derived.subject;
+  const summary = derived.summary || (session?.summary || "").trim();
+  if (!subject) {
     return { subject: "Untitled session", summary: "", tooltip: "Untitled session" };
   }
   return {
-    subject: derived.subject,
-    summary: derived.summary,
-    tooltip: derived.summary ? `${derived.subject} — ${derived.summary}` : derived.subject,
+    subject,
+    summary,
+    tooltip: summary ? `${subject} — ${summary}` : subject,
   };
 }
 
@@ -1562,6 +1567,13 @@ function sessionTitleFrom(prompt, session) {
 function withSessionSubjectSummary(session, promptHint) {
   const prev = session && typeof session === "object" ? session : emptySession();
   const derived = deriveSessionSubjectSummary(prev.goal || promptHint || "", prev.pinnedLoras);
+  const pinTitle = sessionTitleFromPins(prev.pinnedLoras);
+  if (pinTitle) {
+    return { ...prev, subject: pinTitle, summary: derived.summary || prev.summary || "" };
+  }
+  if ((prev.subject || "").trim()) {
+    return { ...prev, summary: derived.summary || prev.summary || "" };
+  }
   if (!derived.subject) return prev;
   return { ...prev, subject: derived.subject, summary: derived.summary };
 }
@@ -4667,8 +4679,6 @@ export default function App() {
   const [searchModels, setSearchModels] = useState(() => bootUiPrefs.search.models);
   const [searchSortLocal, setSearchSortLocal] = useState(() => bootUiPrefs.search.sort);
   const [searchGroupBy, setSearchGroupBy] = useState(() => bootUiPrefs.search.groupBy);
-  const [searchFavOnly, setSearchFavOnly] = useState(false);
-  const [searchInstalledOnly, setSearchInstalledOnly] = useState(false);
   const [favoritesQuery, setFavoritesQuery] = useState(() => bootUiPrefs.favorites.query || "");
   const [favoritesAuthors, setFavoritesAuthors] = useState(() => bootUiPrefs.favorites.authors);
   const [favoritesTags, setFavoritesTags] = useState(() => bootUiPrefs.favorites.tags);
@@ -12320,8 +12330,6 @@ export default function App() {
                   : "no messages yet"}
               </span>
             </div>
-
-            {!hasTimeline && !pendingPlan && !pendingQuestion && sessionLog.length === 0 && null}
 
             {conversation.map((m, i) => (
               <article

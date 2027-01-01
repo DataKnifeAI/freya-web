@@ -252,8 +252,6 @@ export function deriveSessionSubjectSummary(text, pins) {
   const raw = String(text || "").trim().replace(/\s+/g, " ");
   if (pinTitle) return { subject: pinTitle, summary };
   if (!raw) return { subject: "", summary: "" };
-  const words = raw.split(" ").filter(Boolean);
-  const first = words[0] || "";
-  const subject = first.length > 32 ? `${first.slice(0, 32)}…` : first;
+  const subject = (summary.split(/\s+/).find(Boolean) || "").slice(0, 32);
   return { subject, summary: summary || "" };
 }
