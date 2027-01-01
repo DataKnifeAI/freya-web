@@ -733,7 +733,7 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 }
 .prompt-estimate-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr;
   gap: 0.85rem;
 }
 .estimate-action-wrap {
@@ -775,6 +775,10 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .prompt-estimate-actions .estimate-action[aria-label="Inspire"]:focus-visible:not(:disabled) svg {
   animation: estimate-spark-twinkle 0.7s ease;
 }
+.prompt-estimate-actions .estimate-action[aria-label="Generate anyway"]:hover:not(:disabled) svg,
+.prompt-estimate-actions .estimate-action[aria-label="Generate anyway"]:focus-visible:not(:disabled) svg {
+  animation: estimate-force-punch 0.45s ease;
+}
 @keyframes estimate-dice-roll {
   0% { transform: rotate(0deg) scale(1); }
   40% { transform: rotate(-18deg) scale(1.08); }
@@ -786,6 +790,11 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   35% { transform: scale(1.18) rotate(12deg); opacity: 0.85; }
   65% { transform: scale(0.96) rotate(-8deg); opacity: 1; }
   100% { transform: scale(1) rotate(0deg); }
+}
+@keyframes estimate-force-punch {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.16); }
+  100% { transform: scale(1); }
 }
 .workspace-estimate {
   border: 1px solid var(--chrome-line, rgba(197,213,206,.22));

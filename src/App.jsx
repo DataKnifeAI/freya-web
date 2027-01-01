@@ -8311,6 +8311,11 @@ export default function App() {
       toolContext: priorToolContext(session),
       promptFormat: localPromptFormat,
       ...apiExtra,
+      estimateLevel: estimatePrompt(message, {
+        positive: genMetaRef.current?.positivePrompt,
+        negative: genMetaRef.current?.negativePrompt,
+      }).level,
+      forceGenerate: Boolean(extra?.forceGenerate),
     };
     // Tell the API which interview topic this chip answered (avoids double-advancing pending).
     if (_answeredTopic) body.answeredTopic = String(_answeredTopic);
@@ -9468,6 +9473,23 @@ export default function App() {
 
   const runRandomizePrompt = () => runPromptDiscover("random");
   const runInspirePrompt = () => runPromptDiscover("inspire");
+  const runForceGenerate = () => {
+    const line = String(prompt || session.draft?.prompt || "").trim();
+    if (!line) {
+      setError("Type a prompt, then generate.");
+      return;
+    }
+    const action = generateActionForDraft(
+      { ...(session.draft || {}), prompt: line },
+      localPromptFormat,
+      genMeta,
+    );
+    void submitChat(line, {
+      confirm: true,
+      forceGenerate: true,
+      ...(action ? { actions: [action] } : {}),
+    });
+  };
 
   const executeBatch = async (batch, goal) => {
     const sessionId = activeIdRef.current;
@@ -13547,6 +13569,19 @@ export default function App() {
                   <IconSpark />
                 </button>
                 <p className="estimate-action-cap">Prompt-aligned community tags</p>
+              </div>
+              <div className="estimate-action-wrap">
+                <button
+                  type="button"
+                  className="ghost icon-btn estimate-action"
+                  disabled={busy}
+                  title="Generate anyway — skip the estimator gate"
+                  aria-label="Generate anyway"
+                  onClick={() => runForceGenerate()}
+                >
+                  <IconGenerate />
+                </button>
+                <p className="estimate-action-cap">Generate anyway</p>
               </div>
             </div>
           </div>
