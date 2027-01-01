@@ -13587,7 +13587,7 @@ export default function App() {
                 >
                   <IconJump />
                 </button>
-                <p className="estimate-action-cap">Send it</p>
+                <p className="estimate-action-cap">Force Generate</p>
               </div>
             </div>
           </div>
