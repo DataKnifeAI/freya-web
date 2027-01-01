@@ -1278,10 +1278,13 @@ function draftIsReadyForGenerate(draft, messages) {
   return draftReadyForGenerate(draft, messages);
 }
 
-function generateActionForDraft(draft) {
+function generateActionForDraft(draft, promptFormat) {
   const prompt = String(draft?.prompt || "").trim();
   if (!prompt) return null;
   const modality = String(draft?.modality || "picture").toLowerCase();
+  const format = ["auto", "tags", "nl"].includes(String(promptFormat || "").trim())
+    ? String(promptFormat).trim()
+    : "auto";
   if (modality === "gif" || modality === "video") {
     return {
       type: "generate_video",
@@ -1291,7 +1294,7 @@ function generateActionForDraft(draft) {
   if (modality === "series") {
     return { type: "run_session", args: { goal: prompt } };
   }
-  return { type: "generate_image", args: { prompt, batch: false } };
+  return { type: "generate_image", args: { prompt, batch: false, promptFormat: format } };
 }
 
 const emptySession = () => ({
@@ -8221,7 +8224,7 @@ export default function App() {
         );
         const continueAction =
           !genTouched && draftIsReadyForGenerate(nextDraft, session?.messages)
-            ? generateActionForDraft(nextDraft)
+            ? generateActionForDraft(nextDraft, localPromptFormat)
             : null;
         if (continueAction) {
           draftContinueRef.current = true;
@@ -8354,7 +8357,7 @@ export default function App() {
         ? { type, args: { goal: offer.prompt } }
         : type === "generate_video"
           ? { type, args: { prompt: offer.prompt, modality: offer.modality || "video" } }
-          : { type: "generate_image", args: { prompt: offer.prompt, batch: false } };
+          : { type: "generate_image", args: { prompt: offer.prompt, batch: false, promptFormat: localPromptFormat } };
     await submitChat(offer.prompt, { confirm: true, actions: [action] });
   };
 
@@ -8381,6 +8384,7 @@ export default function App() {
           : "openrouter",
       loras,
       automationMode,
+      promptFormat: localPromptFormat,
     };
     if (enhanceMode === "off") body.enhance = "off";
     else if (enhanceMode && enhanceMode !== "auto") body.enhance = enhanceMode;
@@ -12112,7 +12116,7 @@ export default function App() {
                           : "Generate from the ready draft"
                       }
                       onClick={() => {
-                        const action = generateActionForDraft(session.draft);
+                        const action = generateActionForDraft(session.draft, localPromptFormat);
                         if (!action) return;
                         void submitChat(session.draft.prompt, {
                           confirm: true,
