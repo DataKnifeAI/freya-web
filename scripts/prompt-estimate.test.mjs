@@ -62,6 +62,13 @@ describe("estimatePrompt", () => {
     assert.equal(looksLikeTagPrompt("a woman standing on a balcony at night, smiling"), false);
   });
 
+  it("short English comma list is not tag mode", () => {
+    const line = "a woman standing, smiling";
+    assert.equal(looksLikeTagPrompt(line), false);
+    const e = estimatePrompt(line);
+    assert.equal(e.level, "balanced");
+  });
+
   it("draw-a sentence is natural language, not tags", () => {
     const e = estimatePrompt("Draw a knight in armor on a cliff at sunset, full body");
     assert.equal(e.level, "balanced");

@@ -60,7 +60,13 @@ export function looksLikeTagPrompt(text) {
     if (POSE_NL.test(raw) || PLACE_NL.test(raw)) return false;
     return firstWords.length <= 3;
   }
-  return parts.every((p) => p.split(/\s+/).filter(Boolean).length <= 3);
+  const allShort = parts.every((p) => p.split(/\s+/).filter(Boolean).length <= 3);
+  if (!allShort) return false;
+  const englishClause = parts.some(
+    (p) => /^(?:a|an|the)\b/i.test(p) && (POSE_NL.test(p) || PLACE_NL.test(p) || WHO_NL.test(p)),
+  );
+  if (englishClause) return false;
+  return true;
 }
 
 function band(level, advice) {
@@ -80,7 +86,9 @@ export function estimatePrompt(text, extras = {}) {
     : [composer, positive].filter(Boolean).join(", ");
   const posNegFight = tagMode
     ? pos.some((t) => negSet.has(t.toLowerCase()))
-    : neg.some((t) => new RegExp(`\\b${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(hay));
+    : neg
+        .filter((t) => t.length >= 4)
+        .some((t) => new RegExp(`\\b${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(hay));
   const words = hay.split(/\s+/).filter(Boolean);
   const parts = tagMode ? pos : splitPromptTags(hay);
   const hasCount = COUNT.test(hay);
@@ -118,7 +126,7 @@ export function estimatePrompt(text, extras = {}) {
   const pose = POSE_NL.test(hay) || hasCamera;
   const slots = [who, place, pose].filter(Boolean).length;
   const tooLong = words.length > 55;
-  if (!hay || words.length < 6 || slots < 2) {
+  if (!hay || (words.length < 4 && !(hasCount && hasCamera)) || (slots < 2 && !(hasCount || hasCamera))) {
     return band("low", "Say who, what they're doing, and where.");
   }
   if (tooLong) return band("high", "Too much in one sentence — cut competing details.");
