@@ -15340,7 +15340,8 @@ export default function App() {
 
           <HelpSection id="help-estimate" title="Prompt estimator" active={helpFocus === "help-estimate"}>
             <p>
-              The gauge sits under the composer. Auto generates only when it is{" "}
+              The gauge sits under the composer and scores <strong>tags or English</strong>. Auto
+              generates only when it is{" "}
               <strong>Balanced</strong>. Too low / too high: Send is outline and sets force
               generate. Balanced Send is filled and normal. YOLO still generates. Plan still asks
               chips.
@@ -15348,8 +15349,9 @@ export default function App() {
             <dl className="help-dl">
               <dt>Too low</dt>
               <dd>
-                Freya will guess. Name who, a count (<code>1girl</code> / <code>solo</code>), and a
-                camera (<code>cowboy shot</code> or <code>full body</code>).
+                Freya will guess. Tags: who, a count (<code>1girl</code> / <code>solo</code>), and a
+                camera (<code>cowboy shot</code> or <code>full body</code>). English: who they are,
+                what they are doing, and where.
               </dd>
               <dt>Balanced</dt>
               <dd>Enough to reproduce and tweak. Pin a LoRA for a specific character.</dd>

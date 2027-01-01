@@ -6,6 +6,7 @@ import {
   estimatePrompt,
   GAUGE_LABELS,
   inspireQuery,
+  looksLikeTagPrompt,
   pickCommunityImage,
   sessionHasAdultHint,
   THANOS_QUOTE,
@@ -46,6 +47,25 @@ describe("estimatePrompt", () => {
     const e = estimatePrompt("1girl, 1boy, solo, masterpiece, best quality, looking at viewer");
     assert.equal(e.level, "high");
     assert.match(e.advice, /fight/i);
+  });
+
+  it("natural language: vague stays too low with NL advice", () => {
+    const e = estimatePrompt("a person standing");
+    assert.equal(e.level, "low");
+    assert.match(e.advice, /who|doing|where/i);
+    assert.equal(looksLikeTagPrompt("a person standing"), false);
+  });
+
+  it("natural language: who + doing + where is balanced", () => {
+    const e = estimatePrompt("a woman standing on a balcony at night, smiling");
+    assert.equal(e.level, "balanced");
+    assert.equal(looksLikeTagPrompt("a woman standing on a balcony at night, smiling"), false);
+  });
+
+  it("draw-a sentence is natural language, not tags", () => {
+    const e = estimatePrompt("Draw a knight in armor on a cliff at sunset, full body");
+    assert.equal(e.level, "balanced");
+    assert.equal(looksLikeTagPrompt("Draw a knight in armor on a cliff at sunset, full body"), false);
   });
 });
 
