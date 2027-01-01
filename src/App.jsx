@@ -22,6 +22,18 @@ import {
   sessionRawLog,
 } from "./sessionBind.js";
 import {
+  allowAdultSuggest,
+  coveringPins,
+  estimatePrompt,
+  GAUGE_LABELS,
+  inspireQuery,
+  pickCommunityImage,
+  pickRandom,
+  RANDOMIZE_SFW_QUERIES,
+  sessionHasAdultHint,
+  THANOS_QUOTE,
+} from "./promptEstimate.js";
+import {
   applyPendingFavoriteRemovals,
   applyPendingSessionArchives,
   defaultWorkspaceUiPrefs,
@@ -2471,6 +2483,28 @@ const IconGenerate = () => (
   <Svg>
     <rect x="3.5" y="5" width="17" height="14" rx="2" />
     <path d="m10 9 6 3-6 3z" />
+  </Svg>
+);
+const IconDice = () => (
+  <Svg>
+    <rect x="4" y="4" width="16" height="16" rx="3" />
+    <circle cx="9" cy="9" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="9" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="9" cy="15" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="15" r="1.2" fill="currentColor" stroke="none" />
+  </Svg>
+);
+const IconSpark = () => (
+  <Svg>
+    <path d="M12 3.5 13.6 9 19 10.5 13.6 12 12 17.5 10.4 12 5 10.5 10.4 9z" />
+    <path d="M18 4.5v3M19.5 6h-3" />
+  </Svg>
+);
+const IconJump = () => (
+  <Svg>
+    <path d="M4 11.2 20 4.5 12.8 20.5l-1.6-6.6z" />
+    <path d="M11.2 13.9 20 4.5" />
   </Svg>
 );
 const IconX = () => (
@@ -8283,6 +8317,11 @@ export default function App() {
       toolContext: priorToolContext(session),
       promptFormat: localPromptFormat,
       ...apiExtra,
+      estimateLevel: estimatePrompt(message, {
+        positive: genMetaRef.current?.positivePrompt,
+        negative: genMetaRef.current?.negativePrompt,
+      }).level,
+      forceGenerate: Boolean(extra?.forceGenerate),
     };
     // Tell the API which interview topic this chip answered (avoids double-advancing pending).
     if (_answeredTopic) body.answeredTopic = String(_answeredTopic);
@@ -9312,6 +9351,150 @@ export default function App() {
     } finally {
       pinUseLockRef.current.delete(lock);
     }
+  };
+
+  const sessionAdultHint = sessionHasAdultHint([
+    prompt,
+    ...((session.messages || []).filter((m) => m.role === "user").map((m) => m.content)),
+  ]);
+  const adultSuggest = allowAdultSuggest({
+    allowNsfw: allowNsfwLocal,
+    sessionHint: sessionAdultHint,
+  });
+  const promptGuess = estimatePrompt(prompt, {
+    positive: genMeta.positivePrompt,
+    negative: genMeta.negativePrompt,
+  });
+
+  const searchLorasForQuery = async (q) => {
+    const params = new URLSearchParams();
+    params.set("q", q);
+    params.set("limit", "20");
+    params.set("types", "LORA");
+    const data = await api(`/v1/civitai/search?${params}`);
+    return (data?.items || []).filter((item) => {
+      if (!isPinnableAsset(item) || isCheckpointAsset(item)) return false;
+      if (adultSuggest) return true;
+      return !sessionHasAdultHint([item.name, item.description, item.tags?.join?.(" ")]);
+    });
+  };
+
+  const fetchCommunityForPin = async (pin) => {
+    const q = new URLSearchParams();
+    const versionId = pin?.versionId || pin?.modelVersionId;
+    const modelId = pin?.modelId;
+    if (versionId) q.set("modelVersionId", String(versionId));
+    else if (modelId) q.set("modelId", String(modelId));
+    else return [];
+    q.set("limit", "20");
+    const data = await api(`/v1/civitai/images?${q}`);
+    return data?.items || [];
+  };
+
+  const mapPromptThroughMatrix = async (text) => {
+    const raw = String(text || "").trim();
+    if (!raw) return "";
+    try {
+      const data = await api("/v1/tags/map", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: raw }),
+      });
+      return String(data.prompt || raw).trim();
+    } catch {
+      return stripA1111ResourceTags(raw);
+    }
+  };
+
+  const applyCommunityTagging = async (image, sourceLabel) => {
+    const stripped = stripA1111ResourceTags(String(image?.prompt || "").trim());
+    const mapped = await mapPromptThroughMatrix(stripped);
+    if (!mapped) {
+      setSavedMsg("No tags on that community image.");
+      return;
+    }
+    setPrompt(mapped);
+    setLocalPromptFormat("tags");
+    setSession((s) => ({ ...s, promptFormat: "tags" }));
+    patchGenMeta({
+      positivePrompt: mapped,
+      negativePrompt: String(image?.negativePrompt || image?.negative || "").trim(),
+    });
+    void flushGenMeta();
+    setSavedMsg(sourceLabel);
+  };
+
+  const runPromptDiscover = async (mode) => {
+    setError("");
+    try {
+      let pins = coveringPins(session);
+      if (!pins.length) {
+        const q =
+          mode === "inspire"
+            ? inspireQuery(prompt)
+            : adultSuggest
+              ? inspireQuery(prompt) || pickRandom(RANDOMIZE_SFW_QUERIES)
+              : pickRandom(RANDOMIZE_SFW_QUERIES);
+        if (!q) {
+          setError(mode === "inspire" ? "Type a prompt, then Inspire." : "Need a prompt or a pin.");
+          return;
+        }
+        const items = await searchLorasForQuery(q);
+        const hit = mode === "inspire" ? items[0] : pickRandom(items);
+        if (!hit) {
+          setSavedMsg("No community LoRA match.");
+          return;
+        }
+        await pinToUse(hit);
+        pins = coveringPins({ pinnedLoras: [hit] });
+        if (!pins.length) pins = [hit];
+      }
+      const pin = pins[0];
+      const images = await fetchCommunityForPin(pin);
+      const image = pickCommunityImage(images, {
+        mode,
+        prompt,
+        adultOk: adultSuggest,
+      });
+      if (!image) {
+        const mapped = await mapPromptThroughMatrix(prompt);
+        if (mapped && mapped !== prompt) {
+          setPrompt(mapped);
+          setLocalPromptFormat("tags");
+          patchGenMeta({ positivePrompt: mapped });
+          void flushGenMeta();
+        }
+        setSavedMsg(`Pinned ${pin.name || "LoRA"} — no community prompt to copy.`);
+        return;
+      }
+      const how = mode === "inspire" ? "aligned" : "random";
+      await applyCommunityTagging(
+        image,
+        `${how} tags from community · ${pin.name || "LoRA"}`,
+      );
+    } catch (e) {
+      setError(e.message || (mode === "inspire" ? "Inspire failed" : "Randomize failed"));
+    }
+  };
+
+  const runRandomizePrompt = () => runPromptDiscover("random");
+  const runInspirePrompt = () => runPromptDiscover("inspire");
+  const runForceGenerate = () => {
+    const line = String(prompt || session.draft?.prompt || "").trim();
+    if (!line) {
+      setError("Type a prompt, then generate.");
+      return;
+    }
+    const action = generateActionForDraft(
+      { ...(session.draft || {}), prompt: line },
+      localPromptFormat,
+      genMeta,
+    );
+    void submitChat(line, {
+      confirm: true,
+      forceGenerate: true,
+      ...(action ? { actions: [action] } : {}),
+    });
   };
 
   const executeBatch = async (batch, goal) => {
@@ -10565,9 +10748,10 @@ export default function App() {
     workspaceQuestions.length,
   );
   const workspaceGateOpen =
-    workspaceQuestions.length > 0 || (ideas.length > 0 && !selectedIdea);
+    (automationMode === "plan" && workspaceQuestions.length > 0) ||
+    (ideas.length > 0 && !selectedIdea);
   const composerBlockedByWorkspace = workspaceComposerBlocked({
-    questions: workspaceQuestions,
+    questions: automationMode === "plan" ? workspaceQuestions : [],
     ideas,
     selectedIdea,
     customAnswerFor,
@@ -12576,7 +12760,7 @@ export default function App() {
               <div
                 className="composer-primary-cluster"
                 role="group"
-                aria-label="Models, cost, suggest, send, and run session"
+                aria-label="Models, cost, send, and run session"
               >
                 <button
                   type="button"
@@ -12755,23 +12939,6 @@ export default function App() {
                     )
                   }
                 />
-                <button
-                  type="button"
-                  className="ghost icon-btn"
-                  disabled={primaryLocked || busy || workspaceGateOpen}
-                  onClick={suggestIdeas}
-                  title={
-                    primaryLocked
-                      ? primaryLockReason
-                      : workspaceGateOpen
-                        ? "Answer or dismiss Workspace questions/suggestions first"
-                        : "Suggest ideas (sends a chat message)"
-                  }
-                  aria-label="Suggest ideas"
-                >
-                  <IconBulb />
-                  <span className="sr-only">Suggest ideas</span>
-                </button>
                 <button
                   type="button"
                   className="ghost icon-btn"
@@ -13366,6 +13533,64 @@ export default function App() {
               </div>
             </div>
           )}
+          <div className="prompt-estimate workspace-estimate" aria-live="polite">
+            <div
+              className={`prompt-gauge is-${promptGuess.level}`}
+              role="img"
+              aria-label={`Prompt estimate ${promptGuess.label}`}
+            >
+              <div className="prompt-gauge-track">
+                <span>{GAUGE_LABELS.low}</span>
+                <span className="prompt-gauge-balanced" title={THANOS_QUOTE}>
+                  {GAUGE_LABELS.balanced}
+                </span>
+                <span>{GAUGE_LABELS.high}</span>
+                <i className="prompt-gauge-needle" aria-hidden="true" />
+              </div>
+            </div>
+            <p className="prompt-estimate-advice">{promptGuess.advice}</p>
+            <div className="prompt-estimate-actions">
+              <div className="estimate-action-wrap">
+                <button
+                  type="button"
+                  className="ghost icon-btn estimate-action"
+                  disabled={busy}
+                  title="Randomize — random community LoRA plus a camera/tag"
+                  aria-label="Randomize"
+                  onClick={() => void runRandomizePrompt()}
+                >
+                  <IconDice />
+                </button>
+                <p className="estimate-action-cap">Random community tags</p>
+              </div>
+              <div className="estimate-action-wrap">
+                <button
+                  type="button"
+                  className="ghost icon-btn estimate-action"
+                  disabled={busy}
+                  title="Inspire — community LoRAs close to this prompt"
+                  aria-label="Inspire"
+                  onClick={() => void runInspirePrompt()}
+                >
+                  <IconSpark />
+                </button>
+                <p className="estimate-action-cap">Prompt-aligned community tags</p>
+              </div>
+              <div className="estimate-action-wrap">
+                <button
+                  type="button"
+                  className="ghost icon-btn estimate-action"
+                  disabled={busy}
+                  title="Send it"
+                  aria-label="Send it"
+                  onClick={() => runForceGenerate()}
+                >
+                  <IconJump />
+                </button>
+                <p className="estimate-action-cap">Force Generate</p>
+              </div>
+            </div>
+          </div>
           {(workspaceQuestions.length > 0 ||
             ideas.length > 0 ||
             suggestNote ||
@@ -13383,7 +13608,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {workspaceQuestionPage && (
+          {automationMode === "plan" && workspaceQuestionPage && (
             <div
               className="suggestions agent-suggestions workspace-questions"
               aria-label="Interview answers"
