@@ -1823,7 +1823,23 @@ a.civitai-open-link.civitai-link-sfw:hover {
 }
 .gen-meta-wide { grid-column: 1 / -1; }
 .gen-meta-advanced { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 0.55rem; }
-.gen-meta-last { margin-top: auto; padding-top: 0.4rem; border-top: 1px solid var(--line); }
+.workspace-last {
+  display: grid;
+  grid-template-columns: 48px 1fr auto;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--line);
+}
+.workspace-last .t-thumb { width: 48px; height: 64px; overflow: hidden; }
+.workspace-last-prompt {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  max-height: 3.2em;
+  overflow: hidden;
+}
+.workspace-last-actions { display: flex; gap: 0.2rem; }
 .panel.gen-meta { display: flex; flex-direction: column; min-height: 0; }
 .gen-meta-advanced summary { cursor: pointer; font-size: 0.8rem; letter-spacing: 0.02em; }
 .gen-meta textarea { min-height: 4.5rem; resize: vertical; }

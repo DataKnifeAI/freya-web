@@ -1198,6 +1198,7 @@ export function simplifyAssistantBody(text) {
       if (/^\d+\s+tools?\b/i.test(t)) return false;
       if (/^route:/i.test(t)) return false;
       if (/^draft\b/i.test(t)) return false;
+      if (/^generated (picture|image) via\b/i.test(t)) return false;
       if (/generate_image/i.test(t) && /executed/i.test(t)) return false;
       return true;
     })

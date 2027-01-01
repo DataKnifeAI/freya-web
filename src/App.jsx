@@ -43,7 +43,13 @@ import {
   withForkSuggestion,
 } from "./sessionFork.js";
 import { visibleSessionSetItems } from "./gallerySessionSet.js";
-import { galleryDeleteConfirmUi, galleryDeleteIdAfterPointerLeave, isGalleryGoneError, sessionActionConfirmUi } from "./galleryDeleteConfirm.js";
+import {
+  galleryDeleteConfirmUi,
+  galleryDeleteIdAfterPointerLeave,
+  isGalleryGoneError,
+  sessionActionConfirmUi,
+  chatClearConfirmUi,
+} from "./galleryDeleteConfirm.js";
 import {
   CIVITAI_SEARCH_LIMIT_DEFAULT,
   CIVITAI_SEARCH_LIMIT_KEY,
@@ -2393,6 +2399,12 @@ const IconCheck = () => (
     <path d="M5 12.5 10 17.5 19 7" />
   </Svg>
 );
+const IconRefine = () => (
+  <Svg>
+    <path d="M4 12a8 8 0 0 1 13.3-6M20 12a8 8 0 0 1-13.3 6" />
+    <path d="M17 3v5h-5M7 21v-5h5" />
+  </Svg>
+);
 const IconArchive = () => (
   <Svg>
     <path d="M4 7h16v4H4z" />
@@ -4376,6 +4388,7 @@ export default function App() {
       return "simple";
     }
   });
+  const [confirmClearChat, setConfirmClearChat] = useState(false);
   const [autoFallbacks, setAutoFallbacks] = useState(EMPTY_AUTO_FALLBACKS);
   /** Editable system prompts from GET /v1/settings → instructions[]. */
   const [instructions, setInstructions] = useState([]);
@@ -4830,6 +4843,19 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
     };
   }, [confirmGalleryDeleteId]);
+
+  useEffect(() => {
+    if (!confirmClearChat) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") setConfirmClearChat(false);
+    };
+    const t = window.setTimeout(() => setConfirmClearChat(false), 5000);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [confirmClearChat]);
 
   // Apply theme to <html data-theme>; persistence happens only on toggle,
   // so an unsaved preference keeps following the system.
@@ -10271,13 +10297,23 @@ export default function App() {
   const clearSuggestions = clearWorkspaceInteractives;
 
   /**
-   * Conversation Clear: empty transcript in UI + sessions list/localStorage now.
-   * Auth-on: mark pending clear and flush workspace so refresh hydrate cannot resurrect.
-   * Auth-off: device-local only (persistSessionsStore).
+   * Conversation Clear: empty transcript + composer prompt + tag lists.
+   * Keep pinned LoRAs, prompt format, sampler/meta, last generate.
    */
   const clearConversation = () => {
     const id = activeIdRef.current;
-    const clearedBody = emptySession();
+    const live = session;
+    const clearedBody = {
+      ...emptySession(),
+      pinnedLoras: Array.isArray(live.pinnedLoras) ? live.pinnedLoras : [],
+      promptFormat: live.promptFormat || localPromptFormat || "auto",
+      draft: {
+        ...emptyDraft(),
+        prompt: live.draft?.prompt || "",
+        lastArtifactId: live.draft?.lastArtifactId || null,
+        lastArtifactCleared: Boolean(live.draft?.lastArtifactCleared),
+      },
+    };
     const prev = sessionsRef.current.find((s) => s.id === id) || {
       id,
       createdAt: new Date().toISOString(),
@@ -10294,7 +10330,7 @@ export default function App() {
           (clearedBody.summary || "").trim() ||
           sessionSubjectSummary(prompt, clearedBody).summary,
         archived: !!prev.archived,
-        prompt,
+        prompt: "",
         result,
         results: batchResults,
         modelBrief,
@@ -10311,15 +10347,21 @@ export default function App() {
     setPendingQuestion(null);
     setSessionLog([]);
     clearSuggestions();
+    setPrompt("");
+    setConfirmClearChat(false);
+    setGenMeta((cur) => {
+      const next = { ...cur, positivePrompt: "", negativePrompt: "" };
+      genMetaRef.current = next;
+      return next;
+    });
+    void flushGenMeta();
 
     if (!mock && userAuthEnabled && hasBrowserBearer()) {
       const prevGen = pendingClearedSessionIdsRef.current.get(id) || 0;
       pendingClearedSessionIdsRef.current.set(id, prevGen + 1);
-      // Clear() empties session pins; sync studio.pinnedLoras before the immediate PUT
-      // so React's later workspacePayloadRef effect cannot leave stale pins on this flush.
       workspacePayloadRef.current = {
         ...workspacePayloadRef.current,
-        pinnedLoras: [],
+        pinnedLoras: clearedBody.pinnedLoras,
       };
       if (workspaceSaveTimerRef.current) {
         clearTimeout(workspaceSaveTimerRef.current);
@@ -11948,13 +11990,6 @@ export default function App() {
                   Detailed
                 </button>
               </div>
-              <button
-                type="button"
-                className="ghost session-clear"
-                onClick={clearConversation}
-              >
-                Clear
-              </button>
             </div>
 
             {!hasTimeline && !pendingPlan && !pendingQuestion && sessionLog.length === 0 && (
@@ -11962,38 +11997,6 @@ export default function App() {
                 Chat with Freya here. Ask about style, or say “make an image of …” when you want a
                 generate. Suggest and Session shortcuts just send a message.
               </p>
-            )}
-
-            {chatDetail === "detailed" && (session.pinnedLoras || []).length > 0 && (
-              <article className="t-entry t-pins">
-                <span className="t-kind">Pinned LoRAs</span>
-                <ul className="pin-list">
-                  {(session.pinnedLoras || []).map((l) => (
-                    <li key={loraKey(l)}>
-                      <span>
-                        {l.name}
-                        {l.baseModel ? ` · base ${l.baseModel}` : ""}
-                        {l.triggerWord ? ` · ${l.triggerWord}` : ""}
-                        {" · weight "}
-                        <input
-                          type="number"
-                          className="pin-weight"
-                          min="0"
-                          max="2"
-                          step="0.05"
-                          value={l.scale ?? 1}
-                          onChange={(e) => setPinScale(l, e.target.value)}
-                          title="LoRA weight"
-                          aria-label={`Weight for ${l.name}`}
-                        />
-                      </span>
-                      <button type="button" className="ghost" onClick={() => unpinLora(l)}>
-                        Unpin
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </article>
             )}
 
             {conversation.map((m, i) => (
@@ -12160,75 +12163,6 @@ export default function App() {
                 {workspaceSaveErr}
               </p>
             ) : null}
-
-            {chatDetail === "detailed" &&
-              (session.draft?.status === "interviewing" ||
-              session.draft?.status === "ready" ||
-              session.draft?.prompt ||
-              session.draft?.lastArtifactId) && (
-              <aside className="generate-draft" aria-label="Generate draft">
-                <div className="generate-draft-head">
-                  <span className="session-label">Draft</span>
-                  <span className={`generate-draft-status is-${session.draft?.status || "idle"}`}>
-                    {session.draft?.status === "interviewing"
-                      ? "Interviewing"
-                      : session.draft?.status === "ready"
-                        ? "Ready"
-                        : session.draft?.lastArtifactId
-                          ? "Last image"
-                          : "Idle"}
-                  </span>
-                  {draftIsReadyForGenerate(session.draft, session.messages) ? (
-                    <button
-                      type="button"
-                      className="primary generate-draft-refine"
-                      disabled={busy || primaryLocked}
-                      title={
-                        automationMode === "plan"
-                          ? "Draft is ready — generate with the assembled prompt"
-                          : "Generate from the ready draft"
-                      }
-                      onClick={() => {
-                        const action = generateActionForDraft(session.draft, localPromptFormat, genMeta);
-                        if (!action) return;
-                        void submitChat(session.draft.prompt, {
-                          confirm: true,
-                          actions: [action],
-                        });
-                      }}
-                    >
-                      Generate
-                    </button>
-                  ) : null}
-                  {session.draft?.lastArtifactId ? (
-                    <button
-                      type="button"
-                      className="ghost generate-draft-refine"
-                      disabled={busy || primaryLocked}
-                      title="Refine the last generated image using chat context"
-                      onClick={() => {
-                        void submitChat("another one", { confirm: true });
-                      }}
-                    >
-                      Refine last image
-                    </button>
-                  ) : null}
-                </div>
-                {session.draft?.prompt ? (
-                  <p className="generate-draft-prompt" title={session.draft.prompt}>
-                    {session.draft.prompt.length > 160
-                      ? `${session.draft.prompt.slice(0, 160)}…`
-                      : session.draft.prompt}
-                  </p>
-                ) : null}
-                {Array.isArray(session.draft?.interview?.pending) &&
-                session.draft.interview.pending.length > 0 ? (
-                  <p className="hint generate-draft-pending">
-                    Still open: {session.draft.interview.pending.join(", ")}
-                  </p>
-                ) : null}
-              </aside>
-            )}
 
             {pendingPlan && (pendingPlan.status === "plan" || pendingPlan.actions?.length) && (
               <aside className="pending-plan" aria-label="Proposed tools">
@@ -12674,6 +12608,22 @@ export default function App() {
                   <span className="sr-only">
                     Prompt format: {PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"}
                   </span>
+                </button>
+                <button
+                  type="button"
+                  className={chatClearConfirmUi(confirmClearChat).className}
+                  title={chatClearConfirmUi(confirmClearChat).label}
+                  aria-label={chatClearConfirmUi(confirmClearChat).label}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType !== "touch") setConfirmClearChat(false);
+                  }}
+                  onClick={() => {
+                    if (confirmClearChat) clearConversation();
+                    else setConfirmClearChat(true);
+                  }}
+                >
+                  {confirmClearChat ? <IconCheck /> : <IconTrash />}
+                  <span className="sr-only">{chatClearConfirmUi(confirmClearChat).label}</span>
                 </button>
                 <button
                   type="button"
@@ -13127,46 +13077,6 @@ export default function App() {
             </ul>
             </details>
           )}
-          <details className="gen-meta-advanced gen-meta-last" open>
-            <summary>Last generate</summary>
-            {session.draft?.prompt ? (
-              <p className="generate-draft-prompt" title={session.draft.prompt}>
-                {session.draft.prompt}
-              </p>
-            ) : (
-              <p className="hint">No stamp yet — generate from chat.</p>
-            )}
-            <div className="row">
-              {session.draft?.lastArtifactId ? (
-                <button
-                  type="button"
-                  className="ghost"
-                  disabled={busy || primaryLocked}
-                  onClick={() => {
-                    void submitChat("another one", { confirm: true });
-                  }}
-                >
-                  Refine last image
-                </button>
-              ) : null}
-              {draftIsReadyForGenerate(session.draft, session.messages) ? (
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busy || primaryLocked}
-                  onClick={() => {
-                    const action = generateActionForDraft(session.draft, localPromptFormat, genMeta);
-                    if (!action) return;
-                    void submitChat(session.draft.prompt, {
-                      confirm: true,
-                      actions: [action],
-                    });
-                  }}
-                >
-                  Generate
-                </button>
-              ) : null}
-            </div>
           {genMeta.lastSeed != null && genMeta.lastSeed !== "" && (
             <p className="hint">Last seed {genMeta.lastSeed}</p>
           )}
@@ -13174,7 +13084,6 @@ export default function App() {
           {genMeta.clipSkipApplied === false && genMeta.clipSkip ? (
             <p className="hint">Clip skip {genMeta.clipSkip} is stored. The last generate could not apply it.</p>
           ) : null}
-          </details>
           <div className="row">
             <button type="button" className="ghost" onClick={() => void clearReproductionInputs()}>
               Clear
@@ -13189,6 +13098,85 @@ export default function App() {
       {tab === "agent" && agentFocus === "suggestions" && (
         <section className="panel style-rail">
           {renderAgentSubnav()}
+          {(session.draft?.lastArtifactId || session.draft?.prompt) && (
+            <div className="workspace-last" aria-label="Last generate">
+              {session.draft?.lastArtifactId
+                ? (() => {
+                    const id = session.draft.lastArtifactId;
+                    const art =
+                      batchResults.find((r) => r.artifactId === id) ||
+                      (result?.artifactId === id ? result : null) ||
+                      gallery.find((g) => g.id === id);
+                    const src = art?.url || `/v1/gallery/${id}/image`;
+                    return (
+                      <span
+                        className="t-thumb"
+                        role="button"
+                        tabIndex={0}
+                        title="Open last image"
+                        onClick={() => {
+                          if (art) selectGalleryPreview(art);
+                          else setTab("gallery");
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            if (art) selectGalleryPreview(art);
+                            else setTab("gallery");
+                          }
+                        }}
+                      >
+                        <MediaFigure item={art} src={src} alt="Last generate" />
+                      </span>
+                    );
+                  })()
+                : null}
+              <p className="workspace-last-prompt" title={session.draft?.prompt || ""}>
+                {session.draft?.prompt
+                  ? session.draft.prompt.length > 80
+                    ? `${session.draft.prompt.slice(0, 80)}…`
+                    : session.draft.prompt
+                  : "No stamp yet"}
+              </p>
+              <div className="workspace-last-actions">
+                {session.draft?.lastArtifactId ? (
+                  <button
+                    type="button"
+                    className="ghost icon-btn"
+                    disabled={busy || primaryLocked}
+                    title="Refine last image"
+                    aria-label="Refine last image"
+                    onClick={() => void submitChat("another one", { confirm: true })}
+                  >
+                    <IconRefine />
+                  </button>
+                ) : null}
+                {draftIsReadyForGenerate(session.draft, session.messages) ? (
+                  <button
+                    type="button"
+                    className="primary icon-btn"
+                    disabled={busy || primaryLocked}
+                    title="Generate from last stamp"
+                    aria-label="Generate from last stamp"
+                    onClick={() => {
+                      const action = generateActionForDraft(
+                        session.draft,
+                        localPromptFormat,
+                        genMeta,
+                      );
+                      if (!action) return;
+                      void submitChat(session.draft.prompt, {
+                        confirm: true,
+                        actions: [action],
+                      });
+                    }}
+                  >
+                    <IconImage />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          )}
           {(workspaceQuestions.length > 0 ||
             ideas.length > 0 ||
             suggestNote ||
