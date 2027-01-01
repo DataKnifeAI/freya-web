@@ -56,7 +56,10 @@ export function looksLikeTagPrompt(text) {
   const parts = splitPromptTags(raw);
   const firstWords = (parts[0] || "").split(/\s+/).filter(Boolean);
   if (firstWords.length >= 6) return false;
-  if (parts.length === 1) return firstWords.length <= 3;
+  if (parts.length === 1) {
+    if (POSE_NL.test(raw) || PLACE_NL.test(raw)) return false;
+    return firstWords.length <= 3;
+  }
   return parts.every((p) => p.split(/\s+/).filter(Boolean).length <= 3);
 }
 
