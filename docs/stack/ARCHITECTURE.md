@@ -4,7 +4,9 @@
 User / agent
   ├─ Freya UI  → Freya API
   └─ Freya MCP (Streamable HTTP /mcp) → Freya API
-                       ├─ OpenRouter (chat + images)
+                       ├─ GET /v1/capabilities  (local vs cloud kinds; job-mode)
+                       ├─ GET/PUT /v1/job-pack
+                       ├─ OpenRouter (chat + images; cloud when local cannot)
                        ├─ Civitai public API (search, install, community `withMeta` — not HTML scrape)
                        └─ Diffusion worker (local GPU host via URL — preferred for SD / LoRAs)
                               └─ /v1/images/generations   (model + lora_request)

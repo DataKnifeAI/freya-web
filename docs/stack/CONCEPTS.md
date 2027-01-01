@@ -25,6 +25,15 @@ Settings defaults (all **Auto**): Agent `openrouter/auto`, Image `auto` → Flux
 
 Automation north star: user provides intent (and optionally API keys); Freya installs LoRAs and generates without folder clicking.
 
+### Agent platform vs Studio
+
+| Path | Who | Interview | Generate |
+|------|-----|-----------|----------|
+| **Studio UI** | Human | Chat / Agent chips | Same `/v1/generate` |
+| **Freya MCP** (`/mcp`) | Grok or any MCP client | Caller asks; MCP does not chat | Direct `generate_image` — prefer **local**, `backend=cloud` when capabilities say the kind is cloud-only |
+
+`GET /v1/capabilities` lists local vs cloud kinds, still presets (`concept`, `bust`, `sprite`, `tile`, `icon`, `albedo`), and agent rules (`explicitLoras`, `enhanceDefault=off`). `GET`/`PUT` `/v1/job-pack` stores a dest prefix and size contract. MCP `loras` must be explicit (`[]` for none).
+
 ### Prompt assembly (local stills)
 
 Pinned LoRA **activation** is the first `trainedWords` token (not the whole author dump). Covering-pin generate fetches ~12 community posts for that `modelVersionId` via Civitai’s API (`withMeta=true`) and ranks tags against the **user line** (lift + classifier). Body/figure tags come from matching posts when Show NSFW is on — not a Freya default list. Checkpoints usually have empty `trainedWords`. Tag **roles** (what a tag is for) are meant to be pulled from [freya-tags](https://github.com/DataKnifeAI/freya-tags) `dist/freya-tags.json`. Do not scrape Civitai HTML or commit community prompts.
