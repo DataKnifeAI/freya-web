@@ -48,7 +48,7 @@ Cursor MCP config (Streamable HTTP):
 }
 ```
 
-Local without cluster: run freya-api then freya-mcp → `http://127.0.0.1:8090/mcp` (set `FREYA_API_TOKEN` if the API requires it). Tools include health, settings, generate, gallery, Civitai search, worker stats, and models.
+Local without cluster: run freya-api then freya-mcp → `http://127.0.0.1:8090/mcp` (set `FREYA_API_TOKEN` if the API requires it). Tools include capabilities, job pack, health, settings, generate (explicit `loras`, prefer local), gallery, Civitai search, worker stats, and models. Studio UI is the click-path; MCP is the job API.
 
 ### Studio admin login (game-operator style)
 
