@@ -20,9 +20,34 @@ export function sessionHasAdultHint(texts) {
   return (Array.isArray(texts) ? texts : [texts]).some((t) => ADULT_HINT.test(String(t || "")));
 }
 
-export function estimatePrompt(text) {
-  const raw = String(text || "").trim();
-  const parts = raw.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
+export function splitPromptTags(text) {
+  return String(text || "")
+    .split(/[,;\n]/)
+    .map((s) => s.trim().replace(/\s+/g, " "))
+    .filter(Boolean);
+}
+
+export function uniquePromptTags(...lists) {
+  const seen = new Set();
+  const out = [];
+  for (const list of lists) {
+    for (const t of splitPromptTags(list)) {
+      const key = t.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+export function estimatePrompt(text, extras = {}) {
+  const pos = uniquePromptTags(text, extras.positive || "");
+  const neg = uniquePromptTags(extras.negative || "");
+  const negSet = new Set(neg.map((t) => t.toLowerCase()));
+  const posNegFight = pos.some((t) => negSet.has(t.toLowerCase()));
+  const raw = pos.join(", ");
+  const parts = pos;
   const words = raw.split(/\s+/).filter(Boolean);
   const n = parts.length > 1 ? parts.length : words.length;
   const hasCount = COUNT.test(raw);
@@ -41,13 +66,15 @@ export function estimatePrompt(text) {
         "Will guess details. Add who, a count (1girl / solo), and a camera (cowboy shot or full body).",
     };
   }
-  if (conflictCount || tooMany) {
+  if (posNegFight || conflictCount || tooMany) {
     return {
       level: "high",
       label: GAUGE_LABELS.high,
-      advice: conflictCount
-        ? "Girl and boy counts fight. Keep one lane, or say couple / 1girl, 1boy on purpose."
-        : "Too many tags — CLIP drops the tail. Cut quality fluff and competing outfits.",
+      advice: posNegFight
+        ? "A tag sits in both positive and negative. Pick one lane."
+        : conflictCount
+          ? "Girl and boy counts fight. Keep one lane, or say couple / 1girl, 1boy on purpose."
+          : "Too many tags — CLIP drops the tail. Cut quality fluff and competing outfits.",
     };
   }
   return {

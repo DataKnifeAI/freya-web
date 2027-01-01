@@ -25,6 +25,22 @@ describe("estimatePrompt", () => {
     assert.equal(e.label, "Balanced");
   });
 
+  it("dedupes composer and positive tags", () => {
+    const e = estimatePrompt("1girl, cafe", {
+      positive: "1girl, looking at viewer, smile, cowboy shot",
+    });
+    assert.equal(e.level, "balanced");
+  });
+
+  it("too high when a tag is both positive and negative", () => {
+    const e = estimatePrompt("1girl, smile, looking at viewer, cafe", {
+      positive: "smile",
+      negative: "smile",
+    });
+    assert.equal(e.level, "high");
+    assert.match(e.advice, /positive and negative/i);
+  });
+
   it("too high when girl and boy counts fight", () => {
     const e = estimatePrompt("1girl, 1boy, solo, masterpiece, best quality, looking at viewer");
     assert.equal(e.level, "high");

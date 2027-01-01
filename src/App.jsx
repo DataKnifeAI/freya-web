@@ -9350,7 +9350,10 @@ export default function App() {
     allowNsfw: allowNsfwLocal,
     sessionHint: sessionAdultHint,
   });
-  const promptGuess = estimatePrompt(prompt);
+  const promptGuess = estimatePrompt(prompt, {
+    positive: genMeta.positivePrompt,
+    negative: genMeta.negativePrompt,
+  });
 
   const searchLorasForQuery = async (q) => {
     const params = new URLSearchParams();
@@ -10716,9 +10719,11 @@ export default function App() {
     workspaceQuestionTotal,
     workspaceQuestions.length,
   );
-  const workspaceGateOpen = ideas.length > 0 && !selectedIdea;
+  const workspaceGateOpen =
+    (automationMode === "plan" && workspaceQuestions.length > 0) ||
+    (ideas.length > 0 && !selectedIdea);
   const composerBlockedByWorkspace = workspaceComposerBlocked({
-    questions: [],
+    questions: automationMode === "plan" ? workspaceQuestions : [],
     ideas,
     selectedIdea,
     customAnswerFor,
@@ -13562,7 +13567,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {false && workspaceQuestionPage && (
+          {automationMode === "plan" && workspaceQuestionPage && (
             <div
               className="suggestions agent-suggestions workspace-questions"
               aria-label="Interview answers"
