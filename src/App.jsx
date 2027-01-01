@@ -13581,7 +13581,7 @@ export default function App() {
                   type="button"
                   className="ghost icon-btn estimate-action"
                   disabled={busy}
-                  title="Send it — generate anyway"
+                  title="Send it"
                   aria-label="Send it"
                   onClick={() => runForceGenerate()}
                 >
