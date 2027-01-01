@@ -807,7 +807,12 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .chrome-menu-list button.active { background: var(--menu-active-bg); color: var(--menu-active-text); }
 .chrome-menu-opt-icon { flex: none; display: inline-flex; opacity: 0.8; }
 .chrome-menu-opt-icon svg { display: block; width: 12px; height: 12px; }
+.compose-actions .chrome-menu-opt-icon svg { width: 36px; height: 16px; }
+.chrome-menu-opt-copy { min-width: 0; display: flex; flex-direction: column; gap: 0.05rem; }
 .chrome-menu-opt-label { min-width: 0; }
+.chrome-menu-opt-res {
+  font-size: 0.62rem; opacity: 0.55; font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
+}
 .chrome-menu-note {
   margin: 0.15rem 0.1rem 0.05rem; padding: 0.28rem 0.4rem;
   font-size: 0.66rem; line-height: 1.3; opacity: 0.72; color: var(--menu-text);

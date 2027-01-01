@@ -1386,18 +1386,18 @@ const BLANK_GEN_META = {
 };
 
 const SIZE_PRESETS = [
-  { size: "1024x1024", label: "Square 1:1", group: "Default" },
-  { size: "832x1216", label: "Portrait 2:3", group: "Form factor" },
-  { size: "1216x832", label: "Landscape 3:2", group: "Form factor" },
-  { size: "768x1344", label: "Phone 9:16", group: "Form factor" },
-  { size: "1344x768", label: "Wide 16:9", group: "Form factor" },
-  { size: "896x1152", label: "Tablet 3:4", group: "Form factor" },
-  { size: "1152x896", label: "Tablet 4:3", group: "Form factor" },
+  { size: "1024x1024", label: "Square", group: "Default" },
+  { size: "832x1216", label: "Portrait 2:3", group: "Common" },
+  { size: "1216x832", label: "Landscape 3:2", group: "Common" },
+  { size: "1344x768", label: "Wide 16:9", group: "Common" },
+  { size: "896x1152", label: "3:4", group: "Common" },
+  { size: "1152x896", label: "4:3", group: "Common" },
+  { size: "768x1344", label: "Phone 9:16", group: "Mobile" },
+  { size: "768x1664", label: "Phone 19.5:9", group: "Mobile" },
   { size: "1536x864", label: "HD 16:9", group: "Monitor" },
   { size: "1920x1088", label: "FHD 16:9", group: "Monitor" },
-  { size: "1792x768", label: "Ultrawide 21:9", group: "Ultrawide" },
-  { size: "2048x896", label: "UW max 21:9", group: "Ultrawide" },
-  { size: "2048x640", label: "Super UW 32:9", group: "Ultrawide" },
+  { size: "1792x768", label: "Ultrawide 21:9", group: "Monitor" },
+  { size: "2048x576", label: "49\" UW 32:9", group: "Monitor" },
 ];
 
 function sizePresetLabel(current) {
@@ -2477,15 +2477,44 @@ function MediaDownload({ src, item, className, onError }) {
     </button>
   );
 }
-const IconSizeAspect = ({ size }) => {
-  const s = String(size || "1024x1024");
-  const [w, h] = s.split("x").map(Number);
-  const landscape = w > h;
-  const portrait = h > w;
-  const box = landscape ? [4, 7, 16, 10] : portrait ? [7, 3, 10, 18] : [5, 5, 14, 14];
+const IconSizeAspect = ({ size, preview = false }) => {
+  const [w, h] = String(size || "1024x1024").split("x").map(Number);
+  const fw = preview ? 36 : 24;
+  const fh = preview ? 16 : 24;
+  const pad = preview ? 1.2 : 3;
+  const maxW = fw - pad * 2;
+  const maxH = fh - pad * 2;
+  const r = w > 0 && h > 0 ? w / h : 1;
+  let rw;
+  let rh;
+  if (r >= maxW / maxH) {
+    rw = maxW;
+    rh = Math.max(2.5, maxW / r);
+  } else {
+    rh = maxH;
+    rw = Math.max(2.5, maxH * r);
+  }
+  const x = (fw - rw) / 2;
+  const y = (fh - rh) / 2;
+  if (preview) {
+    return (
+      <svg
+        viewBox={`0 0 ${fw} ${fh}`}
+        width={36}
+        height={16}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect x={x} y={y} width={rw} height={rh} rx="1.2" />
+      </svg>
+    );
+  }
   return (
     <Svg>
-      <rect x={box[0]} y={box[1]} width={box[2]} height={box[3]} rx="1.5" />
+      <rect x={x} y={y} width={rw} height={rh} rx="1.5" />
     </Svg>
   );
 };
@@ -4225,7 +4254,12 @@ function CompactMenu({
                       {opt.icon}
                     </span>
                   ) : null}
-                  <span className="chrome-menu-opt-label">{opt.label}</span>
+                  <span className="chrome-menu-opt-copy">
+                    <span className="chrome-menu-opt-label">{opt.label}</span>
+                    {opt.detail ? (
+                      <span className="chrome-menu-opt-res">{opt.detail}</span>
+                    ) : null}
+                  </span>
                 </button>
               </li>,
             );
@@ -12449,11 +12483,12 @@ export default function App() {
                   value={String(genMeta.size || "1024x1024").trim()}
                   options={SIZE_PRESETS.map((p) => ({
                     id: p.size,
-                    label: `${p.label} ${p.size}`,
+                    label: p.label,
+                    detail: p.size,
                     group: p.group,
-                    icon: <IconSizeAspect size={p.size} />,
+                    icon: <IconSizeAspect size={p.size} preview />,
                   }))}
-                  menuNote="Max 2048px a side. FHD and ultrawide take longer."
+                  menuNote={'49" Samsung is 32:9. Native 5120×1440 is over the 2048 cap, so 2048×576.'}
                   onChange={(id) => {
                     patchGenMeta({ size: id });
                     void flushGenMeta();
