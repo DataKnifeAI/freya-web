@@ -2482,6 +2482,22 @@ const IconGenerate = () => (
     <path d="m10 9 6 3-6 3z" />
   </Svg>
 );
+const IconDice = () => (
+  <Svg>
+    <rect x="4" y="4" width="16" height="16" rx="3" />
+    <circle cx="9" cy="9" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="9" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="9" cy="15" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="15" r="1.2" fill="currentColor" stroke="none" />
+  </Svg>
+);
+const IconSpark = () => (
+  <Svg>
+    <path d="M12 3.5 13.6 9 19 10.5 13.6 12 12 17.5 10.4 12 5 10.5 10.4 9z" />
+    <path d="M18 4.5v3M19.5 6h-3" />
+  </Svg>
+);
 const IconX = () => (
   <Svg>
     <path d="M6 6l12 12M18 6 6 18" />
@@ -13421,28 +13437,39 @@ export default function App() {
             </div>
           )}
           <div className="prompt-estimate workspace-estimate" aria-live="polite">
-            <span className={`prompt-estimate-level is-${promptGuess.level}`}>
-              {promptGuess.level}
-            </span>
+            <div
+              className={`prompt-gauge is-${promptGuess.level}`}
+              role="img"
+              aria-label={`Prompt estimate ${promptGuess.level}`}
+            >
+              <div className="prompt-gauge-track">
+                <span>Low</span>
+                <span>Normal</span>
+                <span>High</span>
+                <i className="prompt-gauge-needle" aria-hidden="true" />
+              </div>
+            </div>
             <p className="prompt-estimate-advice">{promptGuess.advice}</p>
             <div className="prompt-estimate-actions">
               <button
                 type="button"
-                className="ghost"
+                className="ghost icon-btn estimate-action"
                 disabled={busy}
-                title="Random community LoRA plus a camera/tag"
+                title="Randomize — random community LoRA plus a camera/tag"
+                aria-label="Randomize"
                 onClick={() => void runRandomizePrompt()}
               >
-                Randomize
+                <IconDice />
               </button>
               <button
                 type="button"
-                className="ghost"
+                className="ghost icon-btn estimate-action"
                 disabled={busy}
-                title="Search community LoRAs close to this prompt"
+                title="Inspire — community LoRAs close to this prompt"
+                aria-label="Inspire"
                 onClick={() => void runInspirePrompt()}
               >
-                Inspire
+                <IconSpark />
               </button>
             </div>
           </div>
