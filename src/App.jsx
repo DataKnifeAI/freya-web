@@ -10531,11 +10531,15 @@ export default function App() {
     prompt,
   });
 
+  const prevWorkspaceQuestionCount = useRef(0);
   useEffect(() => {
-    if (!workspaceQuestions.length) return;
+    const n = workspaceQuestions.length;
+    const opened = n > 0 && prevWorkspaceQuestionCount.current === 0;
+    prevWorkspaceQuestionCount.current = n;
+    if (!opened || automationMode !== "plan") return;
     setTab("agent");
     setAgentFocus("suggestions");
-  }, [workspaceQuestions.length]);
+  }, [workspaceQuestions.length, automationMode]);
 
   const conversation = session.messages || [];
 
