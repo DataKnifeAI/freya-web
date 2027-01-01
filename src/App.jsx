@@ -2364,6 +2364,12 @@ const IconChevron = () => (
     <path d="m6 9 6 6 6-6" />
   </Svg>
 );
+const IconUnload = () => (
+  <Svg>
+    <path d="M4 14v4h16v-4" />
+    <path d="M12 4v10M8 10l4 4 4-4" />
+  </Svg>
+);
 const IconTrash = () => (
   <Svg>
     <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
@@ -7014,6 +7020,21 @@ export default function App() {
     const id = setInterval(refreshWorkerStats, ms);
     return () => clearInterval(id);
   }, [tab, mock, studioToken, authStatus?.authRequired]);
+
+  const workerUnload = async () => {
+    setWorkerCtlBusy(true);
+    setError("");
+    setSavedMsg("");
+    try {
+      await api("/v1/worker/unload", { method: "POST", body: "{}" });
+      await refreshWorkerStats();
+      setSavedMsg("Unloaded weights from VRAM");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setWorkerCtlBusy(false);
+    }
+  };
 
   const workerControl = async (action) => {
     if (!["start", "stop"].includes(action)) return;
@@ -13998,6 +14019,8 @@ export default function App() {
                             ? ` (${workerStats.modelLoaded.baseModel})`
                             : ""}
                           {activeBaseEngineHint(workerStats.modelLoaded, workerStats)}
+                          {workerStats.modelLoaded.loadedInVram ? " · in VRAM" : " · disk only"}
+                          {workerStats.modelLoaded.keepLoaded ? " · keep loaded" : ""}
                         </p>
                       )}
                       {(() => {
@@ -14017,8 +14040,19 @@ export default function App() {
                   onSaved={(msg) => setSavedMsg(msg)}
                   onError={(msg) => setError(msg)}
                 />
-                {workerLocalCtlAvailable(workerStats?.runtime) ? (
                 <div className="worker-controls">
+                  <button
+                    type="button"
+                    className="ghost icon-btn"
+                    disabled={busy || workerCtlBusy || mock || !workerStats?.reachable}
+                    onClick={() => void workerUnload()}
+                    title="Unload weights from VRAM"
+                    aria-label="Unload weights from VRAM"
+                  >
+                    <IconUnload />
+                  </button>
+                {workerLocalCtlAvailable(workerStats?.runtime) ? (
+                  <>
                   <button
                     type="button"
                     className="ghost"
@@ -14037,13 +14071,14 @@ export default function App() {
                   >
                     ■ Stop
                   </button>
-                </div>
+                  </>
                 ) : (
                 <p className="hint">
                   Start/Stop are for a worker on this API host. External GPU
                   workers are rolled by the host updater, not Studio.
                 </p>
                 )}
+                </div>
               </div>
 
               <details className="settings-advanced">
