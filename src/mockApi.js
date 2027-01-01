@@ -3956,7 +3956,7 @@ export async function mockApi(path, opts = {}) {
   if (p === "/v1/tags/map" && method === "POST") {
     const body = parseBody(opts);
     const text = String(body.text || "").trim();
-    return { prompt: text };
+    return { prompt: text, mapped: false };
   }
 
   if (p === "/v1/civitai/images" && method === "GET") {
