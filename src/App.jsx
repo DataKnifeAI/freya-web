@@ -9344,7 +9344,7 @@ export default function App() {
 
   const sessionAdultHint = sessionHasAdultHint([
     prompt,
-    ...((session.messages || []).map((m) => m.content)),
+    ...((session.messages || []).filter((m) => m.role === "user").map((m) => m.content)),
   ]);
   const adultSuggest = allowAdultSuggest({
     allowNsfw: allowNsfwLocal,
@@ -9358,7 +9358,7 @@ export default function App() {
     params.set("limit", "20");
     params.set("types", "LORA");
     const data = await api(`/v1/civitai/search?${params}`);
-    return (data.items || []).filter((item) => {
+    return (data?.items || []).filter((item) => {
       if (!isPinnableAsset(item) || isCheckpointAsset(item)) return false;
       if (adultSuggest) return true;
       return !sessionHasAdultHint([item.name, item.description, item.tags?.join?.(" ")]);
@@ -9374,7 +9374,7 @@ export default function App() {
     else return [];
     q.set("limit", "20");
     const data = await api(`/v1/civitai/images?${q}`);
-    return data.items || [];
+    return data?.items || [];
   };
 
   const mapPromptThroughMatrix = async (text) => {

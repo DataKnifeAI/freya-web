@@ -134,7 +134,7 @@ export function pickCommunityImage(images, { mode, prompt, adultOk } = {}) {
     const ranked = list
       .map((img) => ({ img, s: overlapScore(prompt, img.prompt) }))
       .sort((a, b) => b.s - a.s);
-    return ranked[0].img;
+    return ranked[0].s > 0 ? ranked[0].img : null;
   }
   return pickRandom(list);
 }

@@ -78,7 +78,16 @@ describe("pickCommunityImage", () => {
       prompt: "nude",
       adultOk: false,
     });
-    assert.ok(!hit || hit.id !== 3);
+    assert.equal(hit, null);
+  });
+
+  it("inspire returns null when nothing overlaps", () => {
+    const hit = pickCommunityImage(images, {
+      mode: "inspire",
+      prompt: "spaceship",
+      adultOk: false,
+    });
+    assert.equal(hit, null);
   });
 });
 
