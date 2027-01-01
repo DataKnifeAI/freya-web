@@ -16,7 +16,8 @@ describe("estimatePrompt", () => {
     const e = estimatePrompt("a person");
     assert.equal(e.level, "low");
     assert.equal(e.label, GAUGE_LABELS.low);
-    assert.match(e.advice, /guess/i);
+    assert.match(e.advice, /count/i);
+    assert.match(e.advice, /camera/i);
   });
 
   it("balanced when count and camera are present", () => {
@@ -38,7 +39,7 @@ describe("estimatePrompt", () => {
       negative: "smile",
     });
     assert.equal(e.level, "high");
-    assert.match(e.advice, /positive and negative/i);
+    assert.match(e.advice, /\+|−|-/);
   });
 
   it("too high when girl and boy counts fight", () => {
