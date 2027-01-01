@@ -69,6 +69,12 @@ describe("estimatePrompt", () => {
     assert.equal(e.level, "balanced");
   });
 
+  it("English comma list without articles is not tag mode", () => {
+    const line = "woman standing, smiling";
+    assert.equal(looksLikeTagPrompt(line), false);
+    assert.equal(looksLikeTagPrompt("1girl, solo, cafe, smile"), true);
+  });
+
   it("draw-a sentence is natural language, not tags", () => {
     const e = estimatePrompt("Draw a knight in armor on a cliff at sunset, full body");
     assert.equal(e.level, "balanced");

@@ -62,8 +62,9 @@ export function looksLikeTagPrompt(text) {
   }
   const allShort = parts.every((p) => p.split(/\s+/).filter(Boolean).length <= 3);
   if (!allShort) return false;
+  if (COUNT.test(raw)) return true;
   const englishClause = parts.some(
-    (p) => /^(?:a|an|the)\b/i.test(p) && (POSE_NL.test(p) || PLACE_NL.test(p) || WHO_NL.test(p)),
+    (p) => !COUNT.test(p) && WHO_NL.test(p) && (POSE_NL.test(p) || PLACE_NL.test(p)),
   );
   if (englishClause) return false;
   return true;
