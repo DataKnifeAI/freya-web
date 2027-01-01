@@ -747,23 +747,9 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 }
 .composer-divider { flex: none; width: 1px; height: 20px; background: var(--chrome-line); }
 
-/* Cloud | Local generation path */
-.backend-switch {
-  flex: none; display: inline-flex; align-items: stretch; height: 26px;
-  border: 1px solid var(--chrome-line); border-radius: 2px; overflow: hidden;
-}
-.backend-switch-btn {
-  margin: 0; padding: 0 0.42rem; border: 0; border-radius: 0; background: transparent;
-  color: var(--chrome-faint); font-size: 0.7rem; font-weight: 600; cursor: pointer;
-  line-height: 1;
-}
-.backend-switch-btn + .backend-switch-btn { border-left: 1px solid var(--chrome-line); }
-.backend-switch-btn:hover:not(:disabled) { color: var(--chrome-text); background: var(--chrome-field); }
-.backend-switch-btn.is-active {
-  color: var(--chrome-text); background: var(--celadon-tint);
-}
-.backend-switch-btn:disabled {
-  opacity: 0.45; cursor: not-allowed;
+.backend-toggle.is-local {
+  border-color: var(--apricot-line);
+  color: var(--mist-light);
 }
 
 /* Composer option triggers + popovers */
@@ -2543,11 +2529,6 @@ button.help-q:hover,
   .shell.is-phone .composer-primary-cluster .chrome-chip {
     height: 44px;
     min-height: 44px;
-  }
-  .shell.is-phone .backend-switch-btn {
-    min-height: 40px;
-    padding: 0.35rem 0.7rem;
-    font-size: 0.78rem;
   }
   .shell.is-phone .phone-workspace-gate {
     margin: 0;

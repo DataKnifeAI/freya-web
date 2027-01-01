@@ -2450,6 +2450,17 @@ function MediaDownload({ src, item, className, onError }) {
     </button>
   );
 }
+const IconCloud = () => (
+  <Svg>
+    <path d="M7 17h9a4 4 0 0 0 0-8 5.2 5.2 0 0 0-9.8 1.6A3.4 3.4 0 0 0 7 17z" />
+  </Svg>
+);
+const IconLocalGpu = () => (
+  <Svg>
+    <rect x="3" y="6" width="18" height="12" rx="2" />
+    <path d="M7 12h.01M12 12h.01M17 12h.01M8 18v1M16 18v1" />
+  </Svg>
+);
 const IconSessions = () => (
   <Svg>
     <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -12357,43 +12368,49 @@ export default function App() {
                     {sidebarOpen ? "Hide sessions" : "Show sessions"}
                   </span>
                 </button>
-              </div>
-              <div className="chrome-strip" role="toolbar" aria-label="Generation backend">
-                <div
-                  className="backend-switch"
-                  role="group"
-                  aria-label="Generation backend"
+                <button
+                  type="button"
+                  className={chatClearConfirmUi(confirmClearChat).className}
+                  title={chatClearConfirmUi(confirmClearChat).label}
+                  aria-label={chatClearConfirmUi(confirmClearChat).label}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType !== "touch") setConfirmClearChat(false);
+                  }}
+                  onClick={() => {
+                    if (confirmClearChat) clearConversation();
+                    else setConfirmClearChat(true);
+                  }}
                 >
-                  <button
-                    type="button"
-                    className={`backend-switch-btn${generateBackend === "cloud" ? " is-active" : ""}`}
-                    aria-pressed={generateBackend === "cloud"}
-                    onClick={() => changeGenerateBackend("cloud")}
-                    title="OpenRouter cloud generate"
-                  >
-                    Cloud
-                  </button>
-                  <button
-                    type="button"
-                    className={`backend-switch-btn${generateBackend === "local" ? " is-active" : ""}`}
-                    aria-pressed={generateBackend === "local"}
-                    disabled={!localBackendOk}
-                    onClick={() => changeGenerateBackend("local")}
-                    title={
-                      localBackendOk
-                        ? "Local GPU worker generate"
-                        : localBackendReason || "Local worker unavailable"
-                    }
-                  >
-                    Local
-                  </button>
-                </div>
+                  {confirmClearChat ? <IconCheck /> : <IconTrash />}
+                  <span className="sr-only">{chatClearConfirmUi(confirmClearChat).label}</span>
+                </button>
               </div>
               <div
                 className="composer-primary-cluster"
                 role="group"
                 aria-label="Models, cost, suggest, send, and run session"
               >
+                <button
+                  type="button"
+                  className={`ghost icon-btn backend-toggle${generateBackend === "local" ? " is-local" : ""}`}
+                  aria-pressed={generateBackend === "local"}
+                  aria-label={generateBackend === "local" ? "Local generate" : "Cloud generate"}
+                  title={
+                    generateBackend === "local"
+                      ? "Local GPU — click for Cloud"
+                      : localBackendOk
+                        ? "Cloud — click for Local GPU"
+                        : localBackendReason || "Cloud — Local worker unavailable"
+                  }
+                  onClick={() =>
+                    changeGenerateBackend(generateBackend === "local" ? "cloud" : "local")
+                  }
+                >
+                  {generateBackend === "local" ? <IconLocalGpu /> : <IconCloud />}
+                  <span className="sr-only">
+                    {generateBackend === "local" ? "Local" : "Cloud"}
+                  </span>
+                </button>
                 <GroupedChromeMenu
                   className="composer-model-menu"
                   label="Agent, router & mode"
@@ -12583,22 +12600,6 @@ export default function App() {
                   <span className="sr-only">
                     Prompt format: {PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"}
                   </span>
-                </button>
-                <button
-                  type="button"
-                  className={chatClearConfirmUi(confirmClearChat).className}
-                  title={chatClearConfirmUi(confirmClearChat).label}
-                  aria-label={chatClearConfirmUi(confirmClearChat).label}
-                  onPointerLeave={(e) => {
-                    if (e.pointerType !== "touch") setConfirmClearChat(false);
-                  }}
-                  onClick={() => {
-                    if (confirmClearChat) clearConversation();
-                    else setConfirmClearChat(true);
-                  }}
-                >
-                  {confirmClearChat ? <IconCheck /> : <IconTrash />}
-                  <span className="sr-only">{chatClearConfirmUi(confirmClearChat).label}</span>
                 </button>
                 <button
                   type="button"
