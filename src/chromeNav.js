@@ -11,6 +11,7 @@ export const SETTINGS_SUBNAV = [
   "worker",
   "admin",
   "guidelines",
+  "prefs",
 ];
 
 export const SETTINGS_SUBNAV_LABELS = {
@@ -45,6 +46,7 @@ export const LEGACY_TOP_TO_SETTINGS = {
 const AGENT_FOCUS_REDIRECT = {
   favorites: "search",
   installed: "search",
+  civitai: "search",
   debug: "suggestions",
   downloads: "suggestions",
 };

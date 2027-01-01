@@ -43,12 +43,15 @@ describe("studio tabs", () => {
       "worker",
       "admin",
       "guidelines",
+      "prefs",
     ]);
   });
 
   it("hides Admin unless auth needs it", () => {
     assert.ok(!visibleSettingsSubs({ isAdmin: true, userAuthEnabled: false }).includes("admin"));
     assert.ok(visibleSettingsSubs({ isAdmin: true, userAuthEnabled: true }).includes("admin"));
+    assert.ok(visibleSettingsSubs({ isAdmin: true, userAuthEnabled: true }).includes("prefs"));
+    assert.ok(!visibleSettingsSubs({ isAdmin: false }).includes("prefs"));
     assert.ok(!visibleSettingsSubs({ isAdmin: false, userAuthEnabled: true }).includes("models"));
   });
 
@@ -83,6 +86,7 @@ describe("agent focus", () => {
     assert.equal(resolveAgentFocus("installed"), "search");
     assert.equal(resolveAgentFocus("debug"), "suggestions");
     assert.equal(resolveAgentFocus("downloads"), "suggestions");
+    assert.equal(resolveAgentFocus("civitai"), "search");
     assert.equal(resolveAgentFocus("gallery"), "gallery");
   });
 });
