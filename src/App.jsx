@@ -1280,7 +1280,20 @@ function draftIsReadyForGenerate(draft, messages) {
   return draftReadyForGenerate(draft, messages);
 }
 
-function generateActionForDraft(draft, promptFormat) {
+function applyMetaTagOverride(args, form) {
+  const next = { ...(args || {}) };
+  const neg = String(form?.negativePrompt || "").trim();
+  if (neg) next.negativePrompt = neg;
+  const pos = String(form?.positivePrompt || "").trim();
+  if (pos) {
+    next.prompt = pos;
+    next.promptFormat = "tags";
+    next.tagOverride = true;
+  }
+  return next;
+}
+
+function generateActionForDraft(draft, promptFormat, form) {
   const prompt = String(draft?.prompt || "").trim();
   if (!prompt) return null;
   const modality = String(draft?.modality || "picture").toLowerCase();
@@ -1290,13 +1303,16 @@ function generateActionForDraft(draft, promptFormat) {
   if (modality === "gif" || modality === "video") {
     return {
       type: "generate_video",
-      args: { prompt, modality },
+      args: applyMetaTagOverride({ prompt, modality }, form),
     };
   }
   if (modality === "series") {
     return { type: "run_session", args: { goal: prompt } };
   }
-  return { type: "generate_image", args: { prompt, batch: false, promptFormat: format } };
+  return {
+    type: "generate_image",
+    args: applyMetaTagOverride({ prompt, batch: false, promptFormat: format }, form),
+  };
 }
 
 const emptySession = () => ({
@@ -1346,6 +1362,7 @@ const BLANK_GEN_META = {
   steps: "",
   clipSkip: "",
   negativePrompt: "",
+  positivePrompt: "",
   seed: "",
   size: "",
   vae: "",
@@ -4477,6 +4494,7 @@ export default function App() {
     clipSkip: "",
     vae: "",
     negativePrompt: "",
+    positivePrompt: "",
     seed: "",
     size: "",
     quantity: 1,
@@ -5535,6 +5553,7 @@ export default function App() {
       steps: coerceOptionalNumber(s.steps),
       clipSkip: coerceOptionalNumber(s.clipSkip),
       negativePrompt: s.negativePrompt || "",
+      positivePrompt: s.positivePrompt || genMetaRef.current?.positivePrompt || "",
       seed: coerceOptionalNumber(s.seed),
       size: s.size || "",
       quantity: s.quantity || 1,
@@ -8220,7 +8239,7 @@ export default function App() {
         );
         const continueAction =
           !genTouched && draftIsReadyForGenerate(nextDraft, session?.messages)
-            ? generateActionForDraft(nextDraft, localPromptFormat)
+            ? generateActionForDraft(nextDraft, localPromptFormat, genMetaRef.current)
             : null;
         if (continueAction) {
           draftContinueRef.current = true;
@@ -8397,6 +8416,12 @@ export default function App() {
     if (form?.steps !== "" && form?.steps != null) body.steps = Number(form.steps);
     if (form?.clipSkip !== "" && form?.clipSkip != null) body.clipSkip = Number(form.clipSkip);
     if (form?.negativePrompt) body.negativePrompt = form.negativePrompt;
+    const pos = String(form?.positivePrompt || "").trim();
+    if (pos) {
+      body.prompt = pos;
+      body.promptFormat = "tags";
+      body.tagOverride = true;
+    }
     if (form?.seed !== "" && form?.seed != null) body.seed = Number(form.seed);
     if (form?.size) body.size = form.size;
     if (form?.quantity) body.quantity = Number(form.quantity) || 1;
@@ -10712,6 +10737,7 @@ export default function App() {
       vae,
       adetailer,
       negativePrompt: negative,
+      positivePrompt: promptWithTriggers || prompt,
       enhance: "off",
       source: "gallery",
       sourceLabel: "Community image",
@@ -12112,7 +12138,7 @@ export default function App() {
                           : "Generate from the ready draft"
                       }
                       onClick={() => {
-                        const action = generateActionForDraft(session.draft, localPromptFormat);
+                        const action = generateActionForDraft(session.draft, localPromptFormat, genMeta);
                         if (!action) return;
                         void submitChat(session.draft.prompt, {
                           confirm: true,
@@ -12997,8 +13023,24 @@ export default function App() {
                 onBlur={() => void flushGenMeta()}
               />
             </label>
+            <details className="gen-meta-advanced">
+            <summary>Advanced tags</summary>
+            <p className="hint">
+              Edit the built comma list. Empty positive uses chat. Put cancel tokens in
+              negative as-is (nipples), or no/remove/false in chat.
+            </p>
             <label className="gen-meta-wide">
-              Negative prompt
+              Positive tags
+              <textarea
+                rows={4}
+                placeholder="Leave empty to use chat"
+                value={genMeta.positivePrompt || ""}
+                onChange={(e) => patchGenMeta({ positivePrompt: e.target.value })}
+                onBlur={() => void flushGenMeta()}
+              />
+            </label>
+            <label className="gen-meta-wide">
+              Negative tags
               <textarea
                 rows={3}
                 value={genMeta.negativePrompt}
@@ -13006,7 +13048,8 @@ export default function App() {
                 onBlur={() => void flushGenMeta()}
               />
             </label>
-          </div>
+            </details>
+            </div>
           {(session.pinnedLoras || []).length > 0 && (
             <ul className="pin-list gen-meta-pins" aria-label="Pinned LoRA weights">
               {(session.pinnedLoras || []).map((l) => (
