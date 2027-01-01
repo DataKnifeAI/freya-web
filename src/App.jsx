@@ -2503,9 +2503,8 @@ const IconSpark = () => (
 );
 const IconJump = () => (
   <Svg>
-    <path d="M3 19h18" />
-    <path d="M5 15c3.2-9 10.8-9 14 0" />
-    <path d="M16.5 7.5 20 14l-7-.5" />
+    <path d="M4 11.2 20 4.5 12.8 20.5l-1.6-6.6z" />
+    <path d="M11.2 13.9 20 4.5" />
   </Svg>
 );
 const IconX = () => (
