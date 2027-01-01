@@ -909,6 +909,32 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   box-shadow: none;
 }
 .compose .prompt-estimate { margin: 0.1rem 0 0.15rem; }
+.search-query-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  margin: 0 0 0.55rem;
+  padding: 0.15rem 0 0.35rem;
+  background: var(--paper, var(--bg, transparent));
+}
+.search-query-bar input[type="search"] {
+  flex: 1 1 12rem;
+  min-width: 8rem;
+  min-height: 32px;
+  background: transparent;
+  border: 1px solid var(--line, var(--chrome-line));
+  color: var(--txt, var(--chrome-text));
+  padding: 0 0.55rem;
+  font: inherit;
+}
+.search-query-bar .icon-btn[aria-pressed="true"] {
+  border-color: var(--apricot);
+  color: var(--apricot);
+}
 .search-mark-filters { display: flex; gap: 0.2rem; margin: 0 0 0.45rem; }
 .search-mark-filters .icon-btn { width: 24px; height: 24px; font-size: 0.85rem; }
 .search-mark-filters .icon-btn[aria-pressed="true"] {
