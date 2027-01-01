@@ -788,9 +788,14 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .chrome-chip-caret svg { display: block; width: 9px; height: 9px; }
 .chrome-menu-list {
   position: absolute; bottom: calc(100% + 0.25rem); top: auto; left: 0; min-width: 10.5rem; max-width: min(20rem, 92vw);
-  max-height: min(50vh, 20rem); overflow-y: auto; margin: 0; padding: 0.18rem;
+  max-height: min(70vh, 28rem); overflow-y: auto; margin: 0; padding: 0.18rem;
   list-style: none; background: var(--menu-bg); color: var(--menu-text); border: 1px solid var(--menu-text); border-radius: 2px;
   box-shadow: var(--shadow); z-index: 60; animation: fade 120ms ease both; scrollbar-width: thin;
+}
+.chrome-menu-group {
+  margin: 0.15rem 0.08rem 0.02rem; padding: 0.22rem 0.4rem 0.08rem;
+  font-size: 0.62rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;
+  opacity: 0.55; pointer-events: none;
 }
 .chrome-strip .chrome-menu:last-child .chrome-menu-list { left: auto; right: 0; }
 .chrome-menu-list button {

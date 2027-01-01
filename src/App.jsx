@@ -1386,10 +1386,18 @@ const BLANK_GEN_META = {
 };
 
 const SIZE_PRESETS = [
-  { size: "1024x1024", label: "Square" },
-  { size: "832x1216", label: "Portrait" },
-  { size: "1216x832", label: "Landscape" },
-  { size: "768x1344", label: "Phone" },
+  { size: "1024x1024", label: "Square 1:1", group: "Default" },
+  { size: "832x1216", label: "Portrait 2:3", group: "Form factor" },
+  { size: "1216x832", label: "Landscape 3:2", group: "Form factor" },
+  { size: "768x1344", label: "Phone 9:16", group: "Form factor" },
+  { size: "1344x768", label: "Wide 16:9", group: "Form factor" },
+  { size: "896x1152", label: "Tablet 3:4", group: "Form factor" },
+  { size: "1152x896", label: "Tablet 4:3", group: "Form factor" },
+  { size: "1536x864", label: "HD 16:9", group: "Monitor" },
+  { size: "1920x1088", label: "FHD 16:9", group: "Monitor" },
+  { size: "1792x768", label: "Ultrawide 21:9", group: "Ultrawide" },
+  { size: "2048x896", label: "UW max 21:9", group: "Ultrawide" },
+  { size: "2048x640", label: "Super UW 32:9", group: "Ultrawide" },
 ];
 
 function sizePresetLabel(current) {
@@ -4191,27 +4199,38 @@ function CompactMenu({
       </button>
       {open && (
         <ul className="chrome-menu-list" role="listbox">
-          {options.map((opt) => (
-            <li key={opt.id}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={opt.id === value}
-                className={opt.id === value ? "active" : ""}
-                onClick={() => {
-                  onChange(opt.id);
-                  onOpen(false);
-                }}
-              >
-                {opt.icon ? (
-                  <span className="chrome-menu-opt-icon" aria-hidden="true">
-                    {opt.icon}
-                  </span>
-                ) : null}
-                <span className="chrome-menu-opt-label">{opt.label}</span>
-              </button>
-            </li>
-          ))}
+          {options.flatMap((opt, i) => {
+            const items = [];
+            if (opt.group && opt.group !== options[i - 1]?.group) {
+              items.push(
+                <li key={`g-${opt.group}`} className="chrome-menu-group" role="presentation">
+                  {opt.group}
+                </li>,
+              );
+            }
+            items.push(
+              <li key={opt.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={opt.id === value}
+                  className={opt.id === value ? "active" : ""}
+                  onClick={() => {
+                    onChange(opt.id);
+                    onOpen(false);
+                  }}
+                >
+                  {opt.icon ? (
+                    <span className="chrome-menu-opt-icon" aria-hidden="true">
+                      {opt.icon}
+                    </span>
+                  ) : null}
+                  <span className="chrome-menu-opt-label">{opt.label}</span>
+                </button>
+              </li>,
+            );
+            return items;
+          })}
           {menuNote ? (
             <li className="chrome-menu-note" role="note">
               {menuNote}
@@ -12431,8 +12450,10 @@ export default function App() {
                   options={SIZE_PRESETS.map((p) => ({
                     id: p.size,
                     label: `${p.label} ${p.size}`,
+                    group: p.group,
                     icon: <IconSizeAspect size={p.size} />,
                   }))}
+                  menuNote="Max 2048px a side. FHD and ultrawide take longer."
                   onChange={(id) => {
                     patchGenMeta({ size: id });
                     void flushGenMeta();
