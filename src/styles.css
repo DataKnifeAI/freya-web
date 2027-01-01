@@ -653,8 +653,31 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .compose-status { font-size: 0.72rem; line-height: 1.35; }
 
 /* Single-line control row: Sessions · Cloud|Local …… [ Agent · Gen · $ · Suggest · ↑ · Run ] */
+.compose-shot {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  margin: 0.35rem 0 0.15rem;
+}
+.compose-qty {
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 .composer-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem; min-width: 0; }
 .compose-actions { flex: none; display: flex; flex-wrap: nowrap; gap: 0.25rem; align-items: center; }
+.compose-actions .chrome-chip-icon-only.icon-btn {
+  width: auto;
+  min-width: 30px;
+  padding: 0 0.32rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.compose-size-ratio {
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
 .icon-btn {
   width: 30px; height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center;
   padding: 0; line-height: 1;
@@ -747,23 +770,9 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 }
 .composer-divider { flex: none; width: 1px; height: 20px; background: var(--chrome-line); }
 
-/* Cloud | Local generation path */
-.backend-switch {
-  flex: none; display: inline-flex; align-items: stretch; height: 26px;
-  border: 1px solid var(--chrome-line); border-radius: 2px; overflow: hidden;
-}
-.backend-switch-btn {
-  margin: 0; padding: 0 0.42rem; border: 0; border-radius: 0; background: transparent;
-  color: var(--chrome-faint); font-size: 0.7rem; font-weight: 600; cursor: pointer;
-  line-height: 1;
-}
-.backend-switch-btn + .backend-switch-btn { border-left: 1px solid var(--chrome-line); }
-.backend-switch-btn:hover:not(:disabled) { color: var(--chrome-text); background: var(--chrome-field); }
-.backend-switch-btn.is-active {
-  color: var(--chrome-text); background: var(--celadon-tint);
-}
-.backend-switch-btn:disabled {
-  opacity: 0.45; cursor: not-allowed;
+.backend-toggle.is-local {
+  border-color: var(--apricot-line);
+  color: var(--mist-light);
 }
 
 /* Composer option triggers + popovers */
@@ -791,9 +800,14 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .chrome-chip-caret svg { display: block; width: 9px; height: 9px; }
 .chrome-menu-list {
   position: absolute; bottom: calc(100% + 0.25rem); top: auto; left: 0; min-width: 10.5rem; max-width: min(20rem, 92vw);
-  max-height: min(50vh, 20rem); overflow-y: auto; margin: 0; padding: 0.18rem;
+  max-height: min(70vh, 28rem); overflow-y: auto; margin: 0; padding: 0.18rem;
   list-style: none; background: var(--menu-bg); color: var(--menu-text); border: 1px solid var(--menu-text); border-radius: 2px;
   box-shadow: var(--shadow); z-index: 60; animation: fade 120ms ease both; scrollbar-width: thin;
+}
+.chrome-menu-group {
+  margin: 0.15rem 0.08rem 0.02rem; padding: 0.22rem 0.4rem 0.08rem;
+  font-size: 0.62rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;
+  opacity: 0.55; pointer-events: none;
 }
 .chrome-strip .chrome-menu:last-child .chrome-menu-list { left: auto; right: 0; }
 .chrome-menu-list button {
@@ -802,10 +816,26 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   display: inline-flex; align-items: center; gap: 0.35rem;
 }
 .chrome-menu-list button:hover { background: var(--celadon-tint-strong); transform: none; }
-.chrome-menu-list button.active { background: var(--menu-active-bg); color: var(--menu-active-text); }
+.chrome-menu-list button.active {
+  background: var(--celadon-tint-strong);
+  color: var(--menu-active-text);
+  box-shadow: inset 0 0 0 1px var(--apricot-line, var(--menu-text));
+}
+.chrome-menu-opt-check {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  opacity: 0.9;
+}
+.chrome-menu-opt-check svg { display: block; width: 12px; height: 12px; }
 .chrome-menu-opt-icon { flex: none; display: inline-flex; opacity: 0.8; }
 .chrome-menu-opt-icon svg { display: block; width: 12px; height: 12px; }
+.compose-actions .chrome-menu-opt-icon svg { width: 36px; height: 16px; }
+.chrome-menu-opt-copy { min-width: 0; display: flex; flex-direction: column; gap: 0.05rem; }
 .chrome-menu-opt-label { min-width: 0; }
+.chrome-menu-opt-res {
+  font-size: 0.62rem; opacity: 0.55; font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
+}
 .chrome-menu-note {
   margin: 0.15rem 0.1rem 0.05rem; padding: 0.28rem 0.4rem;
   font-size: 0.66rem; line-height: 1.3; opacity: 0.72; color: var(--menu-text);
@@ -970,6 +1000,9 @@ button.linkish:hover { text-decoration-color: var(--ember); }
   padding-top: 0.75rem; padding-bottom: 0.45rem; border-bottom: 1px solid var(--line-strong); margin-bottom: 0.4rem;
 }
 .timeline-head h2 { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.chat-view-toggle { display: flex; gap: 0.2rem; margin-left: 0.4rem; }
+.chat-view-toggle button { padding: 0.12rem 0.45rem; font-size: 0.68rem; }
+.timeline.is-simple .t-bubble { font-size: 0.92rem; }
 .timeline-count { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.55; }
 .session-clear { margin-left: auto; padding: 0.18rem 0.5rem; font-size: 0.68rem; }
 .timeline-empty { margin: 0.4rem 0; font-size: 0.84rem; line-height: 1.5; opacity: 0.65; font-style: italic; }
@@ -1819,6 +1852,39 @@ a.civitai-open-link.civitai-link-sfw:hover {
   letter-spacing: 0.02em;
 }
 .gen-meta-wide { grid-column: 1 / -1; }
+.gen-meta-advanced { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 0.55rem; }
+.workspace-last {
+  display: grid;
+  grid-template-columns: 48px 1fr auto;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--line);
+}
+.workspace-last .t-thumb { width: 48px; height: 64px; overflow: hidden; }
+.workspace-last-prompt {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  max-height: 3.2em;
+  overflow: hidden;
+}
+.workspace-last-actions { display: flex; gap: 0.2rem; }
+.debug-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.debug-log li { padding: 0.25rem 0; border-bottom: 1px solid var(--line-soft); }
+.debug-log-error, .debug-log-failed { color: var(--err-on-chrome); }
+.debug-log-route { opacity: 0.75; }
+.panel.gen-meta { display: flex; flex-direction: column; min-height: 0; }
+.gen-meta-advanced summary { cursor: pointer; font-size: 0.8rem; letter-spacing: 0.02em; }
 .gen-meta textarea { min-height: 4.5rem; resize: vertical; }
 
 /* Gallery / salon — warm bone mats in both themes */
@@ -2507,11 +2573,6 @@ button.help-q:hover,
   .shell.is-phone .composer-primary-cluster .chrome-chip {
     height: 44px;
     min-height: 44px;
-  }
-  .shell.is-phone .backend-switch-btn {
-    min-height: 40px;
-    padding: 0.35rem 0.7rem;
-    font-size: 0.78rem;
   }
   .shell.is-phone .phone-workspace-gate {
     margin: 0;

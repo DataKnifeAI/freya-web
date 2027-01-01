@@ -14,6 +14,7 @@ import {
   partitionAssistantReply,
   recoverLeakedInterview,
   routeLineForMessage,
+  simplifyAssistantBody,
 } from "./mockApi.js";
 import {
   applyPendingFavoriteRemovals,
@@ -42,7 +43,13 @@ import {
   withForkSuggestion,
 } from "./sessionFork.js";
 import { visibleSessionSetItems } from "./gallerySessionSet.js";
-import { galleryDeleteConfirmUi, galleryDeleteIdAfterPointerLeave, isGalleryGoneError, sessionActionConfirmUi } from "./galleryDeleteConfirm.js";
+import {
+  galleryDeleteConfirmUi,
+  galleryDeleteIdAfterPointerLeave,
+  isGalleryGoneError,
+  sessionActionConfirmUi,
+  chatClearConfirmUi,
+} from "./galleryDeleteConfirm.js";
 import {
   CIVITAI_SEARCH_LIMIT_DEFAULT,
   CIVITAI_SEARCH_LIMIT_KEY,
@@ -1280,7 +1287,20 @@ function draftIsReadyForGenerate(draft, messages) {
   return draftReadyForGenerate(draft, messages);
 }
 
-function generateActionForDraft(draft, promptFormat) {
+function applyMetaTagOverride(args, form) {
+  const next = { ...(args || {}) };
+  const neg = String(form?.negativePrompt || "").trim();
+  if (neg) next.negativePrompt = neg;
+  const pos = String(form?.positivePrompt || "").trim();
+  if (pos) {
+    next.prompt = pos;
+    next.promptFormat = "tags";
+    next.tagOverride = true;
+  }
+  return next;
+}
+
+function generateActionForDraft(draft, promptFormat, form) {
   const prompt = String(draft?.prompt || "").trim();
   if (!prompt) return null;
   const modality = String(draft?.modality || "picture").toLowerCase();
@@ -1290,13 +1310,16 @@ function generateActionForDraft(draft, promptFormat) {
   if (modality === "gif" || modality === "video") {
     return {
       type: "generate_video",
-      args: { prompt, modality },
+      args: applyMetaTagOverride({ prompt, modality }, form),
     };
   }
   if (modality === "series") {
     return { type: "run_session", args: { goal: prompt } };
   }
-  return { type: "generate_image", args: { prompt, batch: false, promptFormat: format } };
+  return {
+    type: "generate_image",
+    args: applyMetaTagOverride({ prompt, batch: false, promptFormat: format }, form),
+  };
 }
 
 const emptySession = () => ({
@@ -1346,6 +1369,7 @@ const BLANK_GEN_META = {
   steps: "",
   clipSkip: "",
   negativePrompt: "",
+  positivePrompt: "",
   seed: "",
   size: "",
   vae: "",
@@ -1360,6 +1384,49 @@ const BLANK_GEN_META = {
   clipSkipApplied: null,
   enhance: "",
 };
+
+const SIZE_PRESETS = [
+  { size: "1024x1024", label: "Square", ratio: "1:1", group: "Default" },
+  { size: "832x1216", label: "Portrait", ratio: "2:3", group: "Common" },
+  { size: "1216x832", label: "Landscape", ratio: "3:2", group: "Common" },
+  { size: "1344x768", label: "Widescreen", ratio: "16:9", group: "Common" },
+  { size: "768x1344", label: "Phone", ratio: "9:16", group: "Mobile" },
+  { size: "768x1664", label: "Tall phone", ratio: "19.5:9", group: "Mobile" },
+  { size: "896x1152", label: "Tablet", ratio: "3:4", group: "Mobile" },
+  { size: "1152x896", label: "Tablet landscape", ratio: "4:3", group: "Mobile" },
+  { size: "960x1536", label: "Tall tablet", ratio: "10:16", group: "Mobile" },
+  { size: "1536x960", label: "Tablet wide", ratio: "16:10", group: "Mobile" },
+  { size: "1536x864", label: "HD", ratio: "16:9", group: "Monitor" },
+  { size: "1920x1088", label: "FHD", ratio: "16:9", group: "Monitor" },
+  { size: "1792x768", label: "Ultrawide", ratio: "21:9", group: "Monitor" },
+  { size: "2048x576", label: '49" UW', ratio: "32:9", group: "Monitor" },
+];
+
+function sizePresetLabel(current) {
+  const cur = String(current || "").trim();
+  return SIZE_PRESETS.find((p) => p.size === cur)?.label || (cur || "Size");
+}
+
+function gcd(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x || 1;
+}
+
+function sizeRatioLabel(current) {
+  const cur = String(current || "1024x1024").trim();
+  const preset = SIZE_PRESETS.find((p) => p.size === cur);
+  if (preset?.ratio) return preset.ratio;
+  const [w, h] = cur.split("x").map(Number);
+  if (!w || !h) return "1:1";
+  const g = gcd(w, h);
+  return `${w / g}:${h / g}`;
+}
 
 /** Recover draft scene / lastArtifact from turns when persistence stripped draft. */
 function hydrateDraftFromTurns(draft, turns, goal) {
@@ -2376,9 +2443,33 @@ const IconTrash = () => (
     <path d="M10 11v6M14 11v6" />
   </Svg>
 );
+const IconEraser = () => (
+  <Svg>
+    <path d="M4 16 13 7l4 4-9 9H4z" />
+    <path d="M12 8l4 4" />
+    <path d="M4 21h16" />
+  </Svg>
+);
 const IconCheck = () => (
   <Svg>
     <path d="M5 12.5 10 17.5 19 7" />
+  </Svg>
+);
+const IconRefine = () => (
+  <Svg>
+    <path d="M4 12a8 8 0 0 1 13.3-6M20 12a8 8 0 0 1-13.3 6" />
+    <path d="M17 3v5h-5M7 21v-5h5" />
+  </Svg>
+);
+const IconGenerate = () => (
+  <Svg>
+    <rect x="3.5" y="5" width="17" height="14" rx="2" />
+    <path d="m10 9 6 3-6 3z" />
+  </Svg>
+);
+const IconX = () => (
+  <Svg>
+    <path d="M6 6l12 12M18 6 6 18" />
   </Svg>
 );
 const IconArchive = () => (
@@ -2415,6 +2506,58 @@ function MediaDownload({ src, item, className, onError }) {
     </button>
   );
 }
+const IconSizeAspect = ({ size, preview = false }) => {
+  const [w, h] = String(size || "1024x1024").split("x").map(Number);
+  const fw = preview ? 36 : 24;
+  const fh = preview ? 16 : 24;
+  const pad = preview ? 1.2 : 3;
+  const maxW = fw - pad * 2;
+  const maxH = fh - pad * 2;
+  const r = w > 0 && h > 0 ? w / h : 1;
+  let rw;
+  let rh;
+  if (r >= maxW / maxH) {
+    rw = maxW;
+    rh = Math.max(2.5, maxW / r);
+  } else {
+    rh = maxH;
+    rw = Math.max(2.5, maxH * r);
+  }
+  const x = (fw - rw) / 2;
+  const y = (fh - rh) / 2;
+  if (preview) {
+    return (
+      <svg
+        viewBox={`0 0 ${fw} ${fh}`}
+        width={36}
+        height={16}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect x={x} y={y} width={rw} height={rh} rx="1.2" />
+      </svg>
+    );
+  }
+  return (
+    <Svg>
+      <rect x={x} y={y} width={rw} height={rh} rx="1.5" />
+    </Svg>
+  );
+};
+const IconCloud = () => (
+  <Svg>
+    <path d="M7 17h9a4 4 0 0 0 0-8 5.2 5.2 0 0 0-9.8 1.6A3.4 3.4 0 0 0 7 17z" />
+  </Svg>
+);
+const IconLocalGpu = () => (
+  <Svg>
+    <rect x="3" y="6" width="18" height="12" rx="2" />
+    <path d="M7 12h.01M12 12h.01M17 12h.01M8 18v1M16 18v1" />
+  </Svg>
+);
 const IconSessions = () => (
   <Svg>
     <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -4084,6 +4227,7 @@ function CompactMenu({
   icon,
   title,
   menuNote,
+  iconOnly = false,
 }) {
   const ref = useRef(null);
   useChromeMenuDismiss(open, onOpen, ref);
@@ -4092,42 +4236,74 @@ function CompactMenu({
     <div className="chrome-menu" ref={ref}>
       <button
         type="button"
-        className={`chrome-chip${open ? " open" : ""}`}
+        className={`${iconOnly ? "ghost icon-btn chrome-chip chrome-chip-icon-only" : "chrome-chip"}${open ? " open" : ""}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`${label}: ${valueLabel}`}
         title={title || `${label}: ${valueLabel}`}
         onClick={() => onOpen(!open)}
       >
-        <span className="chrome-chip-icon">{icon}</span>
-        <span className="chrome-chip-v">{valueLabel}</span>
-        <span className="chrome-chip-caret">
-          <IconChevron />
-        </span>
+        {iconOnly ? (
+          <>
+            <span className="chrome-chip-icon compose-size-ratio" aria-hidden="true">
+              {valueLabel}
+            </span>
+            <span className="sr-only">{`${label}: ${valueLabel}`}</span>
+          </>
+        ) : (
+          <>
+            <span className="chrome-chip-icon">{icon}</span>
+            <span className="chrome-chip-v">{valueLabel}</span>
+            <span className="chrome-chip-caret">
+              <IconChevron />
+            </span>
+          </>
+        )}
       </button>
       {open && (
         <ul className="chrome-menu-list" role="listbox">
-          {options.map((opt) => (
-            <li key={opt.id}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={opt.id === value}
-                className={opt.id === value ? "active" : ""}
-                onClick={() => {
-                  onChange(opt.id);
-                  onOpen(false);
-                }}
-              >
-                {opt.icon ? (
-                  <span className="chrome-menu-opt-icon" aria-hidden="true">
-                    {opt.icon}
+          {options.flatMap((opt, i) => {
+            const items = [];
+            if (opt.group && opt.group !== options[i - 1]?.group) {
+              items.push(
+                <li key={`g-${opt.group}`} className="chrome-menu-group" role="presentation">
+                  {opt.group}
+                </li>,
+              );
+            }
+            items.push(
+              <li key={opt.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={opt.id === value}
+                  className={opt.id === value ? "active" : ""}
+                  onClick={() => {
+                    onChange(opt.id);
+                    onOpen(false);
+                  }}
+                >
+                  {opt.icon ? (
+                    <span className="chrome-menu-opt-icon" aria-hidden="true">
+                      {opt.icon}
+                    </span>
+                  ) : null}
+                  <span className="chrome-menu-opt-copy">
+                    <span className="chrome-menu-opt-label">{opt.label}</span>
+                    {opt.detail ? (
+                      <span className="chrome-menu-opt-res">{opt.detail}</span>
+                    ) : null}
                   </span>
-                ) : null}
-                <span className="chrome-menu-opt-label">{opt.label}</span>
-              </button>
-            </li>
-          ))}
+                  {opt.id === value ? (
+                    <span className="chrome-menu-opt-check" aria-hidden="true">
+                      <IconCheck />
+                    </span>
+                  ) : null}
+                </button>
+              </li>,
+            );
+            return items;
+          })}
           {menuNote ? (
             <li className="chrome-menu-note" role="note">
               {menuNote}
@@ -4357,6 +4533,7 @@ export default function App() {
   const [allowNsfwLocal, setAllowNsfwLocal] = useState(false);
   const [instructionTone, setInstructionTone] = useState("warm");
   const [localPromptFormat, setLocalPromptFormat] = useState("auto");
+  const [confirmClearChat, setConfirmClearChat] = useState(false);
   const [autoFallbacks, setAutoFallbacks] = useState(EMPTY_AUTO_FALLBACKS);
   /** Editable system prompts from GET /v1/settings → instructions[]. */
   const [instructions, setInstructions] = useState([]);
@@ -4483,6 +4660,7 @@ export default function App() {
     clipSkip: "",
     vae: "",
     negativePrompt: "",
+    positivePrompt: "",
     seed: "",
     size: "",
     quantity: 1,
@@ -4810,6 +4988,19 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
     };
   }, [confirmGalleryDeleteId]);
+
+  useEffect(() => {
+    if (!confirmClearChat) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") setConfirmClearChat(false);
+    };
+    const t = window.setTimeout(() => setConfirmClearChat(false), 5000);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [confirmClearChat]);
 
   // Apply theme to <html data-theme>; persistence happens only on toggle,
   // so an unsaved preference keeps following the system.
@@ -5541,6 +5732,7 @@ export default function App() {
       steps: coerceOptionalNumber(s.steps),
       clipSkip: coerceOptionalNumber(s.clipSkip),
       negativePrompt: s.negativePrompt || "",
+      positivePrompt: s.positivePrompt || genMetaRef.current?.positivePrompt || "",
       seed: coerceOptionalNumber(s.seed),
       size: s.size || "",
       quantity: s.quantity || 1,
@@ -8241,7 +8433,7 @@ export default function App() {
         );
         const continueAction =
           !genTouched && draftIsReadyForGenerate(nextDraft, session?.messages)
-            ? generateActionForDraft(nextDraft, localPromptFormat)
+            ? generateActionForDraft(nextDraft, localPromptFormat, genMetaRef.current)
             : null;
         if (continueAction) {
           draftContinueRef.current = true;
@@ -8418,6 +8610,12 @@ export default function App() {
     if (form?.steps !== "" && form?.steps != null) body.steps = Number(form.steps);
     if (form?.clipSkip !== "" && form?.clipSkip != null) body.clipSkip = Number(form.clipSkip);
     if (form?.negativePrompt) body.negativePrompt = form.negativePrompt;
+    const pos = String(form?.positivePrompt || "").trim();
+    if (pos) {
+      body.prompt = pos;
+      body.promptFormat = "tags";
+      body.tagOverride = true;
+    }
     if (form?.seed !== "" && form?.seed != null) body.seed = Number(form.seed);
     if (form?.size) body.size = form.size;
     if (form?.quantity) body.quantity = Number(form.quantity) || 1;
@@ -10259,13 +10457,23 @@ export default function App() {
   const clearSuggestions = clearWorkspaceInteractives;
 
   /**
-   * Conversation Clear: empty transcript in UI + sessions list/localStorage now.
-   * Auth-on: mark pending clear and flush workspace so refresh hydrate cannot resurrect.
-   * Auth-off: device-local only (persistSessionsStore).
+   * Conversation Clear: empty transcript + composer prompt + tag lists.
+   * Keep pinned LoRAs, prompt format, sampler/meta, last generate.
    */
   const clearConversation = () => {
     const id = activeIdRef.current;
-    const clearedBody = emptySession();
+    const live = session;
+    const clearedBody = {
+      ...emptySession(),
+      pinnedLoras: Array.isArray(live.pinnedLoras) ? live.pinnedLoras : [],
+      promptFormat: live.promptFormat || localPromptFormat || "auto",
+      draft: {
+        ...emptyDraft(),
+        prompt: live.draft?.prompt || "",
+        lastArtifactId: live.draft?.lastArtifactId || null,
+        lastArtifactCleared: Boolean(live.draft?.lastArtifactCleared),
+      },
+    };
     const prev = sessionsRef.current.find((s) => s.id === id) || {
       id,
       createdAt: new Date().toISOString(),
@@ -10282,7 +10490,7 @@ export default function App() {
           (clearedBody.summary || "").trim() ||
           sessionSubjectSummary(prompt, clearedBody).summary,
         archived: !!prev.archived,
-        prompt,
+        prompt: "",
         result,
         results: batchResults,
         modelBrief,
@@ -10299,15 +10507,21 @@ export default function App() {
     setPendingQuestion(null);
     setSessionLog([]);
     clearSuggestions();
+    setPrompt("");
+    setConfirmClearChat(false);
+    setGenMeta((cur) => {
+      const next = { ...cur, positivePrompt: "", negativePrompt: "" };
+      genMetaRef.current = next;
+      return next;
+    });
+    void flushGenMeta();
 
     if (!mock && userAuthEnabled && hasBrowserBearer()) {
       const prevGen = pendingClearedSessionIdsRef.current.get(id) || 0;
       pendingClearedSessionIdsRef.current.set(id, prevGen + 1);
-      // Clear() empties session pins; sync studio.pinnedLoras before the immediate PUT
-      // so React's later workspacePayloadRef effect cannot leave stale pins on this flush.
       workspacePayloadRef.current = {
         ...workspacePayloadRef.current,
-        pinnedLoras: [],
+        pinnedLoras: clearedBody.pinnedLoras,
       };
       if (workspaceSaveTimerRef.current) {
         clearTimeout(workspaceSaveTimerRef.current);
@@ -10337,6 +10551,16 @@ export default function App() {
     customAnswerFor,
     prompt,
   });
+
+  const prevWorkspaceQuestionCount = useRef(0);
+  useEffect(() => {
+    const n = workspaceQuestions.length;
+    const opened = n > 0 && prevWorkspaceQuestionCount.current === 0;
+    prevWorkspaceQuestionCount.current = n;
+    if (!opened || automationMode !== "plan") return;
+    setTab("agent");
+    setAgentFocus("suggestions");
+  }, [workspaceQuestions.length, automationMode]);
 
   const conversation = session.messages || [];
 
@@ -10733,6 +10957,7 @@ export default function App() {
       vae,
       adetailer,
       negativePrompt: negative,
+      positivePrompt: promptWithTriggers || prompt,
       enhance: "off",
       source: "gallery",
       sourceLabel: "Community image",
@@ -11414,6 +11639,14 @@ export default function App() {
       >
         Meta
       </button>
+      <button
+        type="button"
+        className={agentFocus === "debug" ? "primary" : "ghost"}
+        aria-pressed={agentFocus === "debug"}
+        onClick={() => setAgentFocus("debug")}
+      >
+        Log
+      </button>
       {CIVITAI_SUBNAV.filter((s) => !s.end).map(({ id, label }) => {
         const count =
           id === "favorites"
@@ -11891,7 +12124,7 @@ export default function App() {
         style={{ "--workspace-split": `${workspaceSplit}%` }}
       >
         <section className="pane pane-left" aria-label="Prompt and session">
-          <div className="timeline" aria-label="Conversation" ref={timelineRef}>
+          <div className="timeline is-simple" aria-label="Conversation" ref={timelineRef}>
             <div className="timeline-head">
               <h2>Conversation</h2>
               <span className="timeline-count">
@@ -11899,13 +12132,6 @@ export default function App() {
                   ? `${conversation.length} message${conversation.length === 1 ? "" : "s"}`
                   : "no messages yet"}
               </span>
-              <button
-                type="button"
-                className="ghost session-clear"
-                onClick={clearConversation}
-              >
-                Clear
-              </button>
             </div>
 
             {!hasTimeline && !pendingPlan && !pendingQuestion && sessionLog.length === 0 && (
@@ -11913,38 +12139,6 @@ export default function App() {
                 Chat with Freya here. Ask about style, or say “make an image of …” when you want a
                 generate. Suggest and Session shortcuts just send a message.
               </p>
-            )}
-
-            {(session.pinnedLoras || []).length > 0 && (
-              <article className="t-entry t-pins">
-                <span className="t-kind">Pinned LoRAs</span>
-                <ul className="pin-list">
-                  {(session.pinnedLoras || []).map((l) => (
-                    <li key={loraKey(l)}>
-                      <span>
-                        {l.name}
-                        {l.baseModel ? ` · base ${l.baseModel}` : ""}
-                        {l.triggerWord ? ` · ${l.triggerWord}` : ""}
-                        {" · weight "}
-                        <input
-                          type="number"
-                          className="pin-weight"
-                          min="0"
-                          max="2"
-                          step="0.05"
-                          value={l.scale ?? 1}
-                          onChange={(e) => setPinScale(l, e.target.value)}
-                          title="LoRA weight"
-                          aria-label={`Weight for ${l.name}`}
-                        />
-                      </span>
-                      <button type="button" className="ghost" onClick={() => unpinLora(l)}>
-                        Unpin
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </article>
             )}
 
             {conversation.map((m, i) => (
@@ -11967,7 +12161,7 @@ export default function App() {
                   const actions = Array.isArray(m.actions) ? m.actions : [];
                   const debug =
                     m.role === "user" ? null : partitionAssistantReply(m.content, actions);
-                  const body = debug ? debug.body : m.content;
+                  const body = debug ? simplifyAssistantBody(debug.body) : m.content;
                   const routeLine =
                     (debug && debug.routeLine) ||
                     (m.role !== "user" ? routeLineForMessage(m) : "");
@@ -11979,13 +12173,12 @@ export default function App() {
                           String(line).startsWith(`${a.type} failed:`),
                       ),
                   );
-                  const showDebug =
-                    m.role !== "user" &&
-                    (actions.length > 0 || Boolean(routeLine) || extraErrors.length > 0);
+                  const showDebug = false;
                   return (
                     <>
                       {body ? <p className="t-bubble">{body}</p> : null}
-                      {m.role !== "user" &&
+                      {false &&
+                        m.role !== "user" &&
                         (() => {
                           const offer = generateOfferForTurn(conversation, i);
                           if (!offer) return null;
@@ -12105,74 +12298,6 @@ export default function App() {
                 {workspaceSaveErr}
               </p>
             ) : null}
-
-            {(session.draft?.status === "interviewing" ||
-              session.draft?.status === "ready" ||
-              session.draft?.prompt ||
-              session.draft?.lastArtifactId) && (
-              <aside className="generate-draft" aria-label="Generate draft">
-                <div className="generate-draft-head">
-                  <span className="session-label">Draft</span>
-                  <span className={`generate-draft-status is-${session.draft?.status || "idle"}`}>
-                    {session.draft?.status === "interviewing"
-                      ? "Interviewing"
-                      : session.draft?.status === "ready"
-                        ? "Ready"
-                        : session.draft?.lastArtifactId
-                          ? "Last image"
-                          : "Idle"}
-                  </span>
-                  {draftIsReadyForGenerate(session.draft, session.messages) ? (
-                    <button
-                      type="button"
-                      className="primary generate-draft-refine"
-                      disabled={busy || primaryLocked}
-                      title={
-                        automationMode === "plan"
-                          ? "Draft is ready — generate with the assembled prompt"
-                          : "Generate from the ready draft"
-                      }
-                      onClick={() => {
-                        const action = generateActionForDraft(session.draft, localPromptFormat);
-                        if (!action) return;
-                        void submitChat(session.draft.prompt, {
-                          confirm: true,
-                          actions: [action],
-                        });
-                      }}
-                    >
-                      Generate
-                    </button>
-                  ) : null}
-                  {session.draft?.lastArtifactId ? (
-                    <button
-                      type="button"
-                      className="ghost generate-draft-refine"
-                      disabled={busy || primaryLocked}
-                      title="Refine the last generated image using chat context"
-                      onClick={() => {
-                        void submitChat("another one", { confirm: true });
-                      }}
-                    >
-                      Refine last image
-                    </button>
-                  ) : null}
-                </div>
-                {session.draft?.prompt ? (
-                  <p className="generate-draft-prompt" title={session.draft.prompt}>
-                    {session.draft.prompt.length > 160
-                      ? `${session.draft.prompt.slice(0, 160)}…`
-                      : session.draft.prompt}
-                  </p>
-                ) : null}
-                {Array.isArray(session.draft?.interview?.pending) &&
-                session.draft.interview.pending.length > 0 ? (
-                  <p className="hint generate-draft-pending">
-                    Still open: {session.draft.interview.pending.join(", ")}
-                  </p>
-                ) : null}
-              </aside>
-            )}
 
             {pendingPlan && (pendingPlan.status === "plan" || pendingPlan.actions?.length) && (
               <aside className="pending-plan" aria-label="Proposed tools">
@@ -12392,43 +12517,72 @@ export default function App() {
                     {sidebarOpen ? "Hide sessions" : "Show sessions"}
                   </span>
                 </button>
-              </div>
-              <div className="chrome-strip" role="toolbar" aria-label="Generation backend">
-                <div
-                  className="backend-switch"
-                  role="group"
-                  aria-label="Generation backend"
+                <button
+                  type="button"
+                  className={chatClearConfirmUi(confirmClearChat).className}
+                  title={chatClearConfirmUi(confirmClearChat).label}
+                  aria-label={chatClearConfirmUi(confirmClearChat).label}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType !== "touch") setConfirmClearChat(false);
+                  }}
+                  onClick={() => {
+                    if (confirmClearChat) clearConversation();
+                    else setConfirmClearChat(true);
+                  }}
                 >
-                  <button
-                    type="button"
-                    className={`backend-switch-btn${generateBackend === "cloud" ? " is-active" : ""}`}
-                    aria-pressed={generateBackend === "cloud"}
-                    onClick={() => changeGenerateBackend("cloud")}
-                    title="OpenRouter cloud generate"
-                  >
-                    Cloud
-                  </button>
-                  <button
-                    type="button"
-                    className={`backend-switch-btn${generateBackend === "local" ? " is-active" : ""}`}
-                    aria-pressed={generateBackend === "local"}
-                    disabled={!localBackendOk}
-                    onClick={() => changeGenerateBackend("local")}
-                    title={
-                      localBackendOk
-                        ? "Local GPU worker generate"
-                        : localBackendReason || "Local worker unavailable"
-                    }
-                  >
-                    Local
-                  </button>
-                </div>
+                  {confirmClearChat ? <IconCheck /> : <IconEraser />}
+                  <span className="sr-only">{chatClearConfirmUi(confirmClearChat).label}</span>
+                </button>
+                <CompactMenu
+                  iconOnly
+                  label="Size"
+                  valueLabel={sizeRatioLabel(genMeta.size)}
+                  title={`${sizePresetLabel(genMeta.size)} · ${sizeRatioLabel(genMeta.size)}`}
+                  value={String(genMeta.size || "1024x1024").trim()}
+                  options={SIZE_PRESETS.map((p) => ({
+                    id: p.size,
+                    label: p.label,
+                    detail: p.size,
+                    group: p.group,
+                    icon: <IconSizeAspect size={p.size} preview />,
+                  }))}
+                  menuNote={`${sizePresetLabel(genMeta.size)} · ${sizeRatioLabel(genMeta.size)}`}
+                  onChange={(id) => {
+                    patchGenMeta({ size: id });
+                    void flushGenMeta();
+                  }}
+                  open={menuOpen === "size"}
+                  onOpen={(v) => setMenuOpen(v ? "size" : null)}
+                />
               </div>
               <div
                 className="composer-primary-cluster"
                 role="group"
                 aria-label="Models, cost, suggest, send, and run session"
               >
+                <button
+                  type="button"
+                  className={`ghost icon-btn backend-toggle${generateBackend === "local" ? " is-local" : ""}`}
+                  aria-pressed={generateBackend === "local"}
+                  aria-label={generateBackend === "local" ? "Local generate" : "Cloud generate"}
+                  title={
+                    generateBackend === "local"
+                      ? "Local GPU — click for Cloud"
+                      : localBackendOk
+                        ? "Cloud — click for Local GPU"
+                        : localBackendReason || "Cloud — Local worker unavailable"
+                  }
+                  onClick={() => {
+                    const next = generateBackend === "local" ? "cloud" : "local";
+                    if (next === "local" && !localBackendOk) return;
+                    changeGenerateBackend(next);
+                  }}
+                >
+                  {generateBackend === "local" ? <IconLocalGpu /> : <IconCloud />}
+                  <span className="sr-only">
+                    {generateBackend === "local" ? "Local" : "Cloud"}
+                  </span>
+                </button>
                 <GroupedChromeMenu
                   className="composer-model-menu"
                   label="Agent, router & mode"
@@ -12903,22 +13057,12 @@ export default function App() {
                 ? "Hand edit"
                 : genMeta.source === "agent"
                   ? "Set from chat"
-                  : "Sampler, CFG, steps, and clip skip for the next local generate.")}
+                  : "Sampler, CFG, steps, clip skip, LoRAs, and tag lists for the next generate.")}
             {genMeta.locked ? " · kept until you use the example again" : ""}
-            {genMeta.enhance === "off" ? " · enhance off (prompt as-is)" : ""}
           </p>
+          <details className="gen-meta-advanced" open>
+            <summary>Controls</summary>
           <div className="gen-meta-grid">
-            <label>
-              Enhance
-              <select
-                value={genMeta.enhance === "off" ? "off" : "auto"}
-                onChange={(e) => patchGenMeta({ enhance: e.target.value })}
-                onBlur={() => void flushGenMeta()}
-              >
-                <option value="auto">Auto</option>
-                <option value="off">Off (reproduce)</option>
-              </select>
-            </label>
             <label>
               Sampler
               <input
@@ -13018,8 +13162,26 @@ export default function App() {
                 onBlur={() => void flushGenMeta()}
               />
             </label>
+          </div>
+          </details>
+            <details className="gen-meta-advanced">
+            <summary>Advanced tags</summary>
+            <p className="hint">
+              Edit the built comma list. Empty positive uses chat. Put cancel tokens in
+              negative as-is (nipples), or no/remove/false in chat.
+            </p>
             <label className="gen-meta-wide">
-              Negative prompt
+              Positive tags
+              <textarea
+                rows={4}
+                placeholder="Leave empty to use chat"
+                value={genMeta.positivePrompt || ""}
+                onChange={(e) => patchGenMeta({ positivePrompt: e.target.value })}
+                onBlur={() => void flushGenMeta()}
+              />
+            </label>
+            <label className="gen-meta-wide">
+              Negative tags
               <textarea
                 rows={3}
                 value={genMeta.negativePrompt}
@@ -13027,8 +13189,10 @@ export default function App() {
                 onBlur={() => void flushGenMeta()}
               />
             </label>
-          </div>
+            </details>
           {(session.pinnedLoras || []).length > 0 && (
+            <details className="gen-meta-advanced" open>
+              <summary>Pinned LoRAs</summary>
             <ul className="pin-list gen-meta-pins" aria-label="Pinned LoRA weights">
               {(session.pinnedLoras || []).map((l) => (
                 <li key={`meta-${loraKey(l)}`}>
@@ -13043,9 +13207,19 @@ export default function App() {
                     onChange={(e) => setPinScale(l, e.target.value)}
                     aria-label={`Weight ${l.name}`}
                   />
+                  <button
+                    type="button"
+                    className="ghost icon-btn"
+                    title={`Unpin ${l.name}`}
+                    aria-label={`Unpin ${l.name}`}
+                    onClick={() => unpinLora(l)}
+                  >
+                    <IconX />
+                  </button>
                 </li>
               ))}
             </ul>
+            </details>
           )}
           {genMeta.lastSeed != null && genMeta.lastSeed !== "" && (
             <p className="hint">Last seed {genMeta.lastSeed}</p>
@@ -13065,17 +13239,142 @@ export default function App() {
         </section>
       )}
 
+      {tab === "agent" && agentFocus === "debug" && (
+        <section className="panel gen-meta" aria-label="Log">
+          {renderAgentSubnav()}
+          <p className="hint">Tool and route log for this session. Chat stays simple.</p>
+          {sessionLog.length === 0 &&
+          !chatStatus &&
+          !(conversation || []).some((m) => (m.actions || []).length) ? (
+            <p className="hint">No log yet.</p>
+          ) : (
+            <ul className="debug-log">
+              {chatStatus ? <li className="debug-log-live">{chatStatus}</li> : null}
+              {sessionLog.map((line, i) => (
+                <li key={`slog-${i}`}>{line}</li>
+              ))}
+              {(conversation || []).flatMap((m, mi) => {
+                const actions = Array.isArray(m.actions) ? m.actions : [];
+                const route = m.role !== "user" ? routeLineForMessage(m) : "";
+                const rows = [];
+                if (route) {
+                  rows.push(
+                    <li key={`route-${mi}`} className="debug-log-route">
+                      {route}
+                    </li>,
+                  );
+                }
+                actions.forEach((a, ai) => {
+                  rows.push(
+                    <li key={`act-${mi}-${ai}`} className={`debug-log-${a.status || "done"}`}>
+                      {a.type} {a.status || "done"}
+                      {a.error ? ` — ${a.error}` : ""}
+                    </li>,
+                  );
+                });
+                return rows;
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
       {tab === "agent" && agentFocus === "suggestions" && (
         <section className="panel style-rail">
           {renderAgentSubnav()}
+          {(session.draft?.lastArtifactId || session.draft?.prompt) && (
+            <div className="workspace-last" aria-label="Last generate">
+              {session.draft?.lastArtifactId
+                ? (() => {
+                    const id = session.draft.lastArtifactId;
+                    const art =
+                      batchResults.find((r) => r.artifactId === id) ||
+                      (result?.artifactId === id ? result : null) ||
+                      gallery.find((g) => g.id === id);
+                    const src = art?.url || `/v1/gallery/${id}/image`;
+                    return (
+                      <span
+                        className="t-thumb"
+                        role="button"
+                        tabIndex={0}
+                        title="Open last image"
+                        onClick={() => {
+                          if (art) selectGalleryPreview(art);
+                          else setTab("gallery");
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            if (art) selectGalleryPreview(art);
+                            else setTab("gallery");
+                          }
+                        }}
+                      >
+                        <MediaFigure item={art} src={src} alt="Last generate" />
+                      </span>
+                    );
+                  })()
+                : null}
+              <p className="workspace-last-prompt" title={session.draft?.prompt || ""}>
+                {session.draft?.prompt
+                  ? session.draft.prompt.length > 80
+                    ? `${session.draft.prompt.slice(0, 80)}…`
+                    : session.draft.prompt
+                  : "No stamp yet"}
+              </p>
+              <div className="workspace-last-actions">
+                {session.draft?.lastArtifactId ? (
+                  <button
+                    type="button"
+                    className="ghost icon-btn"
+                    disabled={busy || primaryLocked}
+                    title="Refine last image"
+                    aria-label="Refine last image"
+                    onClick={() => void submitChat("another one", { confirm: true })}
+                  >
+                    <IconRefine />
+                  </button>
+                ) : null}
+                {draftIsReadyForGenerate(session.draft, session.messages) ? (
+                  <button
+                    type="button"
+                    className="primary icon-btn"
+                    disabled={busy || primaryLocked}
+                    title="Generate from last stamp"
+                    aria-label="Generate from last stamp"
+                    onClick={() => {
+                      const action = generateActionForDraft(
+                        session.draft,
+                        localPromptFormat,
+                        genMeta,
+                      );
+                      if (!action) return;
+                      void submitChat(session.draft.prompt, {
+                        confirm: true,
+                        actions: [action],
+                      });
+                    }}
+                  >
+                    <IconGenerate />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          )}
           {(workspaceQuestions.length > 0 ||
             ideas.length > 0 ||
             suggestNote ||
             chatLookupCount > 0) && (
             <div className="suggestions-head workspace-head">
               <h3>Workspace</h3>
-              <button type="button" className="ghost" onClick={clearWorkspaceInteractives}>
-                Dismiss
+              <button
+                type="button"
+                className="ghost icon-btn"
+                title="Dismiss"
+                aria-label="Dismiss"
+                onClick={clearWorkspaceInteractives}
+              >
+                <IconX />
               </button>
             </div>
           )}

@@ -5,6 +5,7 @@ import {
   galleryDeleteIdAfterPointerLeave,
   isGalleryGoneError,
   sessionActionConfirmUi,
+  chatClearConfirmUi,
 } from "../src/galleryDeleteConfirm.js";
 
 describe("sessionActionConfirmUi", () => {
@@ -22,6 +23,18 @@ describe("sessionActionConfirmUi", () => {
     assert.equal(armedD.icon, "check");
     assert.equal(armedD.label, "Confirm delete");
     assert.equal(armedD.className.includes("danger-ghost"), true);
+  });
+});
+
+describe("chatClearConfirmUi", () => {
+  it("idle eraser becomes check when armed", () => {
+    const idle = chatClearConfirmUi(false);
+    assert.equal(idle.icon, "eraser");
+    assert.equal(idle.label, "Clear chat");
+    const armed = chatClearConfirmUi(true);
+    assert.equal(armed.icon, "check");
+    assert.equal(armed.label, "Confirm clear chat");
+    assert.equal(armed.className.includes("danger-ghost"), true);
   });
 });
 
