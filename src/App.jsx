@@ -12551,9 +12551,11 @@ export default function App() {
                         ? "Cloud — click for Local GPU"
                         : localBackendReason || "Cloud — Local worker unavailable"
                   }
-                  onClick={() =>
-                    changeGenerateBackend(generateBackend === "local" ? "cloud" : "local")
-                  }
+                  onClick={() => {
+                    const next = generateBackend === "local" ? "cloud" : "local";
+                    if (next === "local" && !localBackendOk) return;
+                    changeGenerateBackend(next);
+                  }}
                 >
                   {generateBackend === "local" ? <IconLocalGpu /> : <IconCloud />}
                   <span className="sr-only">
