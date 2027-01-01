@@ -14,6 +14,7 @@ import {
   partitionAssistantReply,
   recoverLeakedInterview,
   routeLineForMessage,
+  simplifyAssistantBody,
 } from "./mockApi.js";
 import {
   applyPendingFavoriteRemovals,
@@ -4368,6 +4369,13 @@ export default function App() {
   const [allowNsfwLocal, setAllowNsfwLocal] = useState(false);
   const [instructionTone, setInstructionTone] = useState("warm");
   const [localPromptFormat, setLocalPromptFormat] = useState("auto");
+  const [chatDetail, setChatDetail] = useState(() => {
+    try {
+      return localStorage.getItem("freya.chatDetail") === "detailed" ? "detailed" : "simple";
+    } catch {
+      return "simple";
+    }
+  });
   const [autoFallbacks, setAutoFallbacks] = useState(EMPTY_AUTO_FALLBACKS);
   /** Editable system prompts from GET /v1/settings → instructions[]. */
   const [instructions, setInstructions] = useState([]);
@@ -10342,6 +10350,20 @@ export default function App() {
     prompt,
   });
 
+  useEffect(() => {
+    try {
+      localStorage.setItem("freya.chatDetail", chatDetail);
+    } catch {
+      /* ignore */
+    }
+  }, [chatDetail]);
+
+  useEffect(() => {
+    if (!workspaceQuestions.length) return;
+    setTab("agent");
+    setAgentFocus("suggestions");
+  }, [workspaceQuestions.length]);
+
   const conversation = session.messages || [];
 
   // Keep the newest history in view above the pinned composer.
@@ -11896,7 +11918,11 @@ export default function App() {
         style={{ "--workspace-split": `${workspaceSplit}%` }}
       >
         <section className="pane pane-left" aria-label="Prompt and session">
-          <div className="timeline" aria-label="Conversation" ref={timelineRef}>
+          <div
+            className={`timeline${chatDetail === "simple" ? " is-simple" : ""}`}
+            aria-label="Conversation"
+            ref={timelineRef}
+          >
             <div className="timeline-head">
               <h2>Conversation</h2>
               <span className="timeline-count">
@@ -11904,6 +11930,24 @@ export default function App() {
                   ? `${conversation.length} message${conversation.length === 1 ? "" : "s"}`
                   : "no messages yet"}
               </span>
+              <div className="chat-view-toggle" role="group" aria-label="Chat view">
+                <button
+                  type="button"
+                  className={chatDetail === "simple" ? "primary" : "ghost"}
+                  aria-pressed={chatDetail === "simple"}
+                  onClick={() => setChatDetail("simple")}
+                >
+                  Simple
+                </button>
+                <button
+                  type="button"
+                  className={chatDetail === "detailed" ? "primary" : "ghost"}
+                  aria-pressed={chatDetail === "detailed"}
+                  onClick={() => setChatDetail("detailed")}
+                >
+                  Detailed
+                </button>
+              </div>
               <button
                 type="button"
                 className="ghost session-clear"
@@ -11920,7 +11964,7 @@ export default function App() {
               </p>
             )}
 
-            {(session.pinnedLoras || []).length > 0 && (
+            {chatDetail === "detailed" && (session.pinnedLoras || []).length > 0 && (
               <article className="t-entry t-pins">
                 <span className="t-kind">Pinned LoRAs</span>
                 <ul className="pin-list">
@@ -11972,7 +12016,11 @@ export default function App() {
                   const actions = Array.isArray(m.actions) ? m.actions : [];
                   const debug =
                     m.role === "user" ? null : partitionAssistantReply(m.content, actions);
-                  const body = debug ? debug.body : m.content;
+                  const body = debug
+                    ? chatDetail === "simple"
+                      ? simplifyAssistantBody(debug.body)
+                      : debug.body
+                    : m.content;
                   const routeLine =
                     (debug && debug.routeLine) ||
                     (m.role !== "user" ? routeLineForMessage(m) : "");
@@ -11985,12 +12033,14 @@ export default function App() {
                       ),
                   );
                   const showDebug =
+                    chatDetail === "detailed" &&
                     m.role !== "user" &&
                     (actions.length > 0 || Boolean(routeLine) || extraErrors.length > 0);
                   return (
                     <>
                       {body ? <p className="t-bubble">{body}</p> : null}
-                      {m.role !== "user" &&
+                      {chatDetail === "detailed" &&
+                        m.role !== "user" &&
                         (() => {
                           const offer = generateOfferForTurn(conversation, i);
                           if (!offer) return null;
@@ -12111,7 +12161,8 @@ export default function App() {
               </p>
             ) : null}
 
-            {(session.draft?.status === "interviewing" ||
+            {chatDetail === "detailed" &&
+              (session.draft?.status === "interviewing" ||
               session.draft?.status === "ready" ||
               session.draft?.prompt ||
               session.draft?.lastArtifactId) && (
@@ -12908,20 +12959,23 @@ export default function App() {
                 ? "Hand edit"
                 : genMeta.source === "agent"
                   ? "Set from chat"
-                  : "Sampler, CFG, steps, and clip skip for the next local generate.")}
+                  : "Sampler, CFG, steps, clip skip, LoRAs, and tag lists for the next generate.")}
             {genMeta.locked ? " · kept until you use the example again" : ""}
-            {genMeta.enhance === "off" ? " · enhance off (prompt as-is)" : ""}
+            {genMeta.enhance === "off" ? " · rewrite off (prompt as-is)" : ""}
           </p>
+          <details className="gen-meta-advanced" open>
+            <summary>Controls</summary>
           <div className="gen-meta-grid">
             <label>
-              Enhance
+              Rewrite
               <select
                 value={genMeta.enhance === "off" ? "off" : "auto"}
                 onChange={(e) => patchGenMeta({ enhance: e.target.value })}
                 onBlur={() => void flushGenMeta()}
+                title="Auto maps NL to tags. Off sends the prompt as written (Copy / reproduce)."
               >
                 <option value="auto">Auto</option>
-                <option value="off">Off (reproduce)</option>
+                <option value="off">Off (as-is)</option>
               </select>
             </label>
             <label>
@@ -13023,6 +13077,8 @@ export default function App() {
                 onBlur={() => void flushGenMeta()}
               />
             </label>
+          </div>
+          </details>
             <details className="gen-meta-advanced">
             <summary>Advanced tags</summary>
             <p className="hint">
@@ -13049,8 +13105,9 @@ export default function App() {
               />
             </label>
             </details>
-            </div>
           {(session.pinnedLoras || []).length > 0 && (
+            <details className="gen-meta-advanced" open>
+              <summary>Pinned LoRAs</summary>
             <ul className="pin-list gen-meta-pins" aria-label="Pinned LoRA weights">
               {(session.pinnedLoras || []).map((l) => (
                 <li key={`meta-${loraKey(l)}`}>
@@ -13068,7 +13125,48 @@ export default function App() {
                 </li>
               ))}
             </ul>
+            </details>
           )}
+          <details className="gen-meta-advanced gen-meta-last" open>
+            <summary>Last generate</summary>
+            {session.draft?.prompt ? (
+              <p className="generate-draft-prompt" title={session.draft.prompt}>
+                {session.draft.prompt}
+              </p>
+            ) : (
+              <p className="hint">No stamp yet — generate from chat.</p>
+            )}
+            <div className="row">
+              {session.draft?.lastArtifactId ? (
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={busy || primaryLocked}
+                  onClick={() => {
+                    void submitChat("another one", { confirm: true });
+                  }}
+                >
+                  Refine last image
+                </button>
+              ) : null}
+              {draftIsReadyForGenerate(session.draft, session.messages) ? (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || primaryLocked}
+                  onClick={() => {
+                    const action = generateActionForDraft(session.draft, localPromptFormat, genMeta);
+                    if (!action) return;
+                    void submitChat(session.draft.prompt, {
+                      confirm: true,
+                      actions: [action],
+                    });
+                  }}
+                >
+                  Generate
+                </button>
+              ) : null}
+            </div>
           {genMeta.lastSeed != null && genMeta.lastSeed !== "" && (
             <p className="hint">Last seed {genMeta.lastSeed}</p>
           )}
@@ -13076,6 +13174,7 @@ export default function App() {
           {genMeta.clipSkipApplied === false && genMeta.clipSkip ? (
             <p className="hint">Clip skip {genMeta.clipSkip} is stored. The last generate could not apply it.</p>
           ) : null}
+          </details>
           <div className="row">
             <button type="button" className="ghost" onClick={() => void clearReproductionInputs()}>
               Clear

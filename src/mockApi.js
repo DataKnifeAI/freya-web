@@ -1187,6 +1187,25 @@ export function partitionAssistantReply(content, actions = []) {
   };
 }
 
+/** Simple chat: user text + Freya text. Drop LAST IMAGE / tool / Route / Draft lines. */
+export function simplifyAssistantBody(text) {
+  return String(text || "")
+    .split("\n")
+    .filter((line) => {
+      const t = line.trim();
+      if (!t) return false;
+      if (/^last image\b/i.test(t)) return false;
+      if (/^\d+\s+tools?\b/i.test(t)) return false;
+      if (/^route:/i.test(t)) return false;
+      if (/^draft\b/i.test(t)) return false;
+      if (/generate_image/i.test(t) && /executed/i.test(t)) return false;
+      return true;
+    })
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function normalizeJsonishQuotes(text) {
   return String(text || "")
     .replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB]/g, '"')

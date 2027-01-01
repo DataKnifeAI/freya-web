@@ -970,6 +970,9 @@ button.linkish:hover { text-decoration-color: var(--ember); }
   padding-top: 0.75rem; padding-bottom: 0.45rem; border-bottom: 1px solid var(--line-strong); margin-bottom: 0.4rem;
 }
 .timeline-head h2 { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.chat-view-toggle { display: flex; gap: 0.2rem; margin-left: 0.4rem; }
+.chat-view-toggle button { padding: 0.12rem 0.45rem; font-size: 0.68rem; }
+.timeline.is-simple .t-bubble { font-size: 0.92rem; }
 .timeline-count { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.55; }
 .session-clear { margin-left: auto; padding: 0.18rem 0.5rem; font-size: 0.68rem; }
 .timeline-empty { margin: 0.4rem 0; font-size: 0.84rem; line-height: 1.5; opacity: 0.65; font-style: italic; }
@@ -1820,6 +1823,8 @@ a.civitai-open-link.civitai-link-sfw:hover {
 }
 .gen-meta-wide { grid-column: 1 / -1; }
 .gen-meta-advanced { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 0.55rem; }
+.gen-meta-last { margin-top: auto; padding-top: 0.4rem; border-top: 1px solid var(--line); }
+.panel.gen-meta { display: flex; flex-direction: column; min-height: 0; }
 .gen-meta-advanced summary { cursor: pointer; font-size: 0.8rem; letter-spacing: 0.02em; }
 .gen-meta textarea { min-height: 4.5rem; resize: vertical; }
 
