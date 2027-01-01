@@ -1021,6 +1021,7 @@ function privacyAlignmentSnapshot({
   modelAlignment,
   allowNsfwLocal,
   instructionTone,
+  localPromptFormat,
   autoFallbacks,
 }) {
   return {
@@ -1033,6 +1034,9 @@ function privacyAlignmentSnapshot({
       modelAlignment: String(modelAlignment || "balanced").trim() || "balanced",
       allowNsfwLocal: Boolean(allowNsfwLocal),
       instructionTone: String(instructionTone || "warm").trim() || "warm",
+      localPromptFormat: ["auto", "tags", "nl"].includes(String(localPromptFormat || "").trim())
+        ? String(localPromptFormat).trim()
+        : "auto",
     },
     autoFallbacks: normalizeAutoFallbacks(autoFallbacks),
   };
@@ -1074,6 +1078,9 @@ function privacyAlignmentFromSettings(st) {
       typeof a.instructionTone === "string" && a.instructionTone.trim()
         ? a.instructionTone.trim()
         : "warm",
+    localPromptFormat: ["auto", "tags", "nl"].includes(String(a.localPromptFormat || "").trim())
+      ? String(a.localPromptFormat).trim()
+      : "auto",
     autoFallbacks: st?.autoFallbacks,
   });
 }
@@ -1271,10 +1278,13 @@ function draftIsReadyForGenerate(draft, messages) {
   return draftReadyForGenerate(draft, messages);
 }
 
-function generateActionForDraft(draft) {
+function generateActionForDraft(draft, promptFormat) {
   const prompt = String(draft?.prompt || "").trim();
   if (!prompt) return null;
   const modality = String(draft?.modality || "picture").toLowerCase();
+  const format = ["auto", "tags", "nl"].includes(String(promptFormat || "").trim())
+    ? String(promptFormat).trim()
+    : "auto";
   if (modality === "gif" || modality === "video") {
     return {
       type: "generate_video",
@@ -1284,7 +1294,7 @@ function generateActionForDraft(draft) {
   if (modality === "series") {
     return { type: "run_session", args: { goal: prompt } };
   }
-  return { type: "generate_image", args: { prompt, batch: false } };
+  return { type: "generate_image", args: { prompt, batch: false, promptFormat: format } };
 }
 
 const emptySession = () => ({
@@ -2228,6 +2238,32 @@ const IconSend = () => (
     <path d="M12 19V5M5 12l7-7 7 7" />
   </Svg>
 );
+/** Prompt format Auto — detect then lock. */
+const IconPromptAuto = () => (
+  <Svg>
+    <path d="M12 3l1.15 3.5L17 8l-3.85 1.5L12 13l-1.15-3.5L7 8l3.85-1.5z" />
+    <path d="M18.5 14.5 19 16l1.5.5L19 17l-.5 1.5L18 17l-1.5-.5L18 16z" />
+  </Svg>
+);
+/** Prompt format Tags — comma list as written. */
+const IconPromptTags = () => (
+  <Svg>
+    <path d="M9 5 7 19M17 5l-2 14M5 9h15M4 15h15" />
+  </Svg>
+);
+/** Prompt format NL — sentence → matrix tags. */
+const IconPromptNl = () => (
+  <Svg>
+    <path d="M5 6h14v9H8l-3 3V6z" />
+  </Svg>
+);
+const PROMPT_FORMATS = ["auto", "tags", "nl"];
+const PROMPT_FORMAT_LABELS = { auto: "Auto", tags: "Tags", nl: "Natural language" };
+const PROMPT_FORMAT_ICONS = { auto: IconPromptAuto, tags: IconPromptTags, nl: IconPromptNl };
+function cycleLocalPromptFormat(cur) {
+  const i = Math.max(0, PROMPT_FORMATS.indexOf(cur));
+  return PROMPT_FORMATS[(i + 1) % PROMPT_FORMATS.length];
+}
 /** Plan mode — checklist / proposed steps. */
 const IconPlan = () => (
   <Svg>
@@ -4314,6 +4350,7 @@ export default function App() {
   const [modelAlignment, setModelAlignment] = useState("balanced");
   const [allowNsfwLocal, setAllowNsfwLocal] = useState(false);
   const [instructionTone, setInstructionTone] = useState("warm");
+  const [localPromptFormat, setLocalPromptFormat] = useState("auto");
   const [autoFallbacks, setAutoFallbacks] = useState(EMPTY_AUTO_FALLBACKS);
   /** Editable system prompts from GET /v1/settings → instructions[]. */
   const [instructions, setInstructions] = useState([]);
@@ -4347,6 +4384,7 @@ export default function App() {
     setModelAlignment(snap.alignment.modelAlignment);
     setAllowNsfwLocal(snap.alignment.allowNsfwLocal);
     setInstructionTone(snap.alignment.instructionTone);
+    setLocalPromptFormat(snap.alignment.localPromptFormat || "auto");
     setAutoFallbacks(normalizeAutoFallbacks(snap.autoFallbacks));
     markPrivacyAlignmentSynced(snap);
   };
@@ -7853,6 +7891,13 @@ export default function App() {
         applyPrivacyAlignmentFromSettings(a.result);
         setSettings((prev) => ({ ...(prev || {}), ...a.result }));
       }
+      if (
+        a.type === "generate_image" &&
+        a.status === "executed" &&
+        (a.args?.promptFormat === "tags" || a.args?.promptFormat === "nl")
+      ) {
+        setLocalPromptFormat((cur) => (cur === "auto" ? a.args.promptFormat : cur));
+      }
       if (a.type === "set_base_model" && a.result?.model) {
         setActiveBasePath(a.result.model);
         setLocalBaseModel(a.result.model);
@@ -8179,7 +8224,7 @@ export default function App() {
         );
         const continueAction =
           !genTouched && draftIsReadyForGenerate(nextDraft, session?.messages)
-            ? generateActionForDraft(nextDraft)
+            ? generateActionForDraft(nextDraft, localPromptFormat)
             : null;
         if (continueAction) {
           draftContinueRef.current = true;
@@ -8312,7 +8357,7 @@ export default function App() {
         ? { type, args: { goal: offer.prompt } }
         : type === "generate_video"
           ? { type, args: { prompt: offer.prompt, modality: offer.modality || "video" } }
-          : { type: "generate_image", args: { prompt: offer.prompt, batch: false } };
+          : { type: "generate_image", args: { prompt: offer.prompt, batch: false, promptFormat: localPromptFormat } };
     await submitChat(offer.prompt, { confirm: true, actions: [action] });
   };
 
@@ -8339,6 +8384,7 @@ export default function App() {
           : "openrouter",
       loras,
       automationMode,
+      promptFormat: localPromptFormat,
     };
     if (enhanceMode === "off") body.enhance = "off";
     else if (enhanceMode && enhanceMode !== "auto") body.enhance = enhanceMode;
@@ -9381,6 +9427,7 @@ export default function App() {
         modelAlignment,
         allowNsfwLocal,
         instructionTone,
+        localPromptFormat,
         autoFallbacks,
       });
       const body = {
@@ -9580,6 +9627,7 @@ export default function App() {
       modelAlignment,
       allowNsfwLocal,
       instructionTone,
+      localPromptFormat,
       autoFallbacks,
     });
     const fp = privacyAlignmentFingerprint(snap);
@@ -9626,6 +9674,7 @@ export default function App() {
     modelAlignment,
     allowNsfwLocal,
     instructionTone,
+    localPromptFormat,
     autoFallbacks,
   ]);
 
@@ -12067,7 +12116,7 @@ export default function App() {
                           : "Generate from the ready draft"
                       }
                       onClick={() => {
-                        const action = generateActionForDraft(session.draft);
+                        const action = generateActionForDraft(session.draft, localPromptFormat);
                         if (!action) return;
                         void submitChat(session.draft.prompt, {
                           confirm: true,
@@ -12536,6 +12585,21 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  className="ghost icon-btn"
+                  onClick={() => setLocalPromptFormat((cur) => cycleLocalPromptFormat(cur))}
+                  title={`${PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"} — click to cycle Auto / Tags / NL`}
+                  aria-label={`Prompt format: ${PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"}`}
+                >
+                  {(() => {
+                    const Ico = PROMPT_FORMAT_ICONS[localPromptFormat] || IconPromptAuto;
+                    return <Ico />;
+                  })()}
+                  <span className="sr-only">
+                    Prompt format: {PROMPT_FORMAT_LABELS[localPromptFormat] || "Auto"}
+                  </span>
+                </button>
+                <button
+                  type="button"
                   className="primary icon-btn icon-btn-primary composer-send"
                   disabled={
                     primaryLocked || busy || !prompt.trim() || composerBlockedByWorkspace
@@ -12554,28 +12618,6 @@ export default function App() {
                 >
                   {busy ? <IconSpinner /> : <IconSend />}
                   <span className="sr-only">{busy ? "Working…" : "Send"}</span>
-                </button>
-                <button
-                  type="button"
-                  className="ghost icon-btn"
-                  disabled={
-                    primaryLocked ||
-                    busy ||
-                    workspaceGateOpen ||
-                    (!prompt.trim() && !selectedIdea && !session.goal)
-                  }
-                  onClick={runSession}
-                  title={
-                    primaryLocked
-                      ? primaryLockReason
-                      : workspaceGateOpen
-                        ? "Answer or dismiss Workspace questions/suggestions first"
-                        : `Ask Freya to run a session (${AUTOMATION_LABELS[automationMode]})`
-                  }
-                  aria-label="Run session"
-                >
-                  <IconLayers />
-                  <span className="sr-only">Run session</span>
                 </button>
               </div>
             </div>
@@ -14265,6 +14307,22 @@ export default function App() {
               <HelpQ topic="help-nsfw" label="NSFW" onOpen={openHelp} />
             </span>
           </label>
+          <label>
+            Local prompt
+            <select
+              aria-label="Local prompt format"
+              value={localPromptFormat}
+              onChange={(e) => setLocalPromptFormat(e.target.value)}
+            >
+              <option value="auto">Auto (detect, then lock)</option>
+              <option value="tags">Tags</option>
+              <option value="nl">Natural language</option>
+            </select>
+          </label>
+          <p className="hint" style={{ marginTop: "-0.35rem" }}>
+            Auto reads this message (comma list vs a sentence) and locks Auto → Tags or NL. Same
+            cycle is the icon left of Send on the chat bar.
+          </p>
           <label>
             <span className="label-with-help">
               Civitai search result cap
