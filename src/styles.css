@@ -715,10 +715,38 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   height: 112px;
   min-width: 0;
   flex: none;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 .prompt-estimate-actions .estimate-action svg {
   width: 88px;
   height: 88px;
+  transform-origin: center;
+  transition: transform 0.35s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.prompt-estimate-actions .estimate-action:hover:not(:disabled),
+.prompt-estimate-actions .estimate-action:focus-visible:not(:disabled) {
+  border-color: var(--apricot, #e8c4a8);
+  color: var(--mist-light, #c5d5ce);
+}
+.prompt-estimate-actions .estimate-action:hover:not(:disabled) svg,
+.prompt-estimate-actions .estimate-action:focus-visible:not(:disabled) svg {
+  animation: estimate-dice-roll 0.55s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.prompt-estimate-actions .estimate-action[aria-label="Inspire"]:hover:not(:disabled) svg,
+.prompt-estimate-actions .estimate-action[aria-label="Inspire"]:focus-visible:not(:disabled) svg {
+  animation: estimate-spark-twinkle 0.7s ease;
+}
+@keyframes estimate-dice-roll {
+  0% { transform: rotate(0deg) scale(1); }
+  40% { transform: rotate(-18deg) scale(1.08); }
+  70% { transform: rotate(12deg) scale(1.04); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+@keyframes estimate-spark-twinkle {
+  0% { transform: scale(1) rotate(0deg); opacity: 1; }
+  35% { transform: scale(1.18) rotate(12deg); opacity: 0.85; }
+  65% { transform: scale(0.96) rotate(-8deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); }
 }
 .workspace-estimate {
   border: 1px solid var(--chrome-line, rgba(197,213,206,.22));
