@@ -1390,14 +1390,16 @@ const SIZE_PRESETS = [
   { size: "832x1216", label: "Portrait 2:3", group: "Common" },
   { size: "1216x832", label: "Landscape 3:2", group: "Common" },
   { size: "1344x768", label: "Wide 16:9", group: "Common" },
-  { size: "896x1152", label: "3:4", group: "Common" },
-  { size: "1152x896", label: "4:3", group: "Common" },
   { size: "768x1344", label: "Phone 9:16", group: "Mobile" },
   { size: "768x1664", label: "Phone 19.5:9", group: "Mobile" },
+  { size: "896x1152", label: "Tablet 3:4", group: "Tablet" },
+  { size: "1152x896", label: "Tablet 4:3", group: "Tablet" },
+  { size: "960x1536", label: "Tablet 10:16", group: "Tablet" },
+  { size: "1536x960", label: "Tablet 16:10", group: "Tablet" },
   { size: "1536x864", label: "HD 16:9", group: "Monitor" },
   { size: "1920x1088", label: "FHD 16:9", group: "Monitor" },
   { size: "1792x768", label: "Ultrawide 21:9", group: "Monitor" },
-  { size: "2048x576", label: "49\" UW 32:9", group: "Monitor" },
+  { size: "2048x576", label: '49" UW 32:9', group: "Monitor" },
 ];
 
 function sizePresetLabel(current) {
