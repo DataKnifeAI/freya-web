@@ -1386,25 +1386,46 @@ const BLANK_GEN_META = {
 };
 
 const SIZE_PRESETS = [
-  { size: "1024x1024", label: "Square", group: "Default" },
-  { size: "832x1216", label: "Portrait 2:3", group: "Common" },
-  { size: "1216x832", label: "Landscape 3:2", group: "Common" },
-  { size: "1344x768", label: "Wide 16:9", group: "Common" },
-  { size: "768x1344", label: "Phone 9:16", group: "Mobile" },
-  { size: "768x1664", label: "Phone 19.5:9", group: "Mobile" },
-  { size: "896x1152", label: "Tablet 3:4", group: "Mobile" },
-  { size: "1152x896", label: "Tablet 4:3", group: "Mobile" },
-  { size: "960x1536", label: "Tablet 10:16", group: "Mobile" },
-  { size: "1536x960", label: "Tablet 16:10", group: "Mobile" },
-  { size: "1536x864", label: "HD 16:9", group: "Monitor" },
-  { size: "1920x1088", label: "FHD 16:9", group: "Monitor" },
-  { size: "1792x768", label: "Ultrawide 21:9", group: "Monitor" },
-  { size: "2048x576", label: '49" UW 32:9', group: "Monitor" },
+  { size: "1024x1024", label: "Square", ratio: "1:1", group: "Default" },
+  { size: "832x1216", label: "Portrait 2:3", ratio: "2:3", group: "Common" },
+  { size: "1216x832", label: "Landscape 3:2", ratio: "3:2", group: "Common" },
+  { size: "1344x768", label: "Wide 16:9", ratio: "16:9", group: "Common" },
+  { size: "768x1344", label: "Phone 9:16", ratio: "9:16", group: "Mobile" },
+  { size: "768x1664", label: "Phone 19.5:9", ratio: "19.5:9", group: "Mobile" },
+  { size: "896x1152", label: "Tablet 3:4", ratio: "3:4", group: "Mobile" },
+  { size: "1152x896", label: "Tablet 4:3", ratio: "4:3", group: "Mobile" },
+  { size: "960x1536", label: "Tablet 10:16", ratio: "10:16", group: "Mobile" },
+  { size: "1536x960", label: "Tablet 16:10", ratio: "16:10", group: "Mobile" },
+  { size: "1536x864", label: "HD 16:9", ratio: "16:9", group: "Monitor" },
+  { size: "1920x1088", label: "FHD 16:9", ratio: "16:9", group: "Monitor" },
+  { size: "1792x768", label: "Ultrawide 21:9", ratio: "21:9", group: "Monitor" },
+  { size: "2048x576", label: '49" UW 32:9', ratio: "32:9", group: "Monitor" },
 ];
 
 function sizePresetLabel(current) {
   const cur = String(current || "").trim();
   return SIZE_PRESETS.find((p) => p.size === cur)?.label || (cur || "Size");
+}
+
+function gcd(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x || 1;
+}
+
+function sizeRatioLabel(current) {
+  const cur = String(current || "1024x1024").trim();
+  const preset = SIZE_PRESETS.find((p) => p.size === cur);
+  if (preset?.ratio) return preset.ratio;
+  const [w, h] = cur.split("x").map(Number);
+  if (!w || !h) return "1:1";
+  const g = gcd(w, h);
+  return `${w / g}:${h / g}`;
 }
 
 /** Recover draft scene / lastArtifact from turns when persistence stripped draft. */
@@ -12481,7 +12502,7 @@ export default function App() {
                   iconOnly
                   label="Size"
                   valueLabel={`${sizePresetLabel(genMeta.size)} ${genMeta.size || "1024x1024"}`}
-                  icon={<IconSizeAspect size={genMeta.size} />}
+                  icon={<span className="compose-size-ratio">{sizeRatioLabel(genMeta.size)}</span>}
                   value={String(genMeta.size || "1024x1024").trim()}
                   options={SIZE_PRESETS.map((p) => ({
                     id: p.size,

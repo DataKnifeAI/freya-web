@@ -666,6 +666,18 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 }
 .composer-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem; min-width: 0; }
 .compose-actions { flex: none; display: flex; flex-wrap: nowrap; gap: 0.25rem; align-items: center; }
+.compose-actions .chrome-chip-icon-only.icon-btn {
+  width: auto;
+  min-width: 30px;
+  padding: 0 0.32rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.compose-size-ratio {
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
 .icon-btn {
   width: 30px; height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center;
   padding: 0; line-height: 1;
