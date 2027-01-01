@@ -816,7 +816,18 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   display: inline-flex; align-items: center; gap: 0.35rem;
 }
 .chrome-menu-list button:hover { background: var(--celadon-tint-strong); transform: none; }
-.chrome-menu-list button.active { background: var(--menu-active-bg); color: var(--menu-active-text); }
+.chrome-menu-list button.active {
+  background: var(--celadon-tint-strong);
+  color: var(--menu-active-text);
+  box-shadow: inset 0 0 0 1px var(--apricot-line, var(--menu-text));
+}
+.chrome-menu-opt-check {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  opacity: 0.9;
+}
+.chrome-menu-opt-check svg { display: block; width: 12px; height: 12px; }
 .chrome-menu-opt-icon { flex: none; display: inline-flex; opacity: 0.8; }
 .chrome-menu-opt-icon svg { display: block; width: 12px; height: 12px; }
 .compose-actions .chrome-menu-opt-icon svg { width: 36px; height: 16px; }

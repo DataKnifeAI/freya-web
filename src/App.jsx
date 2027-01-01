@@ -4288,6 +4288,11 @@ function CompactMenu({
                       <span className="chrome-menu-opt-res">{opt.detail}</span>
                     ) : null}
                   </span>
+                  {opt.id === value ? (
+                    <span className="chrome-menu-opt-check" aria-hidden="true">
+                      <IconCheck />
+                    </span>
+                  ) : null}
                 </button>
               </li>,
             );
@@ -12507,16 +12512,16 @@ export default function App() {
                   iconOnly
                   label="Size"
                   valueLabel={sizeRatioLabel(genMeta.size)}
-                  title={`${sizePresetLabel(genMeta.size)} ${genMeta.size || "1024x1024"}`}
+                  title={`${sizePresetLabel(genMeta.size)} · ${sizeRatioLabel(genMeta.size)}`}
                   value={String(genMeta.size || "1024x1024").trim()}
                   options={SIZE_PRESETS.map((p) => ({
                     id: p.size,
                     label: p.label,
-                    detail: p.size,
+                    detail: p.ratio,
                     group: p.group,
                     icon: <IconSizeAspect size={p.size} preview />,
                   }))}
-                  menuNote={'49" Samsung is 32:9. Native 5120×1440 is over the 2048 cap, so 2048×576.'}
+                  menuNote={`${sizePresetLabel(genMeta.size)} · ${sizeRatioLabel(genMeta.size)}`}
                   onChange={(id) => {
                     patchGenMeta({ size: id });
                     void flushGenMeta();
