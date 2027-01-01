@@ -677,6 +677,10 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   opacity: 0.75;
 }
 .prompt-estimate-actions { display: flex; gap: 0.35rem; }
+.workspace-estimate {
+  border: 1px solid var(--chrome-line, rgba(197,213,206,.22));
+  padding: 0.5rem 0.55rem;
+}
 .compose-shot {
   display: flex;
   gap: 0.25rem;

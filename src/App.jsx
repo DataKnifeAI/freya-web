@@ -12535,32 +12535,6 @@ export default function App() {
               }
               aria-describedby="freya-prompt-hint"
             />
-            <div className="prompt-estimate" aria-live="polite">
-              <span className={`prompt-estimate-level is-${promptGuess.level}`}>
-                {promptGuess.level}
-              </span>
-              <p className="prompt-estimate-advice">{promptGuess.advice}</p>
-              <div className="prompt-estimate-actions">
-                <button
-                  type="button"
-                  className="ghost"
-                  disabled={busy}
-                  title="Random community LoRA plus a camera/tag"
-                  onClick={() => void runRandomizePrompt()}
-                >
-                  Randomize
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  disabled={busy}
-                  title="Search community LoRAs close to this prompt"
-                  onClick={() => void runInspirePrompt()}
-                >
-                  Inspire
-                </button>
-              </div>
-            </div>
             <p id="freya-prompt-hint" className="sr-only">
               Chat with Freya. Ask to generate only when you want an image. Mode gates tool
               autonomy. {MODE_HINTS[automationMode]}
@@ -12673,7 +12647,7 @@ export default function App() {
               <div
                 className="composer-primary-cluster"
                 role="group"
-                aria-label="Models, cost, suggest, send, and run session"
+                aria-label="Models, cost, send, and run session"
               >
                 <button
                   type="button"
@@ -12852,23 +12826,6 @@ export default function App() {
                     )
                   }
                 />
-                <button
-                  type="button"
-                  className="ghost icon-btn"
-                  disabled={primaryLocked || busy || workspaceGateOpen}
-                  onClick={suggestIdeas}
-                  title={
-                    primaryLocked
-                      ? primaryLockReason
-                      : workspaceGateOpen
-                        ? "Answer or dismiss Workspace questions/suggestions first"
-                        : "Suggest ideas (sends a chat message)"
-                  }
-                  aria-label="Suggest ideas"
-                >
-                  <IconBulb />
-                  <span className="sr-only">Suggest ideas</span>
-                </button>
                 <button
                   type="button"
                   className="ghost icon-btn"
@@ -13463,6 +13420,32 @@ export default function App() {
               </div>
             </div>
           )}
+          <div className="prompt-estimate workspace-estimate" aria-live="polite">
+            <span className={`prompt-estimate-level is-${promptGuess.level}`}>
+              {promptGuess.level}
+            </span>
+            <p className="prompt-estimate-advice">{promptGuess.advice}</p>
+            <div className="prompt-estimate-actions">
+              <button
+                type="button"
+                className="ghost"
+                disabled={busy}
+                title="Random community LoRA plus a camera/tag"
+                onClick={() => void runRandomizePrompt()}
+              >
+                Randomize
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                disabled={busy}
+                title="Search community LoRAs close to this prompt"
+                onClick={() => void runInspirePrompt()}
+              >
+                Inspire
+              </button>
+            </div>
+          </div>
           {(workspaceQuestions.length > 0 ||
             ideas.length > 0 ||
             suggestNote ||
