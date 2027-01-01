@@ -23,12 +23,15 @@ import {
 } from "./sessionBind.js";
 import {
   allowAdultSuggest,
+  coveringPins,
   estimatePrompt,
+  GAUGE_LABELS,
   inspireQuery,
+  pickCommunityImage,
   pickRandom,
   RANDOMIZE_SFW_QUERIES,
-  RANDOMIZE_SFW_TAGS,
   sessionHasAdultHint,
+  THANOS_QUOTE,
 } from "./promptEstimate.js";
 import {
   applyPendingFavoriteRemovals,
@@ -9362,45 +9365,106 @@ export default function App() {
     });
   };
 
-  const runRandomizePrompt = async () => {
-    setError("");
+  const fetchCommunityForPin = async (pin) => {
+    const q = new URLSearchParams();
+    const versionId = pin?.versionId || pin?.modelVersionId;
+    const modelId = pin?.modelId;
+    if (versionId) q.set("modelVersionId", String(versionId));
+    else if (modelId) q.set("modelId", String(modelId));
+    else return [];
+    q.set("limit", "20");
+    const data = await api(`/v1/civitai/images?${q}`);
+    return data.items || [];
+  };
+
+  const mapPromptThroughMatrix = async (text) => {
+    const raw = String(text || "").trim();
+    if (!raw) return "";
     try {
-      const q = adultSuggest
-        ? inspireQuery(prompt) || pickRandom(RANDOMIZE_SFW_QUERIES)
-        : pickRandom(RANDOMIZE_SFW_QUERIES);
-      const items = await searchLorasForQuery(q || "portrait illustration");
-      const hit = pickRandom(items);
-      if (hit) await pinToUse(hit);
-      const extra = pickRandom(RANDOMIZE_SFW_TAGS);
-      if (extra && !String(prompt).toLowerCase().includes(extra.toLowerCase())) {
-        setPrompt((p) => (String(p).trim() ? `${String(p).trim()}, ${extra}` : extra));
-      }
-      setSavedMsg(hit ? `Random LoRA: ${hit.name}` : "Random tag added.");
-    } catch (e) {
-      setError(e.message || "Randomize failed");
+      const data = await api("/v1/tags/map", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: raw }),
+      });
+      return String(data.prompt || raw).trim();
+    } catch {
+      return stripA1111ResourceTags(raw);
     }
   };
 
-  const runInspirePrompt = async () => {
-    const q = inspireQuery(prompt);
-    if (!q) {
-      setError("Type a prompt, then Inspire.");
+  const applyCommunityTagging = async (image, sourceLabel) => {
+    const stripped = stripA1111ResourceTags(String(image?.prompt || "").trim());
+    const mapped = await mapPromptThroughMatrix(stripped);
+    if (!mapped) {
+      setSavedMsg("No tags on that community image.");
       return;
     }
+    setPrompt(mapped);
+    setLocalPromptFormat("tags");
+    setSession((s) => ({ ...s, promptFormat: "tags" }));
+    patchGenMeta({
+      positivePrompt: mapped,
+      negativePrompt: String(image?.negativePrompt || image?.negative || "").trim(),
+    });
+    void flushGenMeta();
+    setSavedMsg(sourceLabel);
+  };
+
+  const runPromptDiscover = async (mode) => {
     setError("");
     try {
-      const items = await searchLorasForQuery(q);
-      const hit = items[0];
-      if (!hit) {
-        setSavedMsg("No close LoRA match.");
+      let pins = coveringPins(session);
+      if (!pins.length) {
+        const q =
+          mode === "inspire"
+            ? inspireQuery(prompt)
+            : adultSuggest
+              ? inspireQuery(prompt) || pickRandom(RANDOMIZE_SFW_QUERIES)
+              : pickRandom(RANDOMIZE_SFW_QUERIES);
+        if (!q) {
+          setError(mode === "inspire" ? "Type a prompt, then Inspire." : "Need a prompt or a pin.");
+          return;
+        }
+        const items = await searchLorasForQuery(q);
+        const hit = mode === "inspire" ? items[0] : pickRandom(items);
+        if (!hit) {
+          setSavedMsg("No community LoRA match.");
+          return;
+        }
+        await pinToUse(hit);
+        pins = coveringPins({ pinnedLoras: [hit] });
+        if (!pins.length) pins = [hit];
+      }
+      const pin = pins[0];
+      const images = await fetchCommunityForPin(pin);
+      const image = pickCommunityImage(images, {
+        mode,
+        prompt,
+        adultOk: adultSuggest,
+      });
+      if (!image) {
+        const mapped = await mapPromptThroughMatrix(prompt);
+        if (mapped && mapped !== prompt) {
+          setPrompt(mapped);
+          setLocalPromptFormat("tags");
+          patchGenMeta({ positivePrompt: mapped });
+          void flushGenMeta();
+        }
+        setSavedMsg(`Pinned ${pin.name || "LoRA"} — no community prompt to copy.`);
         return;
       }
-      await pinToUse(hit);
-      setSavedMsg(`Inspire: ${hit.name}`);
+      const how = mode === "inspire" ? "aligned" : "random";
+      await applyCommunityTagging(
+        image,
+        `${how} tags from community · ${pin.name || "LoRA"}`,
+      );
     } catch (e) {
-      setError(e.message || "Inspire failed");
+      setError(e.message || (mode === "inspire" ? "Inspire failed" : "Randomize failed"));
     }
   };
+
+  const runRandomizePrompt = () => runPromptDiscover("random");
+  const runInspirePrompt = () => runPromptDiscover("inspire");
 
   const executeBatch = async (batch, goal) => {
     const sessionId = activeIdRef.current;
@@ -13440,12 +13504,14 @@ export default function App() {
             <div
               className={`prompt-gauge is-${promptGuess.level}`}
               role="img"
-              aria-label={`Prompt estimate ${promptGuess.level}`}
+              aria-label={`Prompt estimate ${promptGuess.label}`}
             >
               <div className="prompt-gauge-track">
-                <span>Low</span>
-                <span>Normal</span>
-                <span>High</span>
+                <span>{GAUGE_LABELS.low}</span>
+                <span className="prompt-gauge-balanced" title={THANOS_QUOTE}>
+                  {GAUGE_LABELS.balanced}
+                </span>
+                <span>{GAUGE_LABELS.high}</span>
                 <i className="prompt-gauge-needle" aria-hidden="true" />
               </div>
             </div>
@@ -13462,7 +13528,7 @@ export default function App() {
                 >
                   <IconDice />
                 </button>
-                <p className="estimate-action-cap">Random LoRA + tag</p>
+                <p className="estimate-action-cap">Random community tags</p>
               </div>
               <div className="estimate-action-wrap">
                 <button
@@ -13475,7 +13541,7 @@ export default function App() {
                 >
                   <IconSpark />
                 </button>
-                <p className="estimate-action-cap">LoRAs matching this prompt</p>
+                <p className="estimate-action-cap">Prompt-aligned community tags</p>
               </div>
             </div>
           </div>

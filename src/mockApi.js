@@ -3953,6 +3953,12 @@ export async function mockApi(path, opts = {}) {
     g.locked = true;
     return { settings: g, persisted: true };
   }
+  if (p === "/v1/tags/map" && method === "POST") {
+    const body = parseBody(opts);
+    const text = String(body.text || "").trim();
+    return { prompt: text };
+  }
+
   if (p === "/v1/civitai/images" && method === "GET") {
     const allowNsfw = Boolean(state.settings?.alignment?.allowNsfwLocal);
     const modelId = Number(url.searchParams.get("modelId") || 0) || null;

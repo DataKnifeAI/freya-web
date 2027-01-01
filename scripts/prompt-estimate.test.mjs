@@ -2,24 +2,30 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   allowAdultSuggest,
+  coveringPins,
   estimatePrompt,
+  GAUGE_LABELS,
   inspireQuery,
+  pickCommunityImage,
   sessionHasAdultHint,
+  THANOS_QUOTE,
 } from "../src/promptEstimate.js";
 
 describe("estimatePrompt", () => {
-  it("low when the line is vague", () => {
+  it("too low when the line is vague", () => {
     const e = estimatePrompt("a person");
     assert.equal(e.level, "low");
+    assert.equal(e.label, GAUGE_LABELS.low);
     assert.match(e.advice, /guess/i);
   });
 
-  it("normal when count and camera are present", () => {
+  it("balanced when count and camera are present", () => {
     const e = estimatePrompt("1girl, solo, looking at viewer, cafe, smile");
-    assert.equal(e.level, "normal");
+    assert.equal(e.level, "balanced");
+    assert.equal(e.label, "Balanced");
   });
 
-  it("high when girl and boy counts fight", () => {
+  it("too high when girl and boy counts fight", () => {
     const e = estimatePrompt("1girl, 1boy, solo, masterpiece, best quality, looking at viewer");
     assert.equal(e.level, "high");
     assert.match(e.advice, /fight/i);
@@ -47,5 +53,51 @@ describe("allowAdultSuggest", () => {
 describe("inspireQuery", () => {
   it("takes the first clause, drops lora tags", () => {
     assert.equal(inspireQuery("<lora:x:1>, knight in rain, 1girl"), "knight in rain");
+  });
+});
+
+describe("pickCommunityImage", () => {
+  const images = [
+    { id: 1, prompt: "1girl, cafe, smile", nsfw: false },
+    { id: 2, prompt: "landscape, mountain", nsfw: false },
+    { id: 3, prompt: "1girl, nude", nsfw: true, nsfwLevel: "X" },
+  ];
+
+  it("inspire picks the image overlapping the prompt", () => {
+    const hit = pickCommunityImage(images, {
+      mode: "inspire",
+      prompt: "cafe smile",
+      adultOk: false,
+    });
+    assert.equal(hit.id, 1);
+  });
+
+  it("skips adult posts unless allowed", () => {
+    const hit = pickCommunityImage(images, {
+      mode: "inspire",
+      prompt: "nude",
+      adultOk: false,
+    });
+    assert.ok(!hit || hit.id !== 3);
+  });
+});
+
+describe("coveringPins", () => {
+  it("drops checkpoints", () => {
+    const pins = coveringPins({
+      pinnedLoras: [
+        { name: "hero", path: "a.safetensors" },
+        { name: "xl", kind: "checkpoint", path: "b.safetensors" },
+      ],
+    });
+    assert.equal(pins.length, 1);
+    assert.equal(pins[0].name, "hero");
+  });
+});
+
+describe("thanos", () => {
+  it("keeps the quote", () => {
+    assert.match(THANOS_QUOTE, /balanced/i);
+    assert.match(THANOS_QUOTE, /T\./);
   });
 });

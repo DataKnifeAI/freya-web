@@ -662,6 +662,32 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   pointer-events: none;
   user-select: none;
 }
+.prompt-gauge-balanced {
+  pointer-events: auto;
+  position: relative;
+  cursor: default;
+}
+.prompt-gauge-balanced:hover::after,
+.prompt-gauge-balanced:focus-visible::after {
+  content: "Perfectly balanced, as all things should be. — T.";
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--chrome-line, rgba(197,213,206,.22));
+  background: var(--ink, #0e1418);
+  color: var(--mist-light, #c5d5ce);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  line-height: 1.35;
+  z-index: 3;
+  pointer-events: none;
+}
 .prompt-gauge-track {
   position: relative;
   display: grid;
@@ -679,12 +705,12 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   opacity: 0.45;
 }
 .prompt-gauge.is-low .prompt-gauge-track span:nth-child(1),
-.prompt-gauge.is-normal .prompt-gauge-track span:nth-child(2),
+.prompt-gauge.is-balanced .prompt-gauge-track span:nth-child(2),
 .prompt-gauge.is-high .prompt-gauge-track span:nth-child(3) {
   opacity: 1;
 }
 .prompt-gauge.is-low .prompt-gauge-track span:nth-child(1) { color: var(--apricot, #e8c4a8); }
-.prompt-gauge.is-normal .prompt-gauge-track span:nth-child(2) { color: var(--mist-light, #c5d5ce); }
+.prompt-gauge.is-balanced .prompt-gauge-track span:nth-child(2) { color: var(--mist-light, #c5d5ce); }
 .prompt-gauge.is-high .prompt-gauge-track span:nth-child(3) { color: var(--ember, #d46a6a); }
 .prompt-gauge-needle {
   position: absolute;
@@ -697,7 +723,7 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   transform: translateX(-50%);
 }
 .prompt-gauge.is-low .prompt-gauge-needle { left: 16.666%; }
-.prompt-gauge.is-normal .prompt-gauge-needle { left: 50%; }
+.prompt-gauge.is-balanced .prompt-gauge-needle { left: 50%; }
 .prompt-gauge.is-high .prompt-gauge-needle { left: 83.333%; color: var(--ember, #d46a6a); border-top-color: var(--ember, #d46a6a); }
 .prompt-estimate-advice {
   margin: 0;
