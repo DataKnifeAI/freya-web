@@ -12435,19 +12435,6 @@ export default function App() {
                   <IconSizeAspect size={genMeta.size} />
                   <span className="sr-only">{sizePresetLabel(genMeta.size)}</span>
                 </button>
-                <button
-                  type="button"
-                  className="ghost icon-btn compose-qty"
-                  title={`Quantity ${genMeta.quantity || 1} — click to cycle 1–4`}
-                  aria-label={`Quantity ${genMeta.quantity || 1}`}
-                  onClick={() => {
-                    const n = Number(genMeta.quantity) || 1;
-                    patchGenMeta({ quantity: n >= 4 ? 1 : n + 1 });
-                    void flushGenMeta();
-                  }}
-                >
-                  {Number(genMeta.quantity) || 1}
-                </button>
               </div>
               <div
                 className="composer-primary-cluster"
