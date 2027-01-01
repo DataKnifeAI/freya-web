@@ -4237,11 +4237,16 @@ function CompactMenu({
         title={title || `${label}: ${valueLabel}`}
         onClick={() => onOpen(!open)}
       >
-        <span className="chrome-chip-icon" aria-hidden="true">{icon}</span>
         {iconOnly ? (
-          <span className="sr-only">{`${label}: ${valueLabel}`}</span>
+          <>
+            <span className="chrome-chip-icon compose-size-ratio" aria-hidden="true">
+              {valueLabel}
+            </span>
+            <span className="sr-only">{`${label}: ${valueLabel}`}</span>
+          </>
         ) : (
           <>
+            <span className="chrome-chip-icon">{icon}</span>
             <span className="chrome-chip-v">{valueLabel}</span>
             <span className="chrome-chip-caret">
               <IconChevron />
@@ -12501,8 +12506,8 @@ export default function App() {
                 <CompactMenu
                   iconOnly
                   label="Size"
-                  valueLabel={`${sizePresetLabel(genMeta.size)} ${genMeta.size || "1024x1024"}`}
-                  icon={<span className="compose-size-ratio">{sizeRatioLabel(genMeta.size)}</span>}
+                  valueLabel={sizeRatioLabel(genMeta.size)}
+                  title={`${sizePresetLabel(genMeta.size)} ${genMeta.size || "1024x1024"}`}
                   value={String(genMeta.size || "1024x1024").trim()}
                   options={SIZE_PRESETS.map((p) => ({
                     id: p.size,
