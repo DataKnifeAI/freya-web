@@ -31,7 +31,6 @@ import {
   pickRandom,
   RANDOMIZE_SFW_QUERIES,
   sessionHasAdultHint,
-  THANOS_QUOTE,
 } from "./promptEstimate.js";
 import {
   applyPendingFavoriteRemovals,
@@ -2772,9 +2771,14 @@ const IconChat = () => (
 /** Phone bottom nav — overflow / More sheet. */
 const IconMore = () => (
   <Svg>
-    <circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none" />
-    <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
-    <circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none" />
+  </Svg>
+);
+const IconFilters = () => (
+  <Svg>
+    <path d="M4 6h16M7 12h10M10 18h4" />
   </Svg>
 );
 const IconClear = () => (
@@ -3241,29 +3245,20 @@ function LibraryFilterBar({
   trailing = null,
   favOn = false,
   onFavToggle,
+  filterToggle = false,
 }) {
   const [sortOpen, setSortOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [kindOpen, setKindOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(!filterToggle);
   const sortLabel = LIBRARY_SORT_OPTIONS.find((opt) => opt.id === sort)?.label || "Sort";
   const groupLabel = LIBRARY_GROUP_OPTIONS.find((opt) => opt.id === groupBy)?.label || "Group";
   const kindLabel = CIVITAI_SEARCH_KIND_OPTIONS.find((opt) => opt.id === kindValue)?.label || "Type";
+  const toolsVisible = !filterToggle || filtersOpen;
   return (
     <div className="row library-toolbar library-filter-bar">
       {leading}
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => onQueryChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && onQuerySubmit) {
-            e.preventDefault();
-            onQuerySubmit();
-          }
-        }}
-        placeholder={queryPlaceholder}
-        aria-label={queryPlaceholder}
-      />
+      {toolsVisible ? (
       <div className="library-filter-tools">
         <MultiSelectDropdown
           label="Author"
@@ -3346,6 +3341,34 @@ function LibraryFilterBar({
           </button>
         ) : null}
         {trailing}
+      </div>
+      ) : null}
+      <div className="library-find">
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => onQueryChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && onQuerySubmit) {
+            e.preventDefault();
+            onQuerySubmit();
+          }
+        }}
+        placeholder={queryPlaceholder}
+        aria-label={queryPlaceholder}
+      />
+      {filterToggle ? (
+        <button
+          type="button"
+          className="ghost icon-btn"
+          title="Filters"
+          aria-label="Filters"
+          aria-pressed={filtersOpen}
+          onClick={() => setFiltersOpen((v) => !v)}
+        >
+          <IconFilters />
+        </button>
+      ) : null}
       </div>
     </div>
   );
@@ -11955,7 +11978,7 @@ export default function App() {
   };
 
   const renderAgentSubnav = () => (
-    <div className="row civitai-subnav" style={{ marginBottom: "0.75rem" }} hidden={tab !== "agent"} aria-label="Agent sections">
+    <div className="row civitai-subnav agent-subnav" hidden={tab !== "agent"} aria-label="Agent sections">
       {[...AGENT_SUBNAV].map((id) => (
         <button
           key={id}
@@ -11963,11 +11986,6 @@ export default function App() {
           className={agentFocus === id ? "primary" : "ghost"}
           aria-pressed={agentFocus === id}
           onClick={() => {
-            if (id === "meta") {
-              setAgentFocus("meta");
-              if (!genMetaDirtyRef.current) void refreshGenMeta();
-              return;
-            }
             if (id === "search" || id === "assets") openAgentLibrary(id);
             else setAgentFocus(id);
           }}
@@ -11975,7 +11993,6 @@ export default function App() {
           {AGENT_SUBNAV_LABELS[id]}
         </button>
       ))}
-      <HelpQ topic="help-civitai" label="Civitai" onOpen={openHelp} />
     </div>
   );
 
@@ -12280,6 +12297,19 @@ export default function App() {
                 <IconLogout />
               </button>
             </div>
+          )}
+          {isPhone && (
+            <button
+              type="button"
+              className="ghost icon-btn phone-more-btn"
+              title="More"
+              aria-label="More"
+              aria-expanded={phoneMoreOpen}
+              aria-haspopup="dialog"
+              onClick={() => setPhoneMoreOpen((open) => !open)}
+            >
+              <IconMore />
+            </button>
           )}
         </div>
       </header>
@@ -12723,6 +12753,7 @@ export default function App() {
           ) : null}
 
           <div className="compose">
+            <p className="prompt-estimate-advice">{promptGuess.advice}</p>
             <div className="compose-head">
               <label className="compose-label" htmlFor="freya-prompt">
                 Message Freya
@@ -12810,9 +12841,7 @@ export default function App() {
               >
                 <div className="prompt-gauge-track">
                   <span>{GAUGE_LABELS.low}</span>
-                  <span className="prompt-gauge-balanced" title={THANOS_QUOTE}>
-                    {GAUGE_LABELS.balanced}
-                  </span>
+                  <span>{GAUGE_LABELS.balanced}</span>
                   <span>{GAUGE_LABELS.high}</span>
                   <i className="prompt-gauge-needle" aria-hidden="true" />
                 </div>
@@ -12872,7 +12901,6 @@ export default function App() {
                   onOpen={(v) => setMenuOpen(v ? "size" : null)}
                 />
               </div>
-              <p className="prompt-estimate-advice">{promptGuess.advice}</p>
               <div
                 className="composer-primary-cluster"
                 role="group"
@@ -13231,10 +13259,10 @@ export default function App() {
         </div>
       )}
 
-      {tab === "agent" && agentFocus === "meta" && (
-        <section className="panel gen-meta" aria-label="Generation meta">
-          <details className="gen-meta-advanced" open>
-            <summary>Controls</summary>
+      {tab === "agent" && agentFocus === "suggestions" && (
+        <section className="panel gen-meta workspace-meta" aria-label="Generation meta">
+          <details className="gen-meta-advanced">
+            <summary>Meta</summary>
           <div className="gen-meta-grid">
             <label>
               Sampler
@@ -13650,21 +13678,7 @@ export default function App() {
                       if (kind === "images") setGalleryFavOnly((v) => !v);
                       else setSearchFavOnly((v) => !v);
                     }}
-                    trailing={
-                      <button
-                        type="button"
-                        className="primary icon-btn icon-btn-primary"
-                        disabled={kind === "models" ? busy : false}
-                        title="Search"
-                        aria-label="Search"
-                        onClick={() => {
-                          if (kind === "images") setGalleryFetchQuery(String(galleryQuery || "").trim());
-                          else searchCivitai({ immediate: true, query: searchQueryLocal });
-                        }}
-                      >
-                        <IconSearch />
-                      </button>
-                    }
+                    filterToggle={isPhone}
                   />
                 );
               })()}
@@ -13831,6 +13845,7 @@ export default function App() {
                       onGroupByChange={setFavoritesGroupBy}
                       favOn={assetsFavOnly}
                       onFavToggle={() => setAssetsFavOnly((v) => !v)}
+                      filterToggle={isPhone}
                     />
                     {filtered.length === 0 ? (
                       <div className="gallery-empty">
@@ -15703,6 +15718,14 @@ export default function App() {
               </button>
             </div>
             <nav className="phone-more-list" aria-label="Additional sections">
+              <button
+                type="button"
+                onClick={() => {
+                  toggleTheme();
+                }}
+              >
+                {theme === "dark" ? "Light" : "Dark"}
+              </button>
               {visibleTabs
                 .filter((t) => !PHONE_PRIMARY_TABS.has(t))
                 .map((t) => (
@@ -15734,6 +15757,23 @@ export default function App() {
           <button
             type="button"
             className={
+              !phoneMoreOpen && phoneSurface === "studio" && tab === "agent"
+                ? "active"
+                : ""
+            }
+            aria-current={
+              !phoneMoreOpen && phoneSurface === "studio" && tab === "agent"
+                ? "page"
+                : undefined
+            }
+            onClick={() => openPhoneStudioTab("agent")}
+          >
+            <IconAgent />
+            <span>Agent</span>
+          </button>
+          <button
+            type="button"
+            className={
               !phoneMoreOpen && phoneSurface === "studio" && tab === "gallery"
                 ? "active"
                 : ""
@@ -15747,41 +15787,6 @@ export default function App() {
           >
             <IconGallery />
             <span>Gallery</span>
-          </button>
-          <button
-            type="button"
-            className={
-              !phoneMoreOpen && phoneSurface === "studio" && tab === "agent"
-                ? "active"
-                : ""
-            }
-            aria-current={
-              !phoneMoreOpen && phoneSurface === "studio" && tab === "agent"
-                ? "page"
-                : undefined
-            }
-            onClick={() => {
-              setAgentFocus("suggestions");
-              openPhoneStudioTab("agent");
-            }}
-          >
-            <IconAgent />
-            <span>Agent</span>
-          </button>
-          <button
-            type="button"
-            className={
-              phoneMoreOpen ||
-              (phoneSurface === "studio" && !PHONE_PRIMARY_TABS.has(tab))
-                ? "active"
-                : ""
-            }
-            aria-expanded={phoneMoreOpen}
-            aria-haspopup="dialog"
-            onClick={() => setPhoneMoreOpen((open) => !open)}
-          >
-            <IconMore />
-            <span>More</span>
           </button>
         </nav>
       )}

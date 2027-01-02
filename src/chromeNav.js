@@ -25,12 +25,11 @@ export const SETTINGS_SUBNAV_LABELS = {
   prefs: "Studio",
 };
 
-/** Agent wall: Workspace · Meta · Search CivitAI · Local Assets · ? */
-export const AGENT_SUBNAV = ["suggestions", "meta", "search", "assets"];
+/** Agent wall: Workspace · Search CivitAI · Local Assets */
+export const AGENT_SUBNAV = ["suggestions", "search", "assets"];
 
 export const AGENT_SUBNAV_LABELS = {
   suggestions: "Workspace",
-  meta: "Meta",
   search: "Search CivitAI",
   assets: "Local Assets",
 };
@@ -62,6 +61,7 @@ const AGENT_FOCUS_REDIRECT = {
   installed: "assets",
   civitai: "search",
   gallery: "search",
+  meta: "suggestions",
   debug: "suggestions",
   downloads: "suggestions",
 };
