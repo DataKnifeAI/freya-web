@@ -15,6 +15,7 @@ import {
   communityShouldFetch,
   communityVisibleItems,
   communityLocalQuery,
+  communityBrowseQuery,
   applySessionSubjectSummary,
   sendForcesGenerate,
   sessionAttempts,
@@ -169,6 +170,12 @@ describe("search filters", () => {
     assert.equal(communityGalleryKey({}, true), "browse:nsfw");
     assert.equal(communityGalleryKey(null, false, "Frankie Foster"), "browse:sfw:frankie foster");
     assert.equal(communityGalleryKey({ modelId: 12, modelVersionId: 34 }, false, "Frankie"), "12:34:sfw");
+  });
+
+  it("Community browse query is empty only when a model id is set", () => {
+    assert.equal(communityBrowseQuery({ name: "x" }, "Frankie"), "Frankie");
+    assert.equal(communityBrowseQuery({ modelId: 12 }, "Frankie"), "");
+    assert.equal(communityBrowseQuery(null, "Frankie Foster"), "Frankie Foster");
   });
 
   it("Community local query is off when browse already fetched that name", () => {

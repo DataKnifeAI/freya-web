@@ -99,6 +99,7 @@ import {
   communityShouldFetch,
   communityVisibleItems,
   communityLocalQuery,
+  communityBrowseQuery,
   sessionTitleFromPins,
   resolveAgentFocus,
   resolveSettingsFocus,
@@ -11150,7 +11151,7 @@ export default function App() {
   const galleryKey = communityGalleryKey(
     galleryContext,
     Boolean(settings?.alignment?.allowNsfwLocal),
-    galleryContext ? "" : galleryFetchQuery,
+    communityBrowseQuery(galleryContext, galleryFetchQuery),
   );
 
   const imageFavorited = (item) => imageFavorites.some((f) => communityItemsMatch(f, item));
@@ -11790,9 +11791,8 @@ export default function App() {
     const q = new URLSearchParams();
     if (ctx?.modelId) q.set("modelId", String(ctx.modelId));
     if (ctx?.modelVersionId) q.set("modelVersionId", String(ctx.modelVersionId));
-    if (!ctx?.modelId && !ctx?.modelVersionId && galleryFetchQuery) {
-      q.set("query", galleryFetchQuery);
-    }
+    const browseQ = communityBrowseQuery(ctx, galleryFetchQuery);
+    if (browseQ) q.set("query", browseQ);
     q.set("limit", String(COMMUNITY_PAGE_SIZE));
     if (cursor) q.set("cursor", cursor);
     else if (page) q.set("page", String(page));
@@ -13184,7 +13184,7 @@ export default function App() {
             const source = communityVisibleItems({ remote, localFavorites: local });
             const filtered = filterSortLibraryItems(source, {
               query: communityLocalQuery({
-                scoped: Boolean(galleryContext),
+                scoped: !communityBrowseQuery(galleryContext, "_"),
                 fetchQuery: galleryFetchQuery,
                 typedQuery: galleryQuery,
               }),

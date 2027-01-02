@@ -289,6 +289,11 @@ export function applySessionSubjectSummary(session, promptHint) {
   return { ...prev, subject, summary };
 }
 
+export function communityBrowseQuery(ctx, query = "") {
+  if (ctx?.modelId != null || ctx?.modelVersionId != null) return "";
+  return String(query || "").trim();
+}
+
 export function communityGalleryKey(ctx, nsfw, query = "") {
   const id = ctx?.modelId;
   const ver = ctx?.modelVersionId;
