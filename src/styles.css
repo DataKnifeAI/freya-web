@@ -2932,6 +2932,7 @@ button.help-q:hover,
     border-top: 1px solid var(--chrome-line);
     padding: 0.15rem 0 0.2rem;
   }
+  .shell.is-phone .agent-dock[hidden] { display: none !important; }
   .shell.is-phone .agent-dock .library-filter-bar {
     width: 100%;
     padding: 0.2rem 0.55rem 0.35rem;

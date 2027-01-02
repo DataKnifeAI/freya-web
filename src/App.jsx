@@ -104,6 +104,7 @@ import {
   CIVITAI_SEARCH_KIND_OPTIONS,
   sessionTitleFromPins,
   resolveAgentFocus,
+  agentPhoneDock,
   resolveSettingsFocus,
   resolveStudioDestination,
   resolveStudioTab,
@@ -13200,7 +13201,7 @@ export default function App() {
           </button>
         ))}
       </nav>
-      <div className="agent-dock" hidden={tab !== "agent" && tab !== "settings"}>
+      <div className="agent-dock" hidden={tab !== "settings" && (tab !== "agent" || !agentPhoneDock(agentFocus).showPills)}>
         <div id="agent-library-slot" />
         <div id="agent-meta-slot" />
         {renderAgentSubnav()}
