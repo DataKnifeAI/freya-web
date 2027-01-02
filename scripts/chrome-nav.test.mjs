@@ -163,14 +163,15 @@ describe("search filters", () => {
     assert.equal(rows.length, 4);
   });
 
-  it("Community has no Civitai key without a pin or detail model", () => {
-    assert.equal(communityGalleryKey(null, false), "");
-    assert.equal(communityGalleryKey({}, false), "");
+  it("Community browse has a cache key without a pin", () => {
+    assert.equal(communityGalleryKey(null, false), "browse:sfw");
+    assert.equal(communityGalleryKey({}, true), "browse:nsfw");
     assert.equal(communityGalleryKey({ modelId: 12, modelVersionId: 34 }, false), "12:34:sfw");
   });
 
   it("Community does not refetch a cached gallery key", () => {
-    assert.equal(communityShouldFetch({ key: "", cached: false }), false);
+    assert.equal(communityShouldFetch({ key: "browse:sfw", cached: false }), true);
+    assert.equal(communityShouldFetch({ key: "browse:sfw", cached: true }), false);
     assert.equal(communityShouldFetch({ key: "12:34:sfw", cached: true }), false);
     assert.equal(communityShouldFetch({ key: "12:34:sfw", cached: false }), true);
   });

@@ -11782,8 +11782,8 @@ export default function App() {
 
   const fetchCommunityPage = async (ctx, { cursor, page, append, key }) => {
     const q = new URLSearchParams();
-    if (ctx.modelId) q.set("modelId", String(ctx.modelId));
-    if (ctx.modelVersionId) q.set("modelVersionId", String(ctx.modelVersionId));
+    if (ctx?.modelId) q.set("modelId", String(ctx.modelId));
+    if (ctx?.modelVersionId) q.set("modelVersionId", String(ctx.modelVersionId));
     q.set("limit", String(COMMUNITY_PAGE_SIZE));
     if (cursor) q.set("cursor", cursor);
     else if (page) q.set("page", String(page));
