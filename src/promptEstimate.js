@@ -41,46 +41,97 @@ export function uniquePromptTags(...lists) {
   return out;
 }
 
-export function estimatePrompt(text, extras = {}) {
-  const pos = uniquePromptTags(text, extras.positive || "");
-  const neg = uniquePromptTags(extras.negative || "");
-  const negSet = new Set(neg.map((t) => t.toLowerCase()));
-  const posNegFight = pos.some((t) => negSet.has(t.toLowerCase()));
-  const raw = pos.join(", ");
-  const parts = pos;
-  const words = raw.split(/\s+/).filter(Boolean);
-  const n = parts.length > 1 ? parts.length : words.length;
-  const hasCount = COUNT.test(raw);
-  const hasCamera = CAMERA.test(raw);
-  const girl = /\b(?:\d+\+?)?girls?\b/i.test(raw);
-  const boy = /\b(?:\d+\+?)?boys?\b/i.test(raw);
-  const mixedOk = /\bcouple\b/i.test(raw);
-  const conflictCount = girl && boy && !mixedOk;
-  const tooMany = words.length > 42 || parts.length > 20;
+const WHO_NL =
+  /\b(?:girl|boy|woman|man|lady|guy|person|people|character|knight|witch|android|catgirl|hero|figure)\b|\b(?:she|he|they)\b/i;
+const PLACE_NL =
+  /\b(?:cafe|beach|street|room|forest|city|balcony|kitchen|bedroom|rooftop|cliff|garden|station|train|office|park|night|sunset|rain)\b|\b(?:on|in|at|inside|outside)\s+\w+/i;
+const POSE_NL =
+  /\b(?:stand(?:ing)?|sit(?:ting)?|walk(?:ing)?|smil(?:e|ing)|look(?:ing)?|lean(?:ing)?|kneel(?:ing)?|run(?:ning)?|hold(?:ing)?|wear(?:ing)?|pose)\b/i;
 
-  if (!raw || (n < 4 && !hasCount && !hasCamera)) {
-    return {
-      level: "low",
-      label: GAUGE_LABELS.low,
-      advice: "Add who, a count, and a camera.",
-    };
+/** Comma lists stay tags only when every part is ≤3 words; long first clause is English. */
+export function looksLikeTagPrompt(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  if (/^(?:draw|make a|make an)\b/i.test(raw)) return false;
+  const parts = splitPromptTags(raw);
+  const firstWords = (parts[0] || "").split(/\s+/).filter(Boolean);
+  if (firstWords.length >= 6) return false;
+  if (parts.length === 1) {
+    if (POSE_NL.test(raw) || PLACE_NL.test(raw)) return false;
+    return firstWords.length <= 3;
   }
-  if (posNegFight || conflictCount || tooMany) {
-    return {
-      level: "high",
-      label: GAUGE_LABELS.high,
-      advice: posNegFight
-        ? "Same tag in + and −."
-        : conflictCount
+  const allShort = parts.every((p) => p.split(/\s+/).filter(Boolean).length <= 3);
+  if (!allShort) return false;
+  if (COUNT.test(raw)) return true;
+  const englishClause = parts.some(
+    (p) => !COUNT.test(p) && WHO_NL.test(p) && (POSE_NL.test(p) || PLACE_NL.test(p)),
+  );
+  if (englishClause) return false;
+  return true;
+}
+
+function band(level, advice) {
+  return { level, label: GAUGE_LABELS[level], advice };
+}
+
+export function estimatePrompt(text, extras = {}) {
+  const composer = String(text || "").trim();
+  const positive = String(extras.positive || "").trim();
+  const negative = String(extras.negative || "").trim();
+  const tagMode = looksLikeTagPrompt(composer) || (!composer && looksLikeTagPrompt(positive));
+  const pos = uniquePromptTags(tagMode ? composer : "", positive);
+  const neg = uniquePromptTags(negative);
+  const negSet = new Set(neg.map((t) => t.toLowerCase()));
+  const hay = tagMode
+    ? pos.join(", ")
+    : [composer, positive].filter(Boolean).join(", ");
+  const posNegFight = tagMode
+    ? pos.some((t) => negSet.has(t.toLowerCase()))
+    : neg
+        .filter((t) => t.length >= 4)
+        .some((t) => new RegExp(`\\b${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(hay));
+  const words = hay.split(/\s+/).filter(Boolean);
+  const parts = tagMode ? pos : splitPromptTags(hay);
+  const hasCount = COUNT.test(hay);
+  const hasCamera = CAMERA.test(hay);
+  const girl = /\b(?:\d+\+?)?girls?\b/i.test(hay);
+  const boy = /\b(?:\d+\+?)?boys?\b/i.test(hay);
+  const mixedOk = /\bcouple\b/i.test(hay);
+  const conflictCount = girl && boy && !mixedOk;
+
+  if (posNegFight || conflictCount) {
+    return band(
+      "high",
+      posNegFight
+        ? tagMode
+          ? "Same tag in + and −."
+          : "The same detail is in the prompt and in negatives."
+        : tagMode
           ? "Counts fight — pick a lane."
-          : "Too many tags.",
-    };
+          : "Girl and boy in one line — pick a lane or say couple.",
+    );
   }
-  return {
-    level: "balanced",
-    label: GAUGE_LABELS.balanced,
-    advice: "Ready to generate.",
-  };
+
+  if (tagMode) {
+    const n = parts.length > 1 ? parts.length : words.length;
+    const tooMany = words.length > 42 || parts.length > 20;
+    if (!hay || (n < 4 && !hasCount && !hasCamera)) {
+      return band("low", "Add who, a count, and a camera.");
+    }
+    if (tooMany) return band("high", "Too many tags.");
+    return band("balanced", "Ready to generate.");
+  }
+
+  const who = WHO_NL.test(hay);
+  const place = PLACE_NL.test(hay);
+  const pose = POSE_NL.test(hay) || hasCamera;
+  const slots = [who, place, pose].filter(Boolean).length;
+  const tooLong = words.length > 55;
+  if (!hay || (words.length < 4 && !(hasCount && hasCamera)) || (slots < 2 && !(hasCount || hasCamera))) {
+    return band("low", "Say who, what they're doing, and where.");
+  }
+  if (tooLong) return band("high", "Too much in one sentence — cut competing details.");
+  return band("balanced", "Ready to generate.");
 }
 
 export const RANDOMIZE_SFW_QUERIES = [
