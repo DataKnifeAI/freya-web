@@ -271,6 +271,23 @@ export function applySessionSubjectSummary(session, promptHint) {
   return { ...prev, subject, summary };
 }
 
+export function communityGalleryKey(ctx, nsfw) {
+  const id = ctx?.modelId;
+  const ver = ctx?.modelVersionId;
+  if (id == null && ver == null) return "";
+  return `${id ?? ""}:${ver ?? ""}:${nsfw ? "nsfw" : "sfw"}`;
+}
+
+export function communityShouldFetch({ key, cached }) {
+  return Boolean(key) && !cached;
+}
+
+export function communityVisibleItems({ remote, localFavorites }) {
+  const far = Array.isArray(remote) ? remote : [];
+  if (far.length) return far;
+  return Array.isArray(localFavorites) ? localFavorites : [];
+}
+
 export function deriveSessionSubjectSummary(text, pins) {
   const pinTitle = sessionTitleFromPins(pins);
   const summary = caveManAsk(text);

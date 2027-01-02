@@ -95,6 +95,9 @@ import {
   applySessionSubjectSummary,
   mergeSearchList,
   searchRowVisible,
+  communityGalleryKey,
+  communityShouldFetch,
+  communityVisibleItems,
   sessionTitleFromPins,
   resolveAgentFocus,
   resolveSettingsFocus,
@@ -4870,6 +4873,7 @@ export default function App() {
   const communitySentinelRef = useRef(null);
   const communityPagerRef = useRef({ key: "", cursor: null, page: null, done: true });
   const communityFlightRef = useRef(false);
+  const communityCacheRef = useRef(new Map());
   const [civitaiDetailBusy, setCivitaiDetailBusy] = useState(false);
   const [detailImageIdx, setDetailImageIdx] = useState(0);
   const [downloadJobs, setDownloadJobs] = useState([]);
@@ -11136,19 +11140,12 @@ export default function App() {
   };
   const chatLookup = presentLookup(suggestedLoras, installedAssets, civitaiQuery || "");
   const chatLookupCount = chatLookup.existing.length + chatLookup.fresh.length;
-  const suggestionAsset =
-    [...chatLookup.existing, ...chatLookup.fresh, ...installedAssets]
-      .map((item) => assetContext(item))
-      .find(Boolean) || null;
+  const pinCtx = (session?.pinnedLoras || []).map((p) => assetContext(p)).find(Boolean) || null;
   const galleryContext =
     (detailModel && assetContext(detailModel, detailSelectedVersion?.id ?? detailModel.versionId)) ||
     agentAsset ||
-    suggestionAsset;
-  const galleryKey = galleryContext
-    ? `${galleryContext.modelId || ""}:${galleryContext.modelVersionId || ""}:${
-        settings?.alignment?.allowNsfwLocal ? "nsfw" : "sfw"
-      }`
-    : "";
+    pinCtx;
+  const galleryKey = communityGalleryKey(galleryContext, Boolean(settings?.alignment?.allowNsfwLocal));
 
   const imageFavorited = (item) => imageFavorites.some((f) => communityItemsMatch(f, item));
 
@@ -11803,14 +11800,32 @@ export default function App() {
       return next;
     });
     rememberCommunityPage(data, { key, requested: cursor || "", append, added });
+    const prev = communityCacheRef.current.get(key);
+    communityCacheRef.current.set(key, {
+      items: append ? dedupeCommunityItems([...(prev?.items || []), ...incoming]) : incoming,
+      pager: communityPagerRef.current,
+    });
     if (!append) setCommunityNote("");
   };
 
   useEffect(() => {
-    if (tab !== "agent" || agentFocus !== "gallery" || !galleryKey) {
+    if (tab !== "agent" || agentFocus !== "gallery") {
       return undefined;
     }
     const ctx = galleryContext;
+    const cached = communityCacheRef.current.get(galleryKey);
+    if (!communityShouldFetch({ key: galleryKey, cached: Boolean(cached) })) {
+      if (cached) {
+        setCommunityImages(cached.items || []);
+        communityPagerRef.current = cached.pager || { key: galleryKey, cursor: null, page: null, done: true };
+        setCommunityErr("");
+      } else {
+        setCommunityImages([]);
+        setCommunityErr("");
+      }
+      setCommunityBusy(false);
+      return undefined;
+    }
     let cancel = false;
     communityPagerRef.current = { key: galleryKey, cursor: null, page: null, done: true };
     communityFlightRef.current = true;
@@ -11822,9 +11837,12 @@ export default function App() {
     fetchCommunityPage(ctx, { append: false, key: galleryKey })
       .catch((e) => {
         if (cancel) return;
-        setCommunityImages([]);
+        const msg = e.message || "Could not load community images";
+        const hit = communityCacheRef.current.get(galleryKey);
+        if (hit?.items?.length) setCommunityImages(hit.items);
+        else setCommunityImages([]);
         communityPagerRef.current = { key: galleryKey, cursor: null, page: null, done: true };
-        setCommunityErr(e.message || "Could not load community images");
+        setCommunityErr(/429|rate limit/i.test(msg) ? "Civitai is busy." : msg);
       })
       .finally(() => {
         if (cancel) return;
@@ -11870,7 +11888,7 @@ export default function App() {
     );
     io.observe(sentinel);
     return () => io.disconnect();
-  }, [tab, agentFocus, galleryKey, communityImages.length, communityBusy]);
+  }, [tab, agentFocus, galleryKey, communityImages.length]);
 
   useEffect(() => {
     if (!communityDetail) return undefined;
@@ -13101,7 +13119,9 @@ export default function App() {
       {tab === "agent" && agentFocus === "gallery" && (
         <section className="panel agent-gallery" aria-label="Community images">
           {(() => {
-            const source = communityImages.map(communityLibraryItem);
+            const remote = communityImages.map(communityLibraryItem);
+            const local = (imageFavorites || []).map(communityLibraryItem);
+            const source = communityVisibleItems({ remote, localFavorites: local, err: communityErr });
             const opts = libraryOptionLists(source, galleryQuery);
             return (
               <LibraryFilterBar
@@ -13132,11 +13152,10 @@ export default function App() {
           {communityBusy && <p className="hint">Loading community images…</p>}
           {communityErr && <p className="err">{communityErr}</p>}
           {communityNote && <p className="hint">{communityNote}</p>}
-          {!communityBusy && galleryContext && communityImages.length === 0 && !communityErr && (
-            <p className="hint">No community images for this version.</p>
-          )}
           {(() => {
-            const source = communityImages.map(communityLibraryItem);
+            const remote = communityImages.map(communityLibraryItem);
+            const local = (imageFavorites || []).map(communityLibraryItem);
+            const source = communityVisibleItems({ remote, localFavorites: local });
             const filtered = filterSortLibraryItems(source, {
               query: galleryQuery,
               authors: galleryAuthors,
@@ -13145,18 +13164,11 @@ export default function App() {
               models: galleryModels,
               sort: gallerySort,
               mode: "favorites",
-            }).filter((item) =>
-              !galleryFavOnly
-                ? true
-                : searchRowVisible(
-                    {
-                      favorite: Boolean((favorites || []).some((f) => favoriteAssetsMatch(f, item))),
-                      installed: false,
-                    },
-                    { favorite: galleryFavOnly },
-                  ),
-            );
-            if (!communityBusy && galleryContext && communityImages.length > 0 && filtered.length === 0) {
+            }).filter((item) => (!galleryFavOnly ? true : imageFavorited(item)));
+            if (!communityBusy && source.length === 0 && !communityErr) {
+              return <p className="hint">No community images yet.</p>;
+            }
+            if (!communityBusy && source.length > 0 && filtered.length === 0) {
               return <p className="hint">No community images match these filters.</p>;
             }
             const sections = groupLibraryItems(filtered, galleryGroupBy);
