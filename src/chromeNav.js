@@ -139,16 +139,27 @@ export function assetsFilterVisible(marks, filters) {
   return searchRowVisible(marks, filters);
 }
 
-export function searchRowKey(item) {
-  if (!item || typeof item !== "object") return "";
-  if (item.path) return `p:${item.path}`;
-  if (item.versionId != null && String(item.versionId)) return `v:${item.versionId}`;
-  if (item.modelVersionId != null && String(item.modelVersionId)) {
-    return `v:${item.modelVersionId}`;
+export function searchRowKeys(item) {
+  if (!item || typeof item !== "object") return [];
+  const keys = [];
+  if (item.path) keys.push(`p:${item.path}`);
+  const vid = item.versionId ?? item.modelVersionId;
+  if (vid != null && String(vid)) keys.push(`v:${vid}`);
+  if (item.modelId != null && String(item.modelId)) keys.push(`m:${item.modelId}`);
+  if (item.kind === "community-image" && item.id != null && String(item.id)) {
+    keys.push(`i:${item.id}`);
+  } else if (!keys.length && item.id != null && String(item.id)) {
+    keys.push(`i:${item.id}`);
   }
-  if (item.modelId != null && String(item.modelId)) return `m:${item.modelId}`;
-  if (item.id != null && String(item.id)) return `i:${item.id}`;
-  return String(item.name || item.modelName || "").trim().toLowerCase();
+  if (!keys.length) {
+    const name = String(item.name || item.modelName || "").trim().toLowerCase();
+    if (name) keys.push(`n:${name}`);
+  }
+  return keys;
+}
+
+export function searchRowKey(item) {
+  return searchRowKeys(item)[0] || "";
 }
 
 export function mergeSearchList({ items = [], favorites = [], installed = [], favOnly = false, instOnly = false } = {}) {
@@ -159,9 +170,9 @@ export function mergeSearchList({ items = [], favorites = [], installed = [], fa
   const seen = new Set();
   const push = (item) => {
     if (!item) return;
-    const key = searchRowKey(item);
-    if (key && seen.has(key)) return;
-    if (key) seen.add(key);
+    const keys = searchRowKeys(item);
+    if (keys.some((k) => seen.has(k))) return;
+    for (const k of keys) seen.add(k);
     rows.push(item);
   };
   for (const item of src) push(item);

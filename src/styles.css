@@ -1793,9 +1793,12 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
   margin-left: auto;
 }
 .library-filter-tools .library-ms-menu,
-.library-filter-tools .chrome-menu-list {
+.library-filter-tools .chrome-menu-list,
+.library-filter-bar .chrome-popover {
   left: auto;
   right: 0;
+  top: calc(100% + 0.2rem);
+  bottom: auto;
 }
 .library-filter-bar .icon-btn[aria-pressed="true"] {
   border-color: var(--apricot);
