@@ -10235,7 +10235,13 @@ export default function App() {
     return mapped.join(",") || CIVITAI_SEARCH_TYPES;
   };
 
-  const civitaiSearchKey = [civitaiQ.trim(), civitaiSearchLimit].join("|");
+  const civitaiSearchKey = [
+    civitaiQ.trim(),
+    civitaiApiTypesFromFilter(searchTypesFilter),
+    librarySortToCivitaiSort(searchSortLocal),
+    [...searchModels].map((s) => String(s).trim()).filter(Boolean).sort().join(","),
+    civitaiSearchLimit,
+  ].join("|");
 
   const searchCivitai = async (opts = {}) => {
     const q = String(opts.query ?? civitaiQ).trim();
@@ -10406,8 +10412,8 @@ export default function App() {
       searchCivitai({ query: q, key: civitaiSearchKey });
     }, CIVITAI_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: debounce on query/filters/tab
-  }, [civitaiQ, civitaiSearchKey, tab, agentFocus]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Type/Model/Sort filter locally; query-only fetch
+  }, [civitaiQ, civitaiSearchLimit, tab, agentFocus]);
 
   // Infinite scroll for Agent → Search (same sentinel pattern as community gallery).
   useEffect(() => {
@@ -13723,9 +13729,7 @@ export default function App() {
                   };
                 });
                 const source = mergeSearchList({
-                  items: assetsFavOnly
-                    ? [...favModels, ...(imageFavorites || [])]
-                    : enrichedInstalled,
+                  items: enrichedInstalled,
                   favorites: [],
                   installed: [],
                 });
@@ -13738,7 +13742,17 @@ export default function App() {
                   models: favoritesModels,
                   sort: favoritesSort,
                   mode: "favorites",
-                });
+                }).filter((item) =>
+                  !assetsFavOnly
+                    ? true
+                    : searchRowVisible(
+                        {
+                          favorite: Boolean((favorites || []).some((f) => favoriteAssetsMatch(f, item))),
+                          installed: true,
+                        },
+                        { favorite: assetsFavOnly },
+                      ),
+                );
                 const images = filtered.filter((item) => item?.kind === "community-image");
                 const models = filtered.filter((item) => item?.kind !== "community-image");
                 return (
