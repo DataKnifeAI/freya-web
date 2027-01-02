@@ -13135,7 +13135,12 @@ export default function App() {
           {(() => {
             const remote = communityImages.map(communityLibraryItem);
             const local = (imageFavorites || []).map(communityLibraryItem);
-            const source = communityVisibleItems({ remote, localFavorites: local, err: communityErr });
+            const source = communityVisibleItems({
+              remote,
+              localFavorites: local,
+              err: communityErr,
+              fetchQuery: galleryFetchQuery,
+            });
             const opts = libraryOptionLists(source, galleryQuery);
             return (
               <LibraryFilterBar
@@ -13181,10 +13186,14 @@ export default function App() {
           {(() => {
             const remote = communityImages.map(communityLibraryItem);
             const local = (imageFavorites || []).map(communityLibraryItem);
-            const source = communityVisibleItems({ remote, localFavorites: local });
+            const source = communityVisibleItems({
+              remote,
+              localFavorites: local,
+              fetchQuery: galleryFetchQuery,
+            });
             const filtered = filterSortLibraryItems(source, {
               query: communityLocalQuery({
-                scoped: !communityBrowseQuery(galleryContext, "_"),
+                scoped: !communityBrowseQuery(galleryContext, "x"),
                 fetchQuery: galleryFetchQuery,
                 typedQuery: galleryQuery,
               }),

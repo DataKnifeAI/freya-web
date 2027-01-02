@@ -191,7 +191,7 @@ describe("search filters", () => {
   });
 
   it("Community shows local image favorites when Civitai is empty or 429", () => {
-    const local = [{ id: "fav-1", kind: "community-image" }];
+    const local = [{ id: "fav-1", kind: "community-image", name: "Cafe" }];
     assert.deepEqual(
       communityVisibleItems({ remote: [], localFavorites: local, err: "civitai 429" }),
       local,
@@ -199,6 +199,10 @@ describe("search filters", () => {
     assert.deepEqual(
       communityVisibleItems({ remote: [{ id: "r" }], localFavorites: local, err: "" }),
       [{ id: "r" }],
+    );
+    assert.deepEqual(
+      communityVisibleItems({ remote: [], localFavorites: local, fetchQuery: "Frankie" }),
+      [],
     );
   });
 

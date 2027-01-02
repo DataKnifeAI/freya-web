@@ -315,10 +315,16 @@ export function communityShouldFetch({ key, cached }) {
   return Boolean(key) && !cached;
 }
 
-export function communityVisibleItems({ remote, localFavorites }) {
+export function communityVisibleItems({ remote, localFavorites, fetchQuery }) {
   const far = Array.isArray(remote) ? remote : [];
   if (far.length) return far;
-  return Array.isArray(localFavorites) ? localFavorites : [];
+  const local = Array.isArray(localFavorites) ? localFavorites : [];
+  const q = String(fetchQuery || "").trim().toLowerCase();
+  if (!q) return local;
+  return local.filter((item) => {
+    const hay = `${item?.name || ""} ${item?.modelName || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
 }
 
 export function deriveSessionSubjectSummary(text, pins) {
