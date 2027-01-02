@@ -115,7 +115,9 @@ describe("send force", () => {
 });
 
 describe("search filters", () => {
-  it("★ and ▣ are OR; none shows every row", () => {
+  it("neither ★ nor ▣ shows every row; both is union", () => {
+    assert.equal(searchRowVisible({ favorite: false, installed: false }, { favorite: false, installed: false }), true);
+    assert.equal(searchRowVisible({ favorite: true, installed: false }, { favorite: false, installed: false }), true);
     assert.equal(searchRowVisible({ favorite: false, installed: false }, {}), true);
     assert.equal(searchRowVisible({ favorite: true, installed: false }, { favorite: true }), true);
     assert.equal(searchRowVisible({ favorite: false, installed: true }, { favorite: true }), false);
@@ -204,10 +206,16 @@ describe("session titles", () => {
     assert.equal(pinned.summary, "rain neon street");
   });
 
-  it("Assets filter All shows every row; Favorites / Installed slice", () => {
+  it("Assets ★ / ▣ are OR; leftover All/Favorites/Installed strings still work", () => {
     assert.equal(assetsFilterVisible({ favorite: true, installed: false }, "all"), true);
     assert.equal(assetsFilterVisible({ favorite: true, installed: false }, "favorites"), true);
     assert.equal(assetsFilterVisible({ favorite: true, installed: false }, "installed"), false);
     assert.equal(assetsFilterVisible({ favorite: false, installed: true }, "installed"), true);
+    assert.equal(assetsFilterVisible({ favorite: true, installed: false }, { favorite: true }), true);
+    assert.equal(
+      assetsFilterVisible({ favorite: false, installed: true }, { favorite: true, installed: true }),
+      true,
+    );
+    assert.equal(assetsFilterVisible({ favorite: false, installed: false }, { favorite: true }), false);
   });
 });
