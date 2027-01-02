@@ -1733,6 +1733,31 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
     min-height: 0;
   }
 }
+.pane-right .library-filter-bar .icon-btn,
+.pane-right .library-filter-bar .library-ms-trigger,
+.pane-right .library-filter-bar .library-filter-select,
+.pane-right .library-filter-bar input[type="search"],
+.pane-right .civitai-subnav > button,
+.pane-right .chrome-menu > .icon-btn {
+  height: 26px;
+  min-height: 26px;
+  max-height: 26px;
+  box-sizing: border-box;
+}
+.library-filter-bar .library-filter-select {
+  background-color: var(--menu-bg);
+  color: var(--menu-text);
+  color-scheme: inherit;
+}
+.library-filter-bar .library-filter-select option {
+  background: var(--menu-bg);
+  color: var(--menu-text);
+}
+.library-filter-bar .chrome-menu-list,
+.library-filter-bar .library-ms-menu {
+  background: var(--menu-bg);
+  color: var(--menu-text);
+}
 .library-filter-bar {
   flex-wrap: wrap;
   gap: 0.4rem;

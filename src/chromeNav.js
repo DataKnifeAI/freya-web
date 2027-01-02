@@ -25,14 +25,15 @@ export const SETTINGS_SUBNAV_LABELS = {
   prefs: "Studio",
 };
 
-/** Agent wall: Workspace · Meta · Community · Search · ? */
-export const AGENT_SUBNAV = ["suggestions", "meta", "gallery", "search"];
+/** Agent wall: Workspace · Meta · Community · Search · Assets · ? */
+export const AGENT_SUBNAV = ["suggestions", "meta", "gallery", "search", "assets"];
 
 export const AGENT_SUBNAV_LABELS = {
   suggestions: "Workspace",
   gallery: "Community",
   meta: "Meta",
   search: "Search",
+  assets: "Assets",
 };
 
 export const LEGACY_TOP_TO_SETTINGS = {
@@ -44,8 +45,8 @@ export const LEGACY_TOP_TO_SETTINGS = {
 };
 
 const AGENT_FOCUS_REDIRECT = {
-  favorites: "search",
-  installed: "search",
+  favorites: "assets",
+  installed: "assets",
   civitai: "search",
   debug: "suggestions",
   downloads: "suggestions",
@@ -125,6 +126,14 @@ export function searchRowVisible(marks, filters) {
   if (marks?.favorite) k.push("star");
   if (marks?.installed) k.push("disk");
   return want.some((w) => k.includes(w));
+}
+
+export function assetsFilterVisible(marks, filter) {
+  const f = String(filter || "all");
+  if (f === "all" || !f) return true;
+  if (f === "favorites") return Boolean(marks?.favorite);
+  if (f === "installed") return Boolean(marks?.installed);
+  return true;
 }
 
 export function searchRowKey(item) {

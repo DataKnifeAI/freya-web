@@ -10,6 +10,7 @@ import {
   resolveStudioDestination,
   resolveStudioTab,
   searchRowVisible,
+  assetsFilterVisible,
   applySessionSubjectSummary,
   sendForcesGenerate,
   sessionAttempts,
@@ -85,12 +86,13 @@ describe("studio tabs", () => {
 describe("agent focus", () => {
   it("Community is still gallery id with a new label", () => {
     assert.equal(AGENT_SUBNAV_LABELS.gallery, "Community");
-    assert.deepEqual(AGENT_SUBNAV, ["suggestions", "meta", "gallery", "search"]);
+    assert.deepEqual(AGENT_SUBNAV, ["suggestions", "meta", "gallery", "search", "assets"]);
+    assert.equal(AGENT_SUBNAV_LABELS.assets, "Assets");
   });
 
-  it("drops Favorites / Installed / Log / Downloads from Agent", () => {
-    assert.equal(resolveAgentFocus("favorites"), "search");
-    assert.equal(resolveAgentFocus("installed"), "search");
+  it("maps leftover Favorites / Installed onto Assets", () => {
+    assert.equal(resolveAgentFocus("favorites"), "assets");
+    assert.equal(resolveAgentFocus("installed"), "assets");
     assert.equal(resolveAgentFocus("debug"), "suggestions");
     assert.equal(resolveAgentFocus("downloads"), "suggestions");
     assert.equal(resolveAgentFocus("civitai"), "search");
@@ -200,5 +202,12 @@ describe("session titles", () => {
     );
     assert.equal(pinned.subject, "Ada");
     assert.equal(pinned.summary, "rain neon street");
+  });
+
+  it("Assets filter All shows every row; Favorites / Installed slice", () => {
+    assert.equal(assetsFilterVisible({ favorite: true, installed: false }, "all"), true);
+    assert.equal(assetsFilterVisible({ favorite: true, installed: false }, "favorites"), true);
+    assert.equal(assetsFilterVisible({ favorite: true, installed: false }, "installed"), false);
+    assert.equal(assetsFilterVisible({ favorite: false, installed: true }, "installed"), true);
   });
 });
