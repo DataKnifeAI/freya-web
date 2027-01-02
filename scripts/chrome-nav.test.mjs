@@ -10,8 +10,12 @@ import {
   resolveStudioDestination,
   resolveStudioTab,
   searchRowVisible,
+  applySessionSubjectSummary,
   sendForcesGenerate,
   sessionAttempts,
+  sessionTitleFromPins,
+  caveManAsk,
+  deriveSessionSubjectSummary,
   SETTINGS_SUBNAV,
   TOP_TABS,
   visibleSettingsSubs,
@@ -34,8 +38,9 @@ describe("studio tabs", () => {
     assert.equal(resolveStudioTab("civitai"), "agent");
   });
 
-  it("settings subnav order is Log first", () => {
+  it("settings subnav order is Studio first", () => {
     assert.deepEqual(SETTINGS_SUBNAV, [
+      "prefs",
       "log",
       "metrics",
       "downloads",
@@ -43,7 +48,6 @@ describe("studio tabs", () => {
       "worker",
       "admin",
       "guidelines",
-      "prefs",
     ]);
   });
 
@@ -74,14 +78,14 @@ describe("studio tabs", () => {
     assert.equal(clampSettingsFocus("prefs", { isAdmin: true }), "prefs");
     assert.equal(clampSettingsFocus("worker", { isAdmin: false }), "log");
     assert.equal(clampSettingsFocus("prefs", { isAdmin: false }), "log");
-    assert.equal(clampSettingsFocus("admin", { isAdmin: true, userAuthEnabled: false }), "log");
+    assert.equal(clampSettingsFocus("admin", { isAdmin: true, userAuthEnabled: false }), "prefs");
   });
 });
 
 describe("agent focus", () => {
   it("Community is still gallery id with a new label", () => {
     assert.equal(AGENT_SUBNAV_LABELS.gallery, "Community");
-    assert.deepEqual(AGENT_SUBNAV, ["suggestions", "gallery", "meta", "search"]);
+    assert.deepEqual(AGENT_SUBNAV, ["suggestions", "meta", "gallery", "search"]);
   });
 
   it("drops Favorites / Installed / Log / Downloads from Agent", () => {
@@ -153,5 +157,48 @@ describe("session attempts", () => {
     assert.equal(rows[0].prompt, "1girl, cafe");
     assert.equal(rows[0].artifactId, "a");
     assert.equal(rows[1].artifactId, null);
+  });
+});
+
+describe("session titles", () => {
+  it("uses pin first names in pin order", () => {
+    assert.equal(
+      sessionTitleFromPins([
+        { name: "Ada Character XL" },
+        { name: "Ben-Portrait" },
+        { name: "Cyd LoRA" },
+      ]),
+      "Ada, Ben, Cyd",
+    );
+  });
+
+  it("cave-man ask drops filler; pins beat 1girl", () => {
+    assert.equal(
+      caveManAsk("a woman standing on a balcony at night"),
+      "woman balcony night",
+    );
+    const pinned = deriveSessionSubjectSummary("1girl, solo, looking at viewer, cafe", [
+      { name: "Ada Character" },
+    ]);
+    assert.equal(pinned.subject, "Ada");
+    assert.equal(pinned.summary, "1girl cafe");
+    const scene = deriveSessionSubjectSummary("rain on a neon street at night", []);
+    assert.equal(scene.subject, "rain");
+    assert.ok(scene.summary.includes("neon"));
+  });
+
+  it("keeps a stored subject unless pins override", () => {
+    const kept = applySessionSubjectSummary(
+      { subject: "city", summary: "rain neon street", goal: "1girl cafe" },
+      "1girl cafe",
+    );
+    assert.equal(kept.subject, "city");
+    assert.equal(kept.summary, "rain neon street");
+    const pinned = applySessionSubjectSummary(
+      { subject: "city", summary: "rain neon street", pinnedLoras: [{ name: "Ada Character" }] },
+      "1girl cafe",
+    );
+    assert.equal(pinned.subject, "Ada");
+    assert.equal(pinned.summary, "rain neon street");
   });
 });

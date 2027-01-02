@@ -813,8 +813,20 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.composer-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem; min-width: 0; }
+.composer-bar { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 0.35rem; min-width: 0; }
 .compose-actions { flex: none; display: flex; flex-wrap: nowrap; gap: 0.25rem; align-items: center; }
+.composer-bar .prompt-estimate-advice {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  text-align: center;
+  opacity: 0.8;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-estimate { display: grid; gap: 0.15rem; margin: 0.15rem 0 0.1rem; }
 .compose-actions .chrome-chip-icon-only.icon-btn {
   width: auto;
   min-width: 30px;
@@ -866,7 +878,7 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .icon-btn-primary { box-shadow: none; }
 /* Primary action cluster: Model + $ cost + Suggest + Send + Run on the right */
 .composer-primary-cluster {
-  margin-left: auto; flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 0.25rem;
+  margin-left: 0; flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 0.25rem;
   padding: 0.2rem; background: var(--celadon-tint);
   border: 1px solid var(--chrome-line); border-radius: 4px;
 }
