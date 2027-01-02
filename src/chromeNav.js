@@ -292,8 +292,9 @@ export function applySessionSubjectSummary(session, promptHint) {
 export function communityGalleryKey(ctx, nsfw) {
   const id = ctx?.modelId;
   const ver = ctx?.modelVersionId;
-  if (id == null && ver == null) return "";
-  return `${id ?? ""}:${ver ?? ""}:${nsfw ? "nsfw" : "sfw"}`;
+  const lane = nsfw ? "nsfw" : "sfw";
+  if (id == null && ver == null) return `browse:${lane}`;
+  return `${id ?? ""}:${ver ?? ""}:${lane}`;
 }
 
 export function communityShouldFetch({ key, cached }) {
