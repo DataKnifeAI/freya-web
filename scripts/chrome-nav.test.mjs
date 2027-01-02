@@ -91,11 +91,11 @@ describe("studio tabs", () => {
 });
 
 describe("agent focus", () => {
-  it("Agent subnav is Workspace · Meta · Search CivitAI · Local Assets", () => {
-    assert.deepEqual(AGENT_SUBNAV, ["suggestions", "meta", "search", "assets"]);
+  it("Agent subnav is Workspace · Search CivitAI · Local Assets", () => {
+    assert.deepEqual(AGENT_SUBNAV, ["suggestions", "search", "assets"]);
     assert.equal(AGENT_SUBNAV_LABELS.search, "Search CivitAI");
     assert.equal(AGENT_SUBNAV_LABELS.assets, "Local Assets");
-    assert.equal(AGENT_SUBNAV.includes("gallery"), false);
+    assert.equal(AGENT_SUBNAV.includes("meta"), false);
   });
 
   it("maps leftover Favorites / Installed onto Assets", () => {
@@ -105,6 +105,7 @@ describe("agent focus", () => {
     assert.equal(resolveAgentFocus("downloads"), "suggestions");
     assert.equal(resolveAgentFocus("civitai"), "search");
     assert.equal(resolveAgentFocus("gallery"), "search");
+    assert.equal(resolveAgentFocus("meta"), "suggestions");
   });
 });
 
