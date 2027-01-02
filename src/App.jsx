@@ -95,6 +95,7 @@ import {
   applySessionSubjectSummary,
   mergeSearchList,
   assetsFilterVisible,
+  searchRowVisible,
   sessionTitleFromPins,
   resolveAgentFocus,
   resolveSettingsFocus,
@@ -2665,6 +2666,47 @@ const IconStar = ({ filled = false }) => (
     <path d="m12 3.2 2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.6 7.2 18.1l.9-5.4-3.9-3.8 5.4-.8L12 3.2z" />
   </Svg>
 );
+const IconAuthor = () => (
+  <Svg>
+    <circle cx="12" cy="8" r="3" />
+    <path d="M6 19c0-3 2.7-5 6-5s6 2 6 5" />
+  </Svg>
+);
+const IconTag = () => (
+  <Svg>
+    <path d="M4 12 12 4h6v6l-8 8z" />
+    <circle cx="16" cy="8" r="1.2" />
+  </Svg>
+);
+const IconType = () => (
+  <Svg>
+    <rect x="4" y="6" width="16" height="4" />
+    <rect x="4" y="12" width="16" height="4" />
+  </Svg>
+);
+const IconCube = () => (
+  <Svg>
+    <path d="M12 3 20 8v8l-8 5-8-5V8z" />
+  </Svg>
+);
+const IconSort = () => (
+  <Svg>
+    <path d="M8 6v12M8 6 5 9M8 6l3 3M16 18V6M16 18l-3-3M16 18l3-3" />
+  </Svg>
+);
+const IconGrid = () => (
+  <Svg>
+    <rect x="4" y="4" width="7" height="7" />
+    <rect x="13" y="4" width="7" height="7" />
+    <rect x="4" y="13" width="7" height="7" />
+    <rect x="13" y="13" width="7" height="7" />
+  </Svg>
+);
+const IconInstalled = () => (
+  <Svg>
+    <rect x="5" y="5" width="14" height="14" />
+  </Svg>
+);
 /** Map pin — session pin (standard location pin, clearer than a thumbtack). */
 const IconPin = () => (
   <Svg>
@@ -3192,12 +3234,19 @@ function LibraryFilterBar({
   onGroupByChange,
   leading = null,
   trailing = null,
+  favOn = false,
+  instOn = false,
+  onFavToggle,
+  onInstToggle,
 }) {
+  const [sortOpen, setSortOpen] = useState(false);
+  const [groupOpen, setGroupOpen] = useState(false);
+  const sortLabel = LIBRARY_SORT_OPTIONS.find((opt) => opt.id === sort)?.label || "Sort";
+  const groupLabel = LIBRARY_GROUP_OPTIONS.find((opt) => opt.id === groupBy)?.label || "Group";
   return (
     <div className="row library-toolbar library-filter-bar">
       {leading}
       <input
-        style={{ flex: 1, minWidth: "10rem" }}
         type="search"
         value={query}
         onChange={(e) => onQueryChange(e.target.value)}
@@ -3210,64 +3259,92 @@ function LibraryFilterBar({
         placeholder={queryPlaceholder}
         aria-label={queryPlaceholder}
       />
-      <MultiSelectDropdown
-        label="Author"
-        ariaLabel="Filter by author"
-        options={authors}
-        selected={selectedAuthors}
-        onChange={onAuthorsChange}
-      />
-      <MultiSelectDropdown
-        label="Tag"
-        ariaLabel="Filter by tag"
-        options={tags}
-        selected={selectedTags}
-        onChange={onTagsChange}
-      />
-      <MultiSelectDropdown
-        label="Type"
-        ariaLabel="Filter by type"
-        options={types}
-        selected={selectedTypes}
-        onChange={onTypesChange}
-      />
-      <MultiSelectDropdown
-        label="Model"
-        ariaLabel="Filter by base model"
-        options={models}
-        selected={selectedModels}
-        onChange={onModelsChange}
-      />
-      <select
-        className="library-filter-select"
-        aria-label="Sort by"
-        value={sort}
-        onChange={(e) => onSortChange(e.target.value)}
-      >
-        {LIBRARY_SORT_OPTIONS.map((opt) => (
-          <option key={opt.id} value={opt.id}>
-            Sort: {opt.label}
-          </option>
-        ))}
-      </select>
-      <select
-        className="library-filter-select"
-        aria-label="Group by"
-        value={groupBy}
-        onChange={(e) => onGroupByChange(e.target.value)}
-      >
-        {LIBRARY_GROUP_OPTIONS.map((opt) => (
-          <option key={opt.id} value={opt.id}>
-            Group: {opt.label}
-          </option>
-        ))}
-      </select>
-      {trailing}
+      <div className="library-filter-tools">
+        <MultiSelectDropdown
+          label="Author"
+          ariaLabel="Author"
+          icon={<IconAuthor />}
+          options={authors}
+          selected={selectedAuthors}
+          onChange={onAuthorsChange}
+        />
+        <MultiSelectDropdown
+          label="Tag"
+          ariaLabel="Tag"
+          icon={<IconTag />}
+          options={tags}
+          selected={selectedTags}
+          onChange={onTagsChange}
+        />
+        <MultiSelectDropdown
+          label="Type"
+          ariaLabel="Type"
+          icon={<IconType />}
+          options={types}
+          selected={selectedTypes}
+          onChange={onTypesChange}
+        />
+        <MultiSelectDropdown
+          label="Model"
+          ariaLabel="Model"
+          icon={<IconCube />}
+          options={models}
+          selected={selectedModels}
+          onChange={onModelsChange}
+        />
+        <CompactMenu
+          label="Sort"
+          valueLabel={sortLabel}
+          icon={<IconSort />}
+          iconOnly
+          options={LIBRARY_SORT_OPTIONS}
+          value={sort}
+          onChange={onSortChange}
+          open={sortOpen}
+          onOpen={setSortOpen}
+        />
+        <CompactMenu
+          label="Group"
+          valueLabel={groupLabel}
+          icon={<IconGrid />}
+          iconOnly
+          options={LIBRARY_GROUP_OPTIONS}
+          value={groupBy}
+          onChange={onGroupByChange}
+          open={groupOpen}
+          onOpen={setGroupOpen}
+        />
+        {onFavToggle ? (
+          <button
+            type="button"
+            className="ghost icon-btn"
+            title="Favorites"
+            aria-label="Favorites"
+            aria-pressed={favOn}
+            onClick={onFavToggle}
+          >
+            <IconStar filled={favOn} />
+          </button>
+        ) : null}
+        {onInstToggle ? (
+          <button
+            type="button"
+            className="ghost icon-btn"
+            title="Installed"
+            aria-label="Installed"
+            aria-pressed={instOn}
+            onClick={onInstToggle}
+          >
+            <IconInstalled />
+          </button>
+        ) : null}
+        {trailing}
+      </div>
     </div>
   );
 }
 
-function MultiSelectDropdown({ label, options, selected, onChange, ariaLabel }) {
+function MultiSelectDropdown({ label, options, selected, onChange, ariaLabel, icon = null }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const selectedSet = new Set(selected || []);
@@ -3284,14 +3361,14 @@ function MultiSelectDropdown({ label, options, selected, onChange, ariaLabel }) 
     <div className="library-ms" ref={rootRef}>
       <button
         type="button"
-        className={`ghost library-ms-trigger${count ? " is-on" : ""}`}
+        className={`ghost icon-btn library-ms-trigger${count ? " is-on" : ""}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel || label}
+        title={count ? `${label} (${count})` : label}
         onClick={() => setOpen((v) => !v)}
       >
-        {label}
-        {count ? ` (${count})` : ""}
+        {icon || label}
       </button>
       {open ? (
         <div className="library-ms-menu" role="listbox" aria-multiselectable="true">
@@ -4289,8 +4366,8 @@ function CompactMenu({
       >
         {iconOnly ? (
           <>
-            <span className="chrome-chip-icon compose-size-ratio" aria-hidden="true">
-              {valueLabel}
+            <span className={`chrome-chip-icon${icon ? "" : " compose-size-ratio"}`} aria-hidden="true">
+              {icon || valueLabel}
             </span>
             <span className="sr-only">{`${label}: ${valueLabel}`}</span>
           </>
@@ -4675,8 +4752,12 @@ export default function App() {
   const [searchModels, setSearchModels] = useState(() => bootUiPrefs.search.models);
   const [searchSortLocal, setSearchSortLocal] = useState(() => bootUiPrefs.search.sort);
   const [searchGroupBy, setSearchGroupBy] = useState(() => bootUiPrefs.search.groupBy);
-  const [assetsFilter, setAssetsFilter] = useState("all");
-  const [assetsFilterOpen, setAssetsFilterOpen] = useState(false);
+  const [searchFavOnly, setSearchFavOnly] = useState(false);
+  const [searchInstOnly, setSearchInstOnly] = useState(false);
+  const [galleryFavOnly, setGalleryFavOnly] = useState(false);
+  const [galleryInstOnly, setGalleryInstOnly] = useState(false);
+  const [assetsFavOnly, setAssetsFavOnly] = useState(false);
+  const [assetsInstOnly, setAssetsInstOnly] = useState(false);
   const [favoritesQuery, setFavoritesQuery] = useState(() => bootUiPrefs.favorites.query || "");
   const [favoritesAuthors, setFavoritesAuthors] = useState(() => bootUiPrefs.favorites.authors);
   const [favoritesTags, setFavoritesTags] = useState(() => bootUiPrefs.favorites.tags);
@@ -13064,6 +13145,10 @@ export default function App() {
                 onSortChange={setGallerySort}
                 groupBy={galleryGroupBy}
                 onGroupByChange={setGalleryGroupBy}
+                favOn={galleryFavOnly}
+                instOn={galleryInstOnly}
+                onFavToggle={() => setGalleryFavOnly((v) => !v)}
+                onInstToggle={() => setGalleryInstOnly((v) => !v)}
               />
             );
           })()}
@@ -13083,7 +13168,15 @@ export default function App() {
               models: galleryModels,
               sort: gallerySort,
               mode: "favorites",
-            });
+            }).filter((item) =>
+              searchRowVisible(
+                {
+                  favorite: Boolean((favorites || []).some((f) => favoriteAssetsMatch(f, item))),
+                  installed: Boolean(findInstalledMatch(item, installedAssets)),
+                },
+                { favorite: galleryFavOnly, installed: galleryInstOnly },
+              ),
+            );
             if (!communityBusy && galleryContext && communityImages.length > 0 && filtered.length === 0) {
               return <p className="hint">No community images match these filters.</p>;
             }
@@ -13584,6 +13677,10 @@ export default function App() {
                     onSortChange={setSearchSortLocal}
                     groupBy={searchGroupBy}
                     onGroupByChange={setSearchGroupBy}
+                    favOn={searchFavOnly}
+                    instOn={searchInstOnly}
+                    onFavToggle={() => setSearchFavOnly((v) => !v)}
+                    onInstToggle={() => setSearchInstOnly((v) => !v)}
                     trailing={
                       <button
                         type="button"
@@ -13604,6 +13701,8 @@ export default function App() {
                   items: civitaiItems || [],
                   favorites: (favorites || []).filter((item) => item?.kind !== "community-image"),
                   installed: installedAssets || [],
+                  favOnly: searchFavOnly,
+                  instOnly: searchInstOnly,
                 });
                 const list = filterSortLibraryItems(merged, {
                   query: searchQueryLocal,
@@ -13647,9 +13746,9 @@ export default function App() {
                   };
                 });
                 const source = mergeSearchList({
-                  items: assetsFilter === "installed" ? [] : [...favModels, ...(imageFavorites || [])],
+                  items: [...favModels, ...(imageFavorites || [])],
                   favorites: [],
-                  installed: assetsFilter === "favorites" ? [] : enrichedInstalled,
+                  installed: enrichedInstalled,
                 });
                 const opts = libraryOptionLists(source, favoritesQuery);
                 const filtered = filterSortLibraryItems(source, {
@@ -13659,7 +13758,7 @@ export default function App() {
                   types: favoritesTypesFilter,
                   models: favoritesModels,
                   sort: favoritesSort,
-                  mode: assetsFilter === "installed" ? "installed" : "favorites",
+                  mode: "favorites",
                 }).filter((item) =>
                   assetsFilterVisible(
                     {
@@ -13669,7 +13768,7 @@ export default function App() {
                       ),
                       installed: Boolean(findInstalledMatch(item, installedAssets)),
                     },
-                    assetsFilter,
+                    { favorite: assetsFavOnly, installed: assetsInstOnly },
                   ),
                 );
                 const images = filtered.filter((item) => item?.kind === "community-image");
@@ -13677,27 +13776,6 @@ export default function App() {
                 return (
                   <>
                     <LibraryFilterBar
-                      leading={
-                        <CompactMenu
-                          label="Filter"
-                          valueLabel={
-                            assetsFilter === "favorites"
-                              ? "Favorites"
-                              : assetsFilter === "installed"
-                                ? "Installed"
-                                : "All"
-                          }
-                          options={[
-                            { id: "all", label: "All" },
-                            { id: "favorites", label: "Favorites" },
-                            { id: "installed", label: "Installed" },
-                          ]}
-                          value={assetsFilter}
-                          onChange={setAssetsFilter}
-                          open={assetsFilterOpen}
-                          onOpen={setAssetsFilterOpen}
-                        />
-                      }
                       query={favoritesQuery}
                       onQueryChange={setFavoritesQuery}
                       queryPlaceholder="Search assets…"
@@ -13717,13 +13795,17 @@ export default function App() {
                       onSortChange={setFavoritesSort}
                       groupBy={favoritesGroupBy}
                       onGroupByChange={setFavoritesGroupBy}
+                      favOn={assetsFavOnly}
+                      instOn={assetsInstOnly}
+                      onFavToggle={() => setAssetsFavOnly((v) => !v)}
+                      onInstToggle={() => setAssetsInstOnly((v) => !v)}
                     />
                     {filtered.length === 0 ? (
                       <div className="gallery-empty">
                         <div className="gallery-empty-art">
                           <img
-                            src={assetsFilter === "installed" ? "/empty-installed.png" : "/empty-favorites.png"}
-                            alt={assetsFilter === "installed" ? "Nothing installed yet." : "No favorites yet."}
+                            src={assetsInstOnly && !assetsFavOnly ? "/empty-installed.png" : "/empty-favorites.png"}
+                            alt={assetsInstOnly && !assetsFavOnly ? "Nothing installed yet." : "No favorites yet."}
                             className="gallery-empty-img"
                             draggable={false}
                           />

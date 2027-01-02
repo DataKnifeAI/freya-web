@@ -128,12 +128,15 @@ export function searchRowVisible(marks, filters) {
   return want.some((w) => k.includes(w));
 }
 
-export function assetsFilterVisible(marks, filter) {
-  const f = String(filter || "all");
-  if (f === "all" || !f) return true;
-  if (f === "favorites") return Boolean(marks?.favorite);
-  if (f === "installed") return Boolean(marks?.installed);
-  return false;
+export function assetsFilterVisible(marks, filters) {
+  if (typeof filters === "string") {
+    if (filters === "all" || !filters) return true;
+    return searchRowVisible(marks, {
+      favorite: filters === "favorites",
+      installed: filters === "installed",
+    });
+  }
+  return searchRowVisible(marks, filters);
 }
 
 export function searchRowKey(item) {

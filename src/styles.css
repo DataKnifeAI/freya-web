@@ -1758,11 +1758,46 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
   background: var(--menu-bg);
   color: var(--menu-text);
 }
+.pane-right .civitai-subnav > button {
+  height: 26px;
+  min-height: 26px;
+  max-height: 26px;
+  padding: 0 0.55rem;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+}
 .library-filter-bar {
-  flex-wrap: wrap;
-  gap: 0.4rem;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
   margin-bottom: 0.65rem;
   align-items: center;
+  min-width: 0;
+}
+.library-filter-bar input[type="search"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.library-filter-tools {
+  display: flex;
+  flex: none;
+  gap: 0.2rem;
+  align-items: center;
+  margin-left: auto;
+}
+.library-filter-tools .library-ms-menu,
+.library-filter-tools .chrome-menu-list {
+  left: auto;
+  right: 0;
+}
+.library-filter-bar .icon-btn[aria-pressed="true"] {
+  border-color: var(--apricot);
+  color: var(--apricot);
+}
+.library-filter-tools .library-ms-trigger {
+  width: 26px;
+  min-width: 26px;
+  padding: 0;
 }
 .library-ms {
   position: relative;

@@ -204,10 +204,16 @@ describe("session titles", () => {
     assert.equal(pinned.summary, "rain neon street");
   });
 
-  it("Assets filter All shows every row; Favorites / Installed slice", () => {
+  it("Assets ★ / ▣ are OR; leftover All/Favorites/Installed strings still work", () => {
     assert.equal(assetsFilterVisible({ favorite: true, installed: false }, "all"), true);
     assert.equal(assetsFilterVisible({ favorite: true, installed: false }, "favorites"), true);
     assert.equal(assetsFilterVisible({ favorite: true, installed: false }, "installed"), false);
     assert.equal(assetsFilterVisible({ favorite: false, installed: true }, "installed"), true);
+    assert.equal(assetsFilterVisible({ favorite: true, installed: false }, { favorite: true }), true);
+    assert.equal(
+      assetsFilterVisible({ favorite: false, installed: true }, { favorite: true, installed: true }),
+      true,
+    );
+    assert.equal(assetsFilterVisible({ favorite: false, installed: false }, { favorite: true }), false);
   });
 });
