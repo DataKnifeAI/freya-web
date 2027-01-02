@@ -25,16 +25,29 @@ export const SETTINGS_SUBNAV_LABELS = {
   prefs: "Studio",
 };
 
-/** Agent wall: Workspace · Meta · Community · Search · Assets · ? */
-export const AGENT_SUBNAV = ["suggestions", "meta", "gallery", "search", "assets"];
+/** Agent wall: Workspace · Meta · Search CivitAI · Local Assets · ? */
+export const AGENT_SUBNAV = ["suggestions", "meta", "search", "assets"];
 
 export const AGENT_SUBNAV_LABELS = {
   suggestions: "Workspace",
-  gallery: "Community",
   meta: "Meta",
-  search: "Search",
-  assets: "Assets",
+  search: "Search CivitAI",
+  assets: "Local Assets",
 };
+
+/** Civitai search category (single). LoRA vs Checkpoint is Group → Type. */
+export const CIVITAI_SEARCH_KINDS = ["images", "models", "collections"];
+
+export const CIVITAI_SEARCH_KIND_OPTIONS = [
+  { id: "images", label: "Images" },
+  { id: "models", label: "Models" },
+  { id: "collections", label: "Collections" },
+];
+
+export function civitaiSearchKind(v) {
+  const s = String(v || "").trim().toLowerCase();
+  return CIVITAI_SEARCH_KINDS.includes(s) ? s : "images";
+}
 
 export const LEGACY_TOP_TO_SETTINGS = {
   metrics: "metrics",
@@ -48,6 +61,7 @@ const AGENT_FOCUS_REDIRECT = {
   favorites: "assets",
   installed: "assets",
   civitai: "search",
+  gallery: "search",
   debug: "suggestions",
   downloads: "suggestions",
 };

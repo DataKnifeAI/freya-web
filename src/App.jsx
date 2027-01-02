@@ -100,6 +100,8 @@ import {
   communityVisibleItems,
   communityLocalQuery,
   communityBrowseQuery,
+  civitaiSearchKind,
+  CIVITAI_SEARCH_KIND_OPTIONS,
   sessionTitleFromPins,
   resolveAgentFocus,
   resolveSettingsFocus,
@@ -3227,6 +3229,10 @@ function LibraryFilterBar({
   onTagsChange,
   onTypesChange,
   onModelsChange,
+  typeMode = "multi",
+  kindValue = "images",
+  onKindChange,
+  modelsLabel = "Base",
   sort,
   onSortChange,
   groupBy,
@@ -3238,8 +3244,10 @@ function LibraryFilterBar({
 }) {
   const [sortOpen, setSortOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
+  const [kindOpen, setKindOpen] = useState(false);
   const sortLabel = LIBRARY_SORT_OPTIONS.find((opt) => opt.id === sort)?.label || "Sort";
   const groupLabel = LIBRARY_GROUP_OPTIONS.find((opt) => opt.id === groupBy)?.label || "Group";
+  const kindLabel = CIVITAI_SEARCH_KIND_OPTIONS.find((opt) => opt.id === kindValue)?.label || "Type";
   return (
     <div className="row library-toolbar library-filter-bar">
       {leading}
@@ -3273,17 +3281,31 @@ function LibraryFilterBar({
           selected={selectedTags}
           onChange={onTagsChange}
         />
+        {typeMode === "kind" ? (
+          <CompactMenu
+            label="Type"
+            valueLabel={kindLabel}
+            icon={<IconType />}
+            iconOnly
+            options={CIVITAI_SEARCH_KIND_OPTIONS}
+            value={kindValue}
+            onChange={onKindChange}
+            open={kindOpen}
+            onOpen={setKindOpen}
+          />
+        ) : (
+          <MultiSelectDropdown
+            label="Type"
+            ariaLabel="Type"
+            icon={<IconType />}
+            options={types}
+            selected={selectedTypes}
+            onChange={onTypesChange}
+          />
+        )}
         <MultiSelectDropdown
-          label="Type"
-          ariaLabel="Type"
-          icon={<IconType />}
-          options={types}
-          selected={selectedTypes}
-          onChange={onTypesChange}
-        />
-        <MultiSelectDropdown
-          label="Model"
-          ariaLabel="Model"
+          label={modelsLabel}
+          ariaLabel={modelsLabel}
           icon={<IconCube />}
           options={models}
           selected={selectedModels}
@@ -4774,6 +4796,7 @@ export default function App() {
   const [agentFocus, setAgentFocusState] = useState(() =>
     resolveAgentFocus(bootUiPrefs.agentFocus || "suggestions"),
   );
+  const [searchKind, setSearchKind] = useState("images");
   const setAgentFocus = (id) => {
     const raw = String(id || "");
     if (raw === "debug") {
@@ -7066,7 +7089,8 @@ export default function App() {
     setDetailImageIdx(0);
     setCommunityDetail(null);
     setTab("agent");
-    setAgentFocus("gallery");
+    setAgentFocus("search");
+    setSearchKind("images");
   };
 
   const selectCivitaiVariant = (versionId, fileId) => {
@@ -10401,7 +10425,7 @@ export default function App() {
 
   // Search-as-you-type on Agent → Search (debounced; AbortController cancels in-flight).
   useEffect(() => {
-    if (tab !== "agent" || agentFocus !== "search") return;
+    if (tab !== "agent" || agentFocus !== "search" || civitaiSearchKind(searchKind) !== "models") return;
     const q = civitaiQ.trim();
     if (!q) {
       const pending = civitaiAbortRef.current;
@@ -10420,11 +10444,11 @@ export default function App() {
       searchCivitai({ query: q, key: civitaiFetchKey });
     }, CIVITAI_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [civitaiFetchKey, tab, agentFocus]);
+  }, [civitaiFetchKey, tab, agentFocus, searchKind]);
 
   // Infinite scroll for Agent → Search (same sentinel pattern as community gallery).
   useEffect(() => {
-    if (tab !== "agent" || agentFocus !== "search") return undefined;
+    if (tab !== "agent" || agentFocus !== "search" || civitaiSearchKind(searchKind) !== "models") return undefined;
     const sentinel = civitaiSearchSentinelRef.current;
     if (!sentinel) return undefined;
     const root = sentinel.closest(".pane");
@@ -10448,7 +10472,7 @@ export default function App() {
     io.observe(sentinel);
     return () => io.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, agentFocus, civitaiFetchKey, civitaiItems.length, busy, civitaiSearchLimit]);
+  }, [tab, agentFocus, searchKind, civitaiFetchKey, civitaiItems.length, busy, civitaiSearchLimit]);
 
   useEffect(() => {
     if (tab !== "agent") return;
@@ -11823,7 +11847,7 @@ export default function App() {
   }, [galleryQuery]);
 
   useEffect(() => {
-    if (tab !== "agent" || agentFocus !== "gallery") {
+    if (tab !== "agent" || agentFocus !== "search" || civitaiSearchKind(searchKind) !== "images") {
       return undefined;
     }
     const ctx = galleryContext;
@@ -11867,10 +11891,10 @@ export default function App() {
       cancel = true;
       communityFlightRef.current = false;
     };
-  }, [tab, agentFocus, galleryKey]);
+  }, [tab, agentFocus, searchKind, galleryKey]);
 
   useEffect(() => {
-    if (tab !== "agent" || agentFocus !== "gallery" || !galleryKey) return undefined;
+    if (tab !== "agent" || agentFocus !== "search" || civitaiSearchKind(searchKind) !== "images" || !galleryKey) return undefined;
     const sentinel = communitySentinelRef.current;
     if (!sentinel) return undefined;
     const root = sentinel.closest(".pane");
@@ -11902,7 +11926,7 @@ export default function App() {
     );
     io.observe(sentinel);
     return () => io.disconnect();
-  }, [tab, agentFocus, galleryKey, communityImages.length]);
+  }, [tab, agentFocus, searchKind, galleryKey, communityImages.length]);
 
   useEffect(() => {
     if (!communityDetail) return undefined;
@@ -13130,107 +13154,9 @@ export default function App() {
       {renderAgentSubnav()}
       {renderSettingsSubnav()}
 
-      {tab === "agent" && agentFocus === "gallery" && (
-        <section className="panel agent-gallery" aria-label="Community images">
-          {(() => {
-            const remote = communityImages.map(communityLibraryItem);
-            const local = (imageFavorites || []).map(communityLibraryItem);
-            const source = communityVisibleItems({
-              remote,
-              localFavorites: local,
-              err: communityErr,
-              fetchQuery: galleryFetchQuery,
-            });
-            const opts = libraryOptionLists(source, galleryQuery);
-            return (
-              <LibraryFilterBar
-                query={galleryQuery}
-                onQueryChange={setGalleryQuery}
-                queryPlaceholder="Search community images…"
-                onQuerySubmit={() => setGalleryFetchQuery(String(galleryQuery || "").trim())}
-                authors={opts.authors}
-                tags={opts.tags}
-                types={opts.types}
-                models={opts.models}
-                selectedAuthors={galleryAuthors}
-                selectedTags={galleryTags}
-                selectedTypes={galleryTypesFilter}
-                selectedModels={galleryModels}
-                onAuthorsChange={setGalleryAuthors}
-                onTagsChange={setGalleryTags}
-                onTypesChange={setGalleryTypesFilter}
-                onModelsChange={setGalleryModels}
-                sort={gallerySort}
-                onSortChange={setGallerySort}
-                groupBy={galleryGroupBy}
-                onGroupByChange={setGalleryGroupBy}
-                favOn={galleryFavOnly}
-                onFavToggle={() => setGalleryFavOnly((v) => !v)}
-                trailing={
-                  <button
-                    type="button"
-                    className="primary icon-btn icon-btn-primary"
-                    title="Search"
-                    aria-label="Search"
-                    onClick={() => setGalleryFetchQuery(String(galleryQuery || "").trim())}
-                  >
-                    <IconSearch />
-                  </button>
-                }
-              />
-            );
-          })()}
-          {communityBusy && <p className="hint">Loading community images…</p>}
-          {communityErr && <p className="err">{communityErr}</p>}
-          {communityNote && <p className="hint">{communityNote}</p>}
-          {(() => {
-            const remote = communityImages.map(communityLibraryItem);
-            const local = (imageFavorites || []).map(communityLibraryItem);
-            const source = communityVisibleItems({
-              remote,
-              localFavorites: local,
-              fetchQuery: galleryFetchQuery,
-            });
-            const filtered = filterSortLibraryItems(source, {
-              query: communityLocalQuery({
-                scoped: !communityBrowseQuery(galleryContext, "x"),
-                fetchQuery: galleryFetchQuery,
-                typedQuery: galleryQuery,
-              }),
-              authors: galleryAuthors,
-              tags: galleryTags,
-              types: galleryTypesFilter,
-              models: galleryModels,
-              sort: gallerySort,
-              mode: "favorites",
-            }).filter((item) => (!galleryFavOnly ? true : imageFavorited(item)));
-            if (!communityBusy && source.length === 0 && !communityErr) {
-              return <p className="hint">No community images yet.</p>;
-            }
-            if (!communityBusy && source.length > 0 && filtered.length === 0) {
-              return <p className="hint">No community images match these filters.</p>;
-            }
-            const sections = groupLibraryItems(filtered, galleryGroupBy);
-            return (
-              <>
-                {sections.map((sec) => (
-                  <div key={sec.id}>
-                    {sec.title ? <h4 className="installed-section-title">{sec.title}</h4> : null}
-                    <ul className="agent-gallery-list">
-                      {sec.items.map((item) => renderCommunityTile(item))}
-                    </ul>
-                  </div>
-                ))}
-              </>
-            );
-          })()}
-          <div ref={communitySentinelRef} className="agent-gallery-sentinel" />
-          {communityMore && <p className="hint">Loading more images…</p>}
-        </section>
-      )}
       {tab === "agent" &&
         communityDetail &&
-        (agentFocus === "gallery" || agentFocus === "assets") && (
+        (agentFocus === "search" || agentFocus === "assets") && (
         <div
           className="civitai-modal-backdrop"
           role="presentation"
@@ -13681,42 +13607,61 @@ export default function App() {
           {agentFocus === "search" && (
             <>
               {(() => {
-                const opts = libraryOptionLists(civitaiItems || [], searchQueryLocal);
+                const kind = civitaiSearchKind(searchKind);
+                const opts = libraryOptionLists(
+                  kind === "images" ? communityImages.map(communityLibraryItem) : civitaiItems || [],
+                  kind === "images" ? galleryQuery : searchQueryLocal,
+                );
                 return (
                   <LibraryFilterBar
-                    query={searchQueryLocal}
+                    query={kind === "images" ? galleryQuery : searchQueryLocal}
                     onQueryChange={(v) => {
-                      setSearchQueryLocal(v);
-                      setCivitaiQ(v);
+                      if (kind === "images") setGalleryQuery(v);
+                      else {
+                        setSearchQueryLocal(v);
+                        setCivitaiQ(v);
+                      }
                     }}
-                    onQuerySubmit={() => searchCivitai({ immediate: true, query: searchQueryLocal })}
+                    onQuerySubmit={() => {
+                      if (kind === "images") setGalleryFetchQuery(String(galleryQuery || "").trim());
+                      else searchCivitai({ immediate: true, query: searchQueryLocal });
+                    }}
                     queryPlaceholder="Search Civitai…"
+                    typeMode="kind"
+                    kindValue={kind}
+                    onKindChange={(id) => setSearchKind(civitaiSearchKind(id))}
                     authors={opts.authors}
                     tags={opts.tags}
                     types={opts.types}
                     models={opts.models}
-                    selectedAuthors={searchAuthors}
-                    selectedTags={searchTags}
-                    selectedTypes={searchTypesFilter}
-                    selectedModels={searchModels}
-                    onAuthorsChange={setSearchAuthors}
-                    onTagsChange={setSearchTags}
-                    onTypesChange={setSearchTypesFilter}
-                    onModelsChange={setSearchModels}
-                    sort={searchSortLocal}
-                    onSortChange={setSearchSortLocal}
-                    groupBy={searchGroupBy}
-                    onGroupByChange={setSearchGroupBy}
-                    favOn={searchFavOnly}
-                    onFavToggle={() => setSearchFavOnly((v) => !v)}
+                    selectedAuthors={kind === "images" ? galleryAuthors : searchAuthors}
+                    selectedTags={kind === "images" ? galleryTags : searchTags}
+                    selectedTypes={kind === "images" ? galleryTypesFilter : searchTypesFilter}
+                    selectedModels={kind === "images" ? galleryModels : searchModels}
+                    onAuthorsChange={kind === "images" ? setGalleryAuthors : setSearchAuthors}
+                    onTagsChange={kind === "images" ? setGalleryTags : setSearchTags}
+                    onTypesChange={kind === "images" ? setGalleryTypesFilter : setSearchTypesFilter}
+                    onModelsChange={kind === "images" ? setGalleryModels : setSearchModels}
+                    sort={kind === "images" ? gallerySort : searchSortLocal}
+                    onSortChange={kind === "images" ? setGallerySort : setSearchSortLocal}
+                    groupBy={kind === "images" ? galleryGroupBy : searchGroupBy}
+                    onGroupByChange={kind === "images" ? setGalleryGroupBy : setSearchGroupBy}
+                    favOn={kind === "images" ? galleryFavOnly : searchFavOnly}
+                    onFavToggle={() => {
+                      if (kind === "images") setGalleryFavOnly((v) => !v);
+                      else setSearchFavOnly((v) => !v);
+                    }}
                     trailing={
                       <button
                         type="button"
                         className="primary icon-btn icon-btn-primary"
-                        disabled={busy}
+                        disabled={kind === "models" ? busy : false}
                         title="Search"
                         aria-label="Search"
-                        onClick={() => searchCivitai({ immediate: true, query: searchQueryLocal })}
+                        onClick={() => {
+                          if (kind === "images") setGalleryFetchQuery(String(galleryQuery || "").trim());
+                          else searchCivitai({ immediate: true, query: searchQueryLocal });
+                        }}
                       >
                         <IconSearch />
                       </button>
@@ -13724,7 +13669,60 @@ export default function App() {
                   />
                 );
               })()}
-              {(() => {
+              {civitaiSearchKind(searchKind) === "collections" && (
+                <p className="hint">No collections.</p>
+              )}
+              {civitaiSearchKind(searchKind) === "images" && (
+                <section className="panel agent-gallery" aria-label="Community images">
+          {communityBusy && <p className="hint">Loading community images…</p>}
+          {communityErr && <p className="err">{communityErr}</p>}
+          {communityNote && <p className="hint">{communityNote}</p>}
+          {(() => {
+            const remote = communityImages.map(communityLibraryItem);
+            const local = (imageFavorites || []).map(communityLibraryItem);
+            const source = communityVisibleItems({
+              remote,
+              localFavorites: local,
+              fetchQuery: galleryFetchQuery,
+            });
+            const filtered = filterSortLibraryItems(source, {
+              query: communityLocalQuery({
+                scoped: !communityBrowseQuery(galleryContext, "x"),
+                fetchQuery: galleryFetchQuery,
+                typedQuery: galleryQuery,
+              }),
+              authors: galleryAuthors,
+              tags: galleryTags,
+              types: galleryTypesFilter,
+              models: galleryModels,
+              sort: gallerySort,
+              mode: "favorites",
+            }).filter((item) => (!galleryFavOnly ? true : imageFavorited(item)));
+            if (!communityBusy && source.length === 0 && !communityErr) {
+              return <p className="hint">No community images yet.</p>;
+            }
+            if (!communityBusy && source.length > 0 && filtered.length === 0) {
+              return <p className="hint">No community images match these filters.</p>;
+            }
+            const sections = groupLibraryItems(filtered, galleryGroupBy);
+            return (
+              <>
+                {sections.map((sec) => (
+                  <div key={sec.id}>
+                    {sec.title ? <h4 className="installed-section-title">{sec.title}</h4> : null}
+                    <ul className="agent-gallery-list">
+                      {sec.items.map((item) => renderCommunityTile(item))}
+                    </ul>
+                  </div>
+                ))}
+              </>
+            );
+          })()}
+          <div ref={communitySentinelRef} className="agent-gallery-sentinel" />
+          {communityMore && <p className="hint">Loading more images…</p>}
+        </section>
+              )}
+              {civitaiSearchKind(searchKind) === "models" && (() => {
                 const merged = mergeSearchList({
                   items: civitaiItems || [],
                   favorites: (favorites || []).filter((item) => item?.kind !== "community-image"),
