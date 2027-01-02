@@ -1774,24 +1774,26 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
   box-sizing: border-box;
 }
 .library-filter-bar {
-  flex-wrap: nowrap;
+  display: flex;
+  flex-wrap: nowrap !important;
   gap: 0.25rem;
   margin-bottom: 0.65rem;
   align-items: center;
   min-width: 0;
 }
 .library-filter-bar input[type="search"] {
-  flex: 1 1 8rem;
+  flex: 1 1 0;
   min-width: 0;
   width: auto;
 }
 .library-filter-tools {
   display: flex;
-  flex: none;
+  flex: 0 0 auto;
   flex-wrap: nowrap;
   gap: 0.2rem;
   align-items: center;
   margin-left: 0;
+  width: auto;
 }
 .library-filter-tools .library-ms-menu,
 .library-filter-tools .chrome-menu-list,
@@ -2209,15 +2211,15 @@ a.civitai-open-link.civitai-link-sfw:hover {
   content: none;
 }
 .library-filter-bar {
-  flex-wrap: nowrap;
+  display: flex;
+  flex-wrap: nowrap !important;
   align-items: center;
 }
 .library-find {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  flex: 1 1 8rem;
-  order: 1;
+  flex: 1 1 0;
   min-width: 0;
 }
 .library-find input[type="search"] {
@@ -2230,8 +2232,7 @@ a.civitai-open-link.civitai-link-sfw:hover {
   justify-content: flex-end;
   gap: 0.2rem;
   width: auto;
-  flex: none;
-  order: 2;
+  flex: 0 0 auto;
 }
 .workspace-last {
   display: grid;
