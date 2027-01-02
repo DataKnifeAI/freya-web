@@ -94,7 +94,6 @@ import {
   deriveSessionSubjectSummary,
   applySessionSubjectSummary,
   mergeSearchList,
-  assetsFilterVisible,
   searchRowVisible,
   sessionTitleFromPins,
   resolveAgentFocus,
@@ -333,7 +332,7 @@ const WORKSPACE_UI_STORAGE_KEY = "freya.workspaceUi";
 /** Left cluster then Downloads (rightmost in subnav). */
 const CIVITAI_SUBVIEWS = ["search", "favorites", "installed", "downloads"];
 /** Debounce for Civitai search-as-you-type (ms). */
-const CIVITAI_SEARCH_DEBOUNCE_MS = 350;
+const CIVITAI_SEARCH_DEBOUNCE_MS = 700;
 /** Must match Civitai `types=` enum (no LyCORIS — those models are typed LoCon). */
 const CIVITAI_SEARCH_TYPES = "LORA,LoCon,DoRA,Checkpoint,TextualInversion,VAE";
 /** Page size for Agent → Search infinite scroll (cap is freya.civitaiSearchLimit). */
@@ -2702,11 +2701,6 @@ const IconGrid = () => (
     <rect x="13" y="13" width="7" height="7" />
   </Svg>
 );
-const IconInstalled = () => (
-  <Svg>
-    <rect x="5" y="5" width="14" height="14" />
-  </Svg>
-);
 /** Map pin — session pin (standard location pin, clearer than a thumbtack). */
 const IconPin = () => (
   <Svg>
@@ -3235,9 +3229,7 @@ function LibraryFilterBar({
   leading = null,
   trailing = null,
   favOn = false,
-  instOn = false,
   onFavToggle,
-  onInstToggle,
 }) {
   const [sortOpen, setSortOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
@@ -3324,18 +3316,6 @@ function LibraryFilterBar({
             onClick={onFavToggle}
           >
             <IconStar filled={favOn} />
-          </button>
-        ) : null}
-        {onInstToggle ? (
-          <button
-            type="button"
-            className="ghost icon-btn"
-            title="Installed"
-            aria-label="Installed"
-            aria-pressed={instOn}
-            onClick={onInstToggle}
-          >
-            <IconInstalled />
           </button>
         ) : null}
         {trailing}
@@ -4753,11 +4733,8 @@ export default function App() {
   const [searchSortLocal, setSearchSortLocal] = useState(() => bootUiPrefs.search.sort);
   const [searchGroupBy, setSearchGroupBy] = useState(() => bootUiPrefs.search.groupBy);
   const [searchFavOnly, setSearchFavOnly] = useState(false);
-  const [searchInstOnly, setSearchInstOnly] = useState(false);
   const [galleryFavOnly, setGalleryFavOnly] = useState(false);
-  const [galleryInstOnly, setGalleryInstOnly] = useState(false);
   const [assetsFavOnly, setAssetsFavOnly] = useState(false);
-  const [assetsInstOnly, setAssetsInstOnly] = useState(false);
   const [favoritesQuery, setFavoritesQuery] = useState(() => bootUiPrefs.favorites.query || "");
   const [favoritesAuthors, setFavoritesAuthors] = useState(() => bootUiPrefs.favorites.authors);
   const [favoritesTags, setFavoritesTags] = useState(() => bootUiPrefs.favorites.tags);
@@ -10258,6 +10235,7 @@ export default function App() {
     return mapped.join(",") || CIVITAI_SEARCH_TYPES;
   };
 
+  const civitaiFetchKey = [civitaiQ.trim(), civitaiSearchLimit].join("|");
   const civitaiSearchKey = [
     civitaiQ.trim(),
     civitaiApiTypesFromFilter(searchTypesFilter),
@@ -10271,13 +10249,11 @@ export default function App() {
     const immediate = Boolean(opts.immediate);
     const append = Boolean(opts.append);
     const cursor = opts.cursor || null;
-    // Shared Type / Model filters drive the Civitai API (legacy chips removed).
     const types =
       opts.types != null
         ? civitaiApiTypesFromFilter(opts.types)
         : civitaiApiTypesFromFilter(searchTypesFilter);
     const sort = opts.sort ?? librarySortToCivitaiSort(searchSortLocal);
-    // Prefer an explicit list; never join into one invalid Civitai enum token.
     const baseModelList = (
       Array.isArray(opts.baseModels)
         ? opts.baseModels
@@ -10376,7 +10352,10 @@ export default function App() {
       lastCivitaiSearchQRef.current = q;
     } catch (e) {
       if (e?.name === "AbortError" || ac.signal.aborted || civitaiAbortRef.current !== ac) return;
-      if (!append) setError(e.message);
+      if (!append) {
+        const msg = String(e.message || e);
+        setError(/429|rate limit/i.test(msg) ? "Civitai is busy. Wait, then search." : msg);
+      }
       civitaiSearchPagerRef.current = { ...civitaiSearchPagerRef.current, done: true };
     } finally {
       const stillOwner = civitaiAbortRef.current === ac;
@@ -10430,12 +10409,11 @@ export default function App() {
       return;
     }
     const t = setTimeout(() => {
-      civitaiSearchPagerRef.current = { key: civitaiSearchKey, cursor: null, done: true };
-      searchCivitai({ query: q, immediate: true, key: civitaiSearchKey });
+      civitaiSearchPagerRef.current = { key: civitaiFetchKey, cursor: null, done: true };
+      searchCivitai({ query: q, key: civitaiFetchKey });
     }, CIVITAI_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: debounce on query/filters/tab
-  }, [civitaiQ, civitaiSearchKey, tab, agentFocus]);
+  }, [civitaiFetchKey, tab, agentFocus]);
 
   // Infinite scroll for Agent → Search (same sentinel pattern as community gallery).
   useEffect(() => {
@@ -10447,13 +10425,13 @@ export default function App() {
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
         const pager = civitaiSearchPagerRef.current;
-        if (pager.key !== civitaiSearchKey || pager.done || civitaiSearchFlightRef.current) return;
+        if (pager.key !== civitaiFetchKey || pager.done || civitaiSearchFlightRef.current) return;
         if (!pager.cursor) return;
         if (civitaiItems.length >= civitaiSearchLimit) return;
         void searchCivitai({
           append: true,
           cursor: pager.cursor,
-          key: civitaiSearchKey,
+          key: civitaiFetchKey,
           immediate: true,
           already: civitaiItems.length,
         });
@@ -10463,7 +10441,7 @@ export default function App() {
     io.observe(sentinel);
     return () => io.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, agentFocus, civitaiSearchKey, civitaiItems.length, busy, civitaiSearchLimit]);
+  }, [tab, agentFocus, civitaiFetchKey, civitaiItems.length, busy, civitaiSearchLimit]);
 
   useEffect(() => {
     if (tab !== "agent") return;
@@ -10583,6 +10561,7 @@ export default function App() {
   const renderInstallAction = (item) => {
     const installed = findInstalledForItem(item);
     if (installed) {
+      if (agentFocus === "assets") return null;
       return (
         <button
           type="button"
@@ -13146,9 +13125,7 @@ export default function App() {
                 groupBy={galleryGroupBy}
                 onGroupByChange={setGalleryGroupBy}
                 favOn={galleryFavOnly}
-                instOn={galleryInstOnly}
                 onFavToggle={() => setGalleryFavOnly((v) => !v)}
-                onInstToggle={() => setGalleryInstOnly((v) => !v)}
               />
             );
           })()}
@@ -13169,14 +13146,14 @@ export default function App() {
               sort: gallerySort,
               mode: "favorites",
             }).filter((item) =>
-              !galleryFavOnly && !galleryInstOnly
+              !galleryFavOnly
                 ? true
                 : searchRowVisible(
                     {
                       favorite: Boolean((favorites || []).some((f) => favoriteAssetsMatch(f, item))),
-                      installed: Boolean(findInstalledMatch(item, installedAssets)),
+                      installed: false,
                     },
-                    { favorite: galleryFavOnly, installed: galleryInstOnly },
+                    { favorite: galleryFavOnly },
                   ),
             );
             if (!communityBusy && galleryContext && communityImages.length > 0 && filtered.length === 0) {
@@ -13680,9 +13657,7 @@ export default function App() {
                     groupBy={searchGroupBy}
                     onGroupByChange={setSearchGroupBy}
                     favOn={searchFavOnly}
-                    instOn={searchInstOnly}
                     onFavToggle={() => setSearchFavOnly((v) => !v)}
-                    onInstToggle={() => setSearchInstOnly((v) => !v)}
                     trailing={
                       <button
                         type="button"
@@ -13704,7 +13679,6 @@ export default function App() {
                   favorites: (favorites || []).filter((item) => item?.kind !== "community-image"),
                   installed: installedAssets || [],
                   favOnly: searchFavOnly,
-                  instOnly: searchInstOnly,
                 });
                 const list = filterSortLibraryItems(merged, {
                   query: searchQueryLocal,
@@ -13715,20 +13689,18 @@ export default function App() {
                   sort: searchSortLocal,
                   mode: "search",
                 }).filter((item) =>
-                  !searchFavOnly && !searchInstOnly
+                  !searchFavOnly
                     ? true
                     : searchRowVisible(
                         {
                           favorite: Boolean((favorites || []).some((f) => favoriteAssetsMatch(f, item))),
-                          installed: Boolean(findInstalledMatch(item, installedAssets)),
+                          installed: false,
                         },
-                        { favorite: searchFavOnly, installed: searchInstOnly },
+                        { favorite: searchFavOnly },
                       ),
                 );
-                return (
-                  <div className="asset-match-table" role="list">
-                    {list.map((item) => renderLoraCard(item, { layout: "row" }))}
-                  </div>
+                return list.length ? renderGroupedLoraSections(list, searchGroupBy) : (
+                  <div className="asset-match-table" role="list" />
                 );
               })()}
               <div ref={civitaiSearchSentinelRef} className="agent-gallery-sentinel" />
@@ -13737,7 +13709,6 @@ export default function App() {
           {agentFocus === "assets" && (
             <>
               {(() => {
-                const favModels = (favorites || []).filter((item) => item?.kind !== "community-image");
                 const enrichedInstalled = (installedAssets || []).map((asset) => {
                   const fav = (favorites || []).find((f) => favoriteAssetsMatch(f, asset));
                   return {
@@ -13757,10 +13728,14 @@ export default function App() {
                     thumbnailUrl: pickCivitaiThumb({ ...asset, thumbnailUrl: asset.thumbnailUrl }, favorites),
                   };
                 });
+                const favAll = [
+                  ...(favorites || []),
+                  ...(imageFavorites || []),
+                ];
                 const source = mergeSearchList({
-                  items: [...favModels, ...(imageFavorites || [])],
+                  items: [...enrichedInstalled, ...favAll],
                   favorites: [],
-                  installed: enrichedInstalled,
+                  installed: [],
                 });
                 const opts = libraryOptionLists(source, favoritesQuery);
                 const filtered = filterSortLibraryItems(source, {
@@ -13772,16 +13747,15 @@ export default function App() {
                   sort: favoritesSort,
                   mode: "favorites",
                 }).filter((item) =>
-                  assetsFilterVisible(
-                    {
-                      favorite: Boolean(
-                        (favorites || []).some((f) => favoriteAssetsMatch(f, item)) ||
-                          item?.kind === "community-image",
+                  !assetsFavOnly
+                    ? true
+                    : searchRowVisible(
+                        {
+                          favorite: Boolean((favorites || []).some((f) => favoriteAssetsMatch(f, item))),
+                          installed: true,
+                        },
+                        { favorite: assetsFavOnly },
                       ),
-                      installed: Boolean(findInstalledMatch(item, installedAssets)),
-                    },
-                    { favorite: assetsFavOnly, installed: assetsInstOnly },
-                  ),
                 );
                 const images = filtered.filter((item) => item?.kind === "community-image");
                 const models = filtered.filter((item) => item?.kind !== "community-image");
@@ -13808,15 +13782,13 @@ export default function App() {
                       groupBy={favoritesGroupBy}
                       onGroupByChange={setFavoritesGroupBy}
                       favOn={assetsFavOnly}
-                      instOn={assetsInstOnly}
                       onFavToggle={() => setAssetsFavOnly((v) => !v)}
-                      onInstToggle={() => setAssetsInstOnly((v) => !v)}
                     />
                     {filtered.length === 0 ? (
                       <div className="gallery-empty">
                         <div className="gallery-empty-art">
                           <img
-                            src={assetsInstOnly && !assetsFavOnly ? "/empty-installed.png" : "/empty-favorites.png"}
+                            src={assetsFavOnly ? "/empty-favorites.png" : "/empty-installed.png"}
                             alt=""
                             className="gallery-empty-img"
                             draggable={false}

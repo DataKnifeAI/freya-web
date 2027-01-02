@@ -144,6 +144,22 @@ describe("search filters", () => {
     assert.equal(disk[0].path, "loras/a.safetensors");
   });
 
+  it("Assets keeps uninstalled favorites of any kind", () => {
+    const installed = [{ name: "A", path: "loras/a.safetensors" }];
+    const favorites = [
+      { name: "A", path: "loras/a.safetensors" },
+      { name: "B", modelId: 2, kind: "LORA" },
+      { name: "ckpt", modelId: 9, kind: "Checkpoint" },
+      { name: "img", id: "c1", kind: "community-image" },
+    ];
+    const rows = mergeSearchList({
+      items: [...installed, ...favorites],
+      favorites: [],
+      installed: [],
+    });
+    assert.equal(rows.length, 4);
+  });
+
   it("mergeSearchList does not throw on null lists", () => {
     assert.deepEqual(mergeSearchList({ items: null, favorites: null, installed: undefined }), []);
   });
