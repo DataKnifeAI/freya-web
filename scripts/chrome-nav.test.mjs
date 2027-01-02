@@ -197,6 +197,32 @@ describe("search filters", () => {
       installed: [],
     });
     assert.equal(rows.length, 1);
+    assert.equal(rows[0].path, "loras/cafe.safetensors");
+  });
+
+  it("mergeSearchList keeps the installed path when the favorite was listed first", () => {
+    const rows = mergeSearchList({
+      items: [
+        { name: "Cafe", modelId: 1, versionId: 9 },
+        { name: "Cafe", path: "loras/cafe.safetensors", versionId: 9 },
+      ],
+      favorites: [],
+      installed: [],
+    });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].path, "loras/cafe.safetensors");
+  });
+
+  it("mergeSearchList keeps distinct versions of the same model", () => {
+    const rows = mergeSearchList({
+      items: [
+        { name: "Cafe", modelId: 1, versionId: 9 },
+        { name: "Cafe", modelId: 1, versionId: 10 },
+      ],
+      favorites: [],
+      installed: [],
+    });
+    assert.equal(rows.length, 2);
   });
 
   it("mergeSearchList does not throw on null lists", () => {

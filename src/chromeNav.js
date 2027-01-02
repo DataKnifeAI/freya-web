@@ -145,7 +145,6 @@ export function searchRowKeys(item) {
   if (item.path) keys.push(`p:${item.path}`);
   const vid = item.versionId ?? item.modelVersionId;
   if (vid != null && String(vid)) keys.push(`v:${vid}`);
-  if (item.modelId != null && String(item.modelId)) keys.push(`m:${item.modelId}`);
   if (item.kind === "community-image" && item.id != null && String(item.id)) {
     keys.push(`i:${item.id}`);
   } else if (!keys.length && item.id != null && String(item.id)) {
@@ -171,7 +170,15 @@ export function mergeSearchList({ items = [], favorites = [], installed = [], fa
   const push = (item) => {
     if (!item) return;
     const keys = searchRowKeys(item);
-    if (keys.some((k) => seen.has(k))) return;
+    if (keys.some((k) => seen.has(k))) {
+      const idx = rows.findIndex((r) => searchRowKeys(r).some((k) => keys.includes(k)));
+      if (idx >= 0 && keys.length > searchRowKeys(rows[idx]).length) {
+        for (const k of searchRowKeys(rows[idx])) seen.delete(k);
+        for (const k of keys) seen.add(k);
+        rows[idx] = item;
+      }
+      return;
+    }
     for (const k of keys) seen.add(k);
     rows.push(item);
   };
