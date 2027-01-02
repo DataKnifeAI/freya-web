@@ -10235,6 +10235,7 @@ export default function App() {
     return mapped.join(",") || CIVITAI_SEARCH_TYPES;
   };
 
+  const civitaiFetchKey = [civitaiQ.trim(), civitaiSearchLimit].join("|");
   const civitaiSearchKey = [
     civitaiQ.trim(),
     civitaiApiTypesFromFilter(searchTypesFilter),
@@ -10408,12 +10409,11 @@ export default function App() {
       return;
     }
     const t = setTimeout(() => {
-      civitaiSearchPagerRef.current = { key: civitaiSearchKey, cursor: null, done: true };
-      searchCivitai({ query: q, key: civitaiSearchKey });
+      civitaiSearchPagerRef.current = { key: civitaiFetchKey, cursor: null, done: true };
+      searchCivitai({ query: q, key: civitaiFetchKey });
     }, CIVITAI_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Type/Model/Sort filter locally; query-only fetch
-  }, [civitaiQ, civitaiSearchLimit, tab, agentFocus]);
+  }, [civitaiFetchKey, tab, agentFocus]);
 
   // Infinite scroll for Agent → Search (same sentinel pattern as community gallery).
   useEffect(() => {
@@ -10425,13 +10425,13 @@ export default function App() {
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
         const pager = civitaiSearchPagerRef.current;
-        if (pager.key !== civitaiSearchKey || pager.done || civitaiSearchFlightRef.current) return;
+        if (pager.key !== civitaiFetchKey || pager.done || civitaiSearchFlightRef.current) return;
         if (!pager.cursor) return;
         if (civitaiItems.length >= civitaiSearchLimit) return;
         void searchCivitai({
           append: true,
           cursor: pager.cursor,
-          key: civitaiSearchKey,
+          key: civitaiFetchKey,
           immediate: true,
           already: civitaiItems.length,
         });
@@ -10441,7 +10441,7 @@ export default function App() {
     io.observe(sentinel);
     return () => io.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, agentFocus, civitaiSearchKey, civitaiItems.length, busy, civitaiSearchLimit]);
+  }, [tab, agentFocus, civitaiFetchKey, civitaiItems.length, busy, civitaiSearchLimit]);
 
   useEffect(() => {
     if (tab !== "agent") return;
@@ -13708,7 +13708,6 @@ export default function App() {
           {agentFocus === "assets" && (
             <>
               {(() => {
-                const favModels = (favorites || []).filter((item) => item?.kind !== "community-image");
                 const enrichedInstalled = (installedAssets || []).map((asset) => {
                   const fav = (favorites || []).find((f) => favoriteAssetsMatch(f, asset));
                   return {
@@ -13729,7 +13728,7 @@ export default function App() {
                   };
                 });
                 const source = mergeSearchList({
-                  items: enrichedInstalled,
+                  items: [...enrichedInstalled, ...(imageFavorites || [])],
                   favorites: [],
                   installed: [],
                 });

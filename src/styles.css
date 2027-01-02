@@ -1763,7 +1763,8 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
   background: var(--menu-bg);
   color: var(--menu-text);
 }
-.pane-right .civitai-subnav > button {
+.pane-right .civitai-subnav > button,
+.pane-right .chrome-menu > .icon-btn {
   height: 26px;
   min-height: 26px;
   max-height: 26px;
