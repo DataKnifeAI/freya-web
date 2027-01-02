@@ -16,6 +16,8 @@ import {
   communityVisibleItems,
   communityLocalQuery,
   communityBrowseQuery,
+  civitaiSearchKind,
+  CIVITAI_SEARCH_KINDS,
   applySessionSubjectSummary,
   sendForcesGenerate,
   sessionAttempts,
@@ -89,10 +91,11 @@ describe("studio tabs", () => {
 });
 
 describe("agent focus", () => {
-  it("Community is still gallery id with a new label", () => {
-    assert.equal(AGENT_SUBNAV_LABELS.gallery, "Community");
-    assert.deepEqual(AGENT_SUBNAV, ["suggestions", "meta", "gallery", "search", "assets"]);
-    assert.equal(AGENT_SUBNAV_LABELS.assets, "Assets");
+  it("Agent subnav is Workspace · Meta · Search CivitAI · Local Assets", () => {
+    assert.deepEqual(AGENT_SUBNAV, ["suggestions", "meta", "search", "assets"]);
+    assert.equal(AGENT_SUBNAV_LABELS.search, "Search CivitAI");
+    assert.equal(AGENT_SUBNAV_LABELS.assets, "Local Assets");
+    assert.equal(AGENT_SUBNAV.includes("gallery"), false);
   });
 
   it("maps leftover Favorites / Installed onto Assets", () => {
@@ -101,7 +104,16 @@ describe("agent focus", () => {
     assert.equal(resolveAgentFocus("debug"), "suggestions");
     assert.equal(resolveAgentFocus("downloads"), "suggestions");
     assert.equal(resolveAgentFocus("civitai"), "search");
-    assert.equal(resolveAgentFocus("gallery"), "gallery");
+    assert.equal(resolveAgentFocus("gallery"), "search");
+  });
+});
+
+describe("Search CivitAI kind", () => {
+  it("Type is Images · Models · Collections, default Images", () => {
+    assert.deepEqual(CIVITAI_SEARCH_KINDS, ["images", "models", "collections"]);
+    assert.equal(civitaiSearchKind(""), "images");
+    assert.equal(civitaiSearchKind("Models"), "models");
+    assert.equal(civitaiSearchKind("lora"), "images");
   });
 });
 
