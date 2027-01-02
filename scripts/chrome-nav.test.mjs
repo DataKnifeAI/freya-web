@@ -11,6 +11,9 @@ import {
   resolveStudioTab,
   searchRowVisible,
   assetsFilterVisible,
+  communityGalleryKey,
+  communityShouldFetch,
+  communityVisibleItems,
   applySessionSubjectSummary,
   sendForcesGenerate,
   sessionAttempts,
@@ -158,6 +161,30 @@ describe("search filters", () => {
       installed: [],
     });
     assert.equal(rows.length, 4);
+  });
+
+  it("Community has no Civitai key without a pin or detail model", () => {
+    assert.equal(communityGalleryKey(null, false), "");
+    assert.equal(communityGalleryKey({}, false), "");
+    assert.equal(communityGalleryKey({ modelId: 12, modelVersionId: 34 }, false), "12:34:sfw");
+  });
+
+  it("Community does not refetch a cached gallery key", () => {
+    assert.equal(communityShouldFetch({ key: "", cached: false }), false);
+    assert.equal(communityShouldFetch({ key: "12:34:sfw", cached: true }), false);
+    assert.equal(communityShouldFetch({ key: "12:34:sfw", cached: false }), true);
+  });
+
+  it("Community shows local image favorites when Civitai is empty or 429", () => {
+    const local = [{ id: "fav-1", kind: "community-image" }];
+    assert.deepEqual(
+      communityVisibleItems({ remote: [], localFavorites: local, err: "civitai 429" }),
+      local,
+    );
+    assert.deepEqual(
+      communityVisibleItems({ remote: [{ id: "r" }], localFavorites: local, err: "" }),
+      [{ id: "r" }],
+    );
   });
 
   it("mergeSearchList does not throw on null lists", () => {
