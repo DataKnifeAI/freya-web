@@ -3246,7 +3246,8 @@ function LibraryFilterBar({
   trailing = null,
   favOn = false,
   onFavToggle,
-  filterToggle = false,
+  filterToggle = true,
+  dockOnPhone = false,
 }) {
   const [sortOpen, setSortOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
@@ -3258,12 +3259,12 @@ function LibraryFilterBar({
   const toolsVisible = !filterToggle || filtersOpen;
   const [dockSlot, setDockSlot] = useState(null);
   useLayoutEffect(() => {
-    if (!filterToggle) {
+    if (!dockOnPhone) {
       setDockSlot(null);
       return undefined;
     }
     setDockSlot(document.getElementById("agent-library-slot"));
-  }, [filterToggle]);
+  }, [dockOnPhone]);
   const bar = (
     <div className="row library-toolbar library-filter-bar">
       {leading}
@@ -3381,7 +3382,7 @@ function LibraryFilterBar({
       </div>
     </div>
   );
-  if (filterToggle && dockSlot) return createPortal(bar, dockSlot);
+  if (dockOnPhone && dockSlot) return createPortal(bar, dockSlot);
   return bar;
 }
 
@@ -4620,6 +4621,7 @@ export default function App() {
   const [helpFocus, setHelpFocus] = useState(() => readHelpHash());
   const [isPhone, setIsPhone] = useState(readIsPhoneViewport);
   const [phoneMetaSlot, setPhoneMetaSlot] = useState(null);
+  const [workspaceSheet, setWorkspaceSheet] = useState(null);
   /** Phone: show chat (left) or studio (right) — one surface at a time. Default Chat. */
   const [phoneSurface, setPhoneSurface] = useState("chat");
   const [phoneMoreOpen, setPhoneMoreOpen] = useState(false);
@@ -13287,8 +13289,30 @@ export default function App() {
       {tab === "agent" && agentFocus === "suggestions" && (() => {
         const node = (
         <section className="panel gen-meta workspace-meta" aria-label="Generation meta">
-          <details className="gen-meta-advanced">
-            <summary>Meta</summary>
+          <div className="workspace-tray">
+            <button
+              type="button"
+              className="ghost icon-btn"
+              title="Meta"
+              aria-label="Meta"
+              aria-pressed={workspaceSheet === "meta"}
+              onClick={() => setWorkspaceSheet((cur) => (cur === "meta" ? null : "meta"))}
+            >
+              <IconSliders />
+            </button>
+            <button
+              type="button"
+              className="ghost icon-btn"
+              title="Tags"
+              aria-label="Tags"
+              aria-pressed={workspaceSheet === "tags"}
+              onClick={() => setWorkspaceSheet((cur) => (cur === "tags" ? null : "tags"))}
+            >
+              <IconTag />
+            </button>
+          </div>
+          {workspaceSheet === "meta" ? (
+          <div className="workspace-sheet" aria-label="Meta">
           <div className="gen-meta-grid">
             <label>
               Sampler
@@ -13381,32 +13405,7 @@ export default function App() {
               />
             </label>
           </div>
-          </details>
-            <details className="gen-meta-advanced">
-            <summary>Advanced tags</summary>
-            <label className="gen-meta-wide">
-              Positive tags
-              <textarea
-                rows={4}
-                placeholder="Leave empty to use chat"
-                value={genMeta.positivePrompt || ""}
-                onChange={(e) => patchGenMeta({ positivePrompt: e.target.value })}
-                onBlur={() => void flushGenMeta()}
-              />
-            </label>
-            <label className="gen-meta-wide">
-              Negative tags
-              <textarea
-                rows={3}
-                value={genMeta.negativePrompt}
-                onChange={(e) => patchGenMeta({ negativePrompt: e.target.value })}
-                onBlur={() => void flushGenMeta()}
-              />
-            </label>
-            </details>
           {(session.pinnedLoras || []).length > 0 && (
-            <details className="gen-meta-advanced" open>
-              <summary>Pinned LoRAs</summary>
             <ul className="pin-list gen-meta-pins" aria-label="Pinned LoRA weights">
               {(session.pinnedLoras || []).map((l) => (
                 <li key={`meta-${loraKey(l)}`}>
@@ -13433,8 +13432,32 @@ export default function App() {
                 </li>
               ))}
             </ul>
-            </details>
           )}
+          </div>
+          ) : null}
+          {workspaceSheet === "tags" ? (
+            <div className="workspace-sheet" aria-label="Tags">
+              <label className="gen-meta-wide">
+                Positive
+                <textarea
+                  rows={4}
+                  placeholder="Leave empty to use chat"
+                  value={genMeta.positivePrompt || ""}
+                  onChange={(e) => patchGenMeta({ positivePrompt: e.target.value })}
+                  onBlur={() => void flushGenMeta()}
+                />
+              </label>
+              <label className="gen-meta-wide">
+                Negative
+                <textarea
+                  rows={3}
+                  value={genMeta.negativePrompt}
+                  onChange={(e) => patchGenMeta({ negativePrompt: e.target.value })}
+                  onBlur={() => void flushGenMeta()}
+                />
+              </label>
+            </div>
+          ) : null}
         </section>
         );
         return isPhone && phoneMetaSlot ? createPortal(node, phoneMetaSlot) : node;
@@ -13706,7 +13729,8 @@ export default function App() {
                       if (kind === "images") setGalleryFavOnly((v) => !v);
                       else setSearchFavOnly((v) => !v);
                     }}
-                    filterToggle={isPhone}
+                    filterToggle
+                    dockOnPhone={isPhone}
                   />
                 );
               })()}
@@ -13873,7 +13897,8 @@ export default function App() {
                       onGroupByChange={setFavoritesGroupBy}
                       favOn={assetsFavOnly}
                       onFavToggle={() => setAssetsFavOnly((v) => !v)}
-                      filterToggle={isPhone}
+                      filterToggle
+                      dockOnPhone={isPhone}
                     />
                     {filtered.length === 0 ? (
                       <div className="gallery-empty">
