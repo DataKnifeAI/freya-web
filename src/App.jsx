@@ -10561,6 +10561,7 @@ export default function App() {
   const renderInstallAction = (item) => {
     const installed = findInstalledForItem(item);
     if (installed) {
+      if (agentFocus === "assets") return null;
       return (
         <button
           type="button"
@@ -13727,8 +13728,12 @@ export default function App() {
                     thumbnailUrl: pickCivitaiThumb({ ...asset, thumbnailUrl: asset.thumbnailUrl }, favorites),
                   };
                 });
+                const favAll = [
+                  ...(favorites || []),
+                  ...(imageFavorites || []),
+                ];
                 const source = mergeSearchList({
-                  items: [...enrichedInstalled, ...(imageFavorites || [])],
+                  items: [...enrichedInstalled, ...favAll],
                   favorites: [],
                   installed: [],
                 });
