@@ -289,22 +289,42 @@ export function applySessionSubjectSummary(session, promptHint) {
   return { ...prev, subject, summary };
 }
 
-export function communityGalleryKey(ctx, nsfw) {
+export function communityBrowseQuery(ctx, query = "") {
+  if (ctx?.modelId != null || ctx?.modelVersionId != null) return "";
+  return String(query || "").trim();
+}
+
+export function communityGalleryKey(ctx, nsfw, query = "") {
   const id = ctx?.modelId;
   const ver = ctx?.modelVersionId;
   const lane = nsfw ? "nsfw" : "sfw";
-  if (id == null && ver == null) return `browse:${lane}`;
+  const q = String(query || "").trim().toLowerCase();
+  if (id == null && ver == null) {
+    return q ? `browse:${lane}:${q}` : `browse:${lane}`;
+  }
   return `${id ?? ""}:${ver ?? ""}:${lane}`;
+}
+
+export function communityLocalQuery({ scoped, fetchQuery, typedQuery }) {
+  if (scoped) return String(typedQuery || "");
+  if (String(fetchQuery || "").trim()) return "";
+  return String(typedQuery || "");
 }
 
 export function communityShouldFetch({ key, cached }) {
   return Boolean(key) && !cached;
 }
 
-export function communityVisibleItems({ remote, localFavorites }) {
+export function communityVisibleItems({ remote, localFavorites, fetchQuery }) {
   const far = Array.isArray(remote) ? remote : [];
   if (far.length) return far;
-  return Array.isArray(localFavorites) ? localFavorites : [];
+  const local = Array.isArray(localFavorites) ? localFavorites : [];
+  const q = String(fetchQuery || "").trim().toLowerCase();
+  if (!q) return local;
+  return local.filter((item) => {
+    const hay = `${item?.name || ""} ${item?.modelName || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
 }
 
 export function deriveSessionSubjectSummary(text, pins) {

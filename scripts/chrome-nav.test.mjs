@@ -14,6 +14,8 @@ import {
   communityGalleryKey,
   communityShouldFetch,
   communityVisibleItems,
+  communityLocalQuery,
+  communityBrowseQuery,
   applySessionSubjectSummary,
   sendForcesGenerate,
   sessionAttempts,
@@ -166,7 +168,19 @@ describe("search filters", () => {
   it("Community browse has a cache key without a pin", () => {
     assert.equal(communityGalleryKey(null, false), "browse:sfw");
     assert.equal(communityGalleryKey({}, true), "browse:nsfw");
-    assert.equal(communityGalleryKey({ modelId: 12, modelVersionId: 34 }, false), "12:34:sfw");
+    assert.equal(communityGalleryKey(null, false, "Frankie Foster"), "browse:sfw:frankie foster");
+    assert.equal(communityGalleryKey({ modelId: 12, modelVersionId: 34 }, false, "Frankie"), "12:34:sfw");
+  });
+
+  it("Community browse query is empty only when a model id is set", () => {
+    assert.equal(communityBrowseQuery({ name: "x" }, "Frankie"), "Frankie");
+    assert.equal(communityBrowseQuery({ modelId: 12 }, "Frankie"), "");
+    assert.equal(communityBrowseQuery(null, "Frankie Foster"), "Frankie Foster");
+  });
+
+  it("Community local query is off when browse already fetched that name", () => {
+    assert.equal(communityLocalQuery({ scoped: false, fetchQuery: "Frankie", typedQuery: "Frankie" }), "");
+    assert.equal(communityLocalQuery({ scoped: true, fetchQuery: "", typedQuery: "cafe" }), "cafe");
   });
 
   it("Community does not refetch a cached gallery key", () => {
@@ -177,7 +191,7 @@ describe("search filters", () => {
   });
 
   it("Community shows local image favorites when Civitai is empty or 429", () => {
-    const local = [{ id: "fav-1", kind: "community-image" }];
+    const local = [{ id: "fav-1", kind: "community-image", name: "Cafe" }];
     assert.deepEqual(
       communityVisibleItems({ remote: [], localFavorites: local, err: "civitai 429" }),
       local,
@@ -185,6 +199,10 @@ describe("search filters", () => {
     assert.deepEqual(
       communityVisibleItems({ remote: [{ id: "r" }], localFavorites: local, err: "" }),
       [{ id: "r" }],
+    );
+    assert.deepEqual(
+      communityVisibleItems({ remote: [], localFavorites: local, fetchQuery: "Frankie" }),
+      [],
     );
   });
 
