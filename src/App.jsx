@@ -94,6 +94,7 @@ import {
   deriveSessionSubjectSummary,
   applySessionSubjectSummary,
   mergeSearchList,
+  assetsFilterVisible,
   sessionTitleFromPins,
   resolveAgentFocus,
   resolveSettingsFocus,
@@ -2751,7 +2752,7 @@ const CIVITAI_SUBNAV = [
   { id: "installed", label: "Installed" },
   { id: "downloads", label: "Downloads", end: true },
 ];
-const CIVITAI_AGENT_FOCUS = new Set(["search"]);
+const CIVITAI_AGENT_FOCUS = new Set(["search", "assets"]);
 
 /** Favorites sub-tabs. Empty types stay hidden. Images are community gallery favorites. */
 const FAVORITE_TYPE_TABS = [
@@ -3189,10 +3190,12 @@ function LibraryFilterBar({
   onSortChange,
   groupBy,
   onGroupByChange,
+  leading = null,
   trailing = null,
 }) {
   return (
     <div className="row library-toolbar library-filter-bar">
+      {leading}
       <input
         style={{ flex: 1, minWidth: "10rem" }}
         type="search"
@@ -4672,6 +4675,8 @@ export default function App() {
   const [searchModels, setSearchModels] = useState(() => bootUiPrefs.search.models);
   const [searchSortLocal, setSearchSortLocal] = useState(() => bootUiPrefs.search.sort);
   const [searchGroupBy, setSearchGroupBy] = useState(() => bootUiPrefs.search.groupBy);
+  const [assetsFilter, setAssetsFilter] = useState("all");
+  const [assetsFilterOpen, setAssetsFilterOpen] = useState(false);
   const [favoritesQuery, setFavoritesQuery] = useState(() => bootUiPrefs.favorites.query || "");
   const [favoritesAuthors, setFavoritesAuthors] = useState(() => bootUiPrefs.favorites.authors);
   const [favoritesTags, setFavoritesTags] = useState(() => bootUiPrefs.favorites.tags);
@@ -11831,6 +11836,7 @@ export default function App() {
   const openAgentLibrary = (id) => {
     setAgentFocus(id);
     if (id === "search") setCivitaiSubview("search");
+    if (id === "assets") setCivitaiSubview("search");
   };
 
   const renderAgentSubnav = () => (
@@ -11847,7 +11853,7 @@ export default function App() {
               if (!genMetaDirtyRef.current) void refreshGenMeta();
               return;
             }
-            if (id === "search") openAgentLibrary("search");
+            if (id === "search" || id === "assets") openAgentLibrary(id);
             else setAgentFocus(id);
           }}
         >
@@ -13101,7 +13107,7 @@ export default function App() {
       )}
       {tab === "agent" &&
         communityDetail &&
-        (agentFocus === "gallery" || agentFocus === "favorites") && (
+        (agentFocus === "gallery" || agentFocus === "assets") && (
         <div
           className="civitai-modal-backdrop"
           role="presentation"
@@ -13617,82 +13623,113 @@ export default function App() {
               <div ref={civitaiSearchSentinelRef} className="agent-gallery-sentinel" />
             </>
           )}
-                    {agentFocus === "favorites" && (
+          {agentFocus === "assets" && (
             <>
-              {favoriteTypeTabs.length === 0 && imageFavorites.length === 0 ? (
-                <div className="gallery-empty">
-                  <div className="gallery-empty-art">
-                    <img
-                      src="/empty-favorites.png"
-                      alt="No favorites yet."
-                      className="gallery-empty-img"
-                      draggable={false}
+              {(() => {
+                const favModels = (favorites || []).filter((item) => item?.kind !== "community-image");
+                const enrichedInstalled = (installedAssets || []).map((asset) => {
+                  const fav = (favorites || []).find((f) => favoriteAssetsMatch(f, asset));
+                  return {
+                    ...asset,
+                    creator: asset.creator || fav?.creator || "",
+                    nsfw: asset.nsfw ?? fav?.nsfw,
+                    nsfwLevel: asset.nsfwLevel ?? fav?.nsfwLevel,
+                    civitaiUrl: asset.civitaiUrl || fav?.civitaiUrl || null,
+                    tags: assetTags(asset).length ? assetTags(asset) : assetTags(fav || {}),
+                    trainedWords: asset.trainedWords?.length ? asset.trainedWords : fav?.trainedWords || undefined,
+                    baseModel: asset.baseModel || fav?.baseModel || null,
+                    stats: { ...(fav?.stats || {}), ...(asset.stats || {}) },
+                    modelType: asset.modelType || asset.kind || "Asset",
+                    modelId: asset.modelId ?? fav?.modelId ?? null,
+                    versionId: asset.versionId ?? fav?.versionId ?? null,
+                    name: asset.name || asset.id,
+                    thumbnailUrl: pickCivitaiThumb({ ...asset, thumbnailUrl: asset.thumbnailUrl }, favorites),
+                  };
+                });
+                const source = mergeSearchList({
+                  items: assetsFilter === "installed" ? [] : [...favModels, ...(imageFavorites || [])],
+                  favorites: [],
+                  installed: assetsFilter === "favorites" ? [] : enrichedInstalled,
+                });
+                const opts = libraryOptionLists(source, favoritesQuery);
+                const filtered = filterSortLibraryItems(source, {
+                  query: favoritesQuery,
+                  authors: favoritesAuthors,
+                  tags: favoritesTags,
+                  types: favoritesTypesFilter,
+                  models: favoritesModels,
+                  sort: favoritesSort,
+                  mode: assetsFilter === "installed" ? "installed" : "favorites",
+                }).filter((item) =>
+                  assetsFilterVisible(
+                    {
+                      favorite: Boolean(
+                        (favorites || []).some((f) => favoriteAssetsMatch(f, item)) ||
+                          item?.kind === "community-image",
+                      ),
+                      installed: Boolean(findInstalledMatch(item, installedAssets)),
+                    },
+                    assetsFilter,
+                  ),
+                );
+                const images = filtered.filter((item) => item?.kind === "community-image");
+                const models = filtered.filter((item) => item?.kind !== "community-image");
+                return (
+                  <>
+                    <LibraryFilterBar
+                      leading={
+                        <CompactMenu
+                          label="Filter"
+                          valueLabel={
+                            assetsFilter === "favorites"
+                              ? "Favorites"
+                              : assetsFilter === "installed"
+                                ? "Installed"
+                                : "All"
+                          }
+                          options={[
+                            { id: "all", label: "All" },
+                            { id: "favorites", label: "Favorites" },
+                            { id: "installed", label: "Installed" },
+                          ]}
+                          value={assetsFilter}
+                          onChange={setAssetsFilter}
+                          open={assetsFilterOpen}
+                          onOpen={setAssetsFilterOpen}
+                        />
+                      }
+                      query={favoritesQuery}
+                      onQueryChange={setFavoritesQuery}
+                      queryPlaceholder="Search assets…"
+                      authors={opts.authors}
+                      tags={opts.tags}
+                      types={opts.types}
+                      models={opts.models}
+                      selectedAuthors={favoritesAuthors}
+                      selectedTags={favoritesTags}
+                      selectedTypes={favoritesTypesFilter}
+                      selectedModels={favoritesModels}
+                      onAuthorsChange={setFavoritesAuthors}
+                      onTagsChange={setFavoritesTags}
+                      onTypesChange={setFavoritesTypesFilter}
+                      onModelsChange={setFavoritesModels}
+                      sort={favoritesSort}
+                      onSortChange={setFavoritesSort}
+                      groupBy={favoritesGroupBy}
+                      onGroupByChange={setFavoritesGroupBy}
                     />
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {(() => {
-                    const source = [
-                      ...favorites.filter((item) => item?.kind !== "community-image"),
-                      ...imageFavorites,
-                    ];
-                    const opts = libraryOptionLists(source, favoritesQuery);
-                    return (
-                      <LibraryFilterBar
-                        query={favoritesQuery}
-                        onQueryChange={setFavoritesQuery}
-                        queryPlaceholder="Search favorites…"
-                        authors={opts.authors}
-                        tags={opts.tags}
-                        types={opts.types}
-                        models={opts.models}
-                        selectedAuthors={favoritesAuthors}
-                        selectedTags={favoritesTags}
-                        selectedTypes={favoritesTypesFilter}
-                        selectedModels={favoritesModels}
-                        onAuthorsChange={setFavoritesAuthors}
-                        onTagsChange={setFavoritesTags}
-                        onTypesChange={setFavoritesTypesFilter}
-                        onModelsChange={setFavoritesModels}
-                        sort={favoritesSort}
-                        onSortChange={setFavoritesSort}
-                        groupBy={favoritesGroupBy}
-                        onGroupByChange={setFavoritesGroupBy}
-                      />
-                    );
-                  })()}
-                  {(() => {
-                    const source = [
-                      ...favorites.filter((item) => item?.kind !== "community-image"),
-                      ...imageFavorites,
-                    ];
-                    const filtered = filterSortLibraryItems(source, {
-                      query: favoritesQuery,
-                      authors: favoritesAuthors,
-                      tags: favoritesTags,
-                      types: favoritesTypesFilter,
-                      models: favoritesModels,
-                      sort: favoritesSort,
-                      mode: "favorites",
-                    });
-                    if (filtered.length === 0) {
-                      return (
-                        <div className="gallery-empty">
-                          <div className="gallery-empty-art">
-                            <img
-                              src="/empty-favorites.png"
-                              alt="No favorites yet."
-                              className="gallery-empty-img"
-                              draggable={false}
-                            />
-                          </div>
+                    {filtered.length === 0 ? (
+                      <div className="gallery-empty">
+                        <div className="gallery-empty-art">
+                          <img
+                            src={assetsFilter === "installed" ? "/empty-installed.png" : "/empty-favorites.png"}
+                            alt={assetsFilter === "installed" ? "Nothing installed yet." : "No favorites yet."}
+                            className="gallery-empty-img"
+                            draggable={false}
+                          />
                         </div>
-                      );
-                    }
-                    const images = filtered.filter((item) => item?.kind === "community-image");
-                    const models = filtered.filter((item) => item?.kind !== "community-image");
-                    return (
+                      </div>
+                    ) : (
                       <>
                         {models.length ? renderGroupedLoraSections(models, favoritesGroupBy) : null}
                         {images.length ? (
@@ -13701,10 +13738,10 @@ export default function App() {
                           </ul>
                         ) : null}
                       </>
-                    );
-                  })()}
-                </>
-              )}
+                    )}
+                  </>
+                );
+              })()}
             </>
           )}
           {tab === "settings" && settingsPane === "downloads" && (
@@ -13797,136 +13834,6 @@ export default function App() {
                     );
                   })}
                 </div>
-              )}
-            </>
-          )}
-          {agentFocus === "installed" && (
-            <>
-              {!hasWorker() ? (
-                <p className="hint">Connect a worker to manage installed assets.</p>
-              ) : installedBusy && installedAssets.length === 0 ? (
-                <p className="hint">Loading…</p>
-              ) : installedAssets.length === 0 ? (
-                <div className="gallery-empty">
-                  <div className="gallery-empty-art">
-                    <img
-                      src="/empty-installed.png"
-                      alt="Nothing installed yet."
-                      className="gallery-empty-img"
-                      draggable={false}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {(() => {
-                    const enriched = installedAssets.map((asset) => {
-                      const fav = favorites.find((f) => favoriteAssetsMatch(f, asset));
-                      const downloads = assetDownloadCount(asset) ?? assetDownloadCount(fav);
-                      const reviews = assetReviewCount(asset) ?? assetReviewCount(fav);
-                      const tags = assetTags(asset).length
-                        ? assetTags(asset)
-                        : assetTags(fav || {});
-                      return {
-                        ...asset,
-                        creator: asset.creator || fav?.creator || "",
-                        nsfw: asset.nsfw ?? fav?.nsfw,
-                        nsfwLevel: asset.nsfwLevel ?? fav?.nsfwLevel,
-                        civitaiUrl: asset.civitaiUrl || fav?.civitaiUrl || null,
-                        tags,
-                        trainedWords:
-                          asset.trainedWords?.length
-                            ? asset.trainedWords
-                            : fav?.trainedWords || undefined,
-                        baseModel: asset.baseModel || fav?.baseModel || null,
-                        stats: {
-                          ...(fav?.stats || {}),
-                          ...(asset.stats || {}),
-                          ...(downloads != null ? { downloadCount: downloads } : {}),
-                          ...(reviews != null ? { thumbsUpCount: reviews } : {}),
-                        },
-                        publishedAt:
-                          asset.publishedAt ||
-                          asset.createdAt ||
-                          fav?.publishedAt ||
-                          fav?.createdAt ||
-                          null,
-                        favoritedAt: fav?.favoritedAt || null,
-                        installedAt: asset.installedAt ?? asset.installed_at ?? null,
-                        modelType: asset.modelType || asset.kind || "Asset",
-                        modelId: asset.modelId ?? fav?.modelId ?? null,
-                        versionId: asset.versionId ?? fav?.versionId ?? null,
-                        name: asset.name || asset.id,
-                        thumbnailUrl: pickCivitaiThumb(
-                          { ...asset, thumbnailUrl: asset.thumbnailUrl },
-                          favorites,
-                        ),
-                      };
-                    });
-                    const opts = libraryOptionLists(enriched, installedQuery);
-                    const filtered = filterSortLibraryItems(enriched, {
-                      query: installedQuery,
-                      authors: installedAuthors,
-                      tags: installedTags,
-                      types: installedTypesFilter,
-                      models: installedModels,
-                      sort: installedSort,
-                      mode: "installed",
-                    });
-                    return (
-                      <>
-                        <LibraryFilterBar
-                          query={installedQuery}
-                          onQueryChange={setInstalledQuery}
-                          queryPlaceholder="Search installed…"
-                          authors={opts.authors}
-                          tags={opts.tags}
-                          types={opts.types}
-                          models={opts.models}
-                          selectedAuthors={installedAuthors}
-                          selectedTags={installedTags}
-                          selectedTypes={installedTypesFilter}
-                          selectedModels={installedModels}
-                          onAuthorsChange={setInstalledAuthors}
-                          onTagsChange={setInstalledTags}
-                          onTypesChange={setInstalledTypesFilter}
-                          onModelsChange={setInstalledModels}
-                          sort={installedSort}
-                          onSortChange={setInstalledSort}
-                          groupBy={installedGroupBy}
-                          onGroupByChange={setInstalledGroupBy}
-                        />
-                        {installedGroupBy === "type" ? (
-                          <div className="installed-sections">
-                            {groupInstalledAssets(filtered).map((section) => (
-                              <section
-                                key={section.id}
-                                className="installed-section"
-                                aria-label={section.title}
-                              >
-                                <h3 className="installed-section-title">
-                                  {section.title}
-                                  <span className="hint"> ({section.items.length})</span>
-                                </h3>
-                                <div className="lora-row agent-gallery-list">
-                                  {section.items.map((card) =>
-                                    renderLoraCard(card, {
-                                      onAfterPin: isPinnableAsset(card)
-                                        ? () => setTab("gallery")
-                                        : undefined,
-                                    }),
-                                  )}
-                                </div>
-                              </section>
-                            ))}
-                          </div>
-                        ) : (
-                          renderGroupedLoraSections(filtered, installedGroupBy)
-                        )}
-                      </>
-                    );
-                  })()}
-                </>
               )}
             </>
           )}
