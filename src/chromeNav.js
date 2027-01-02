@@ -289,12 +289,21 @@ export function applySessionSubjectSummary(session, promptHint) {
   return { ...prev, subject, summary };
 }
 
-export function communityGalleryKey(ctx, nsfw) {
+export function communityGalleryKey(ctx, nsfw, query = "") {
   const id = ctx?.modelId;
   const ver = ctx?.modelVersionId;
   const lane = nsfw ? "nsfw" : "sfw";
-  if (id == null && ver == null) return `browse:${lane}`;
+  const q = String(query || "").trim().toLowerCase();
+  if (id == null && ver == null) {
+    return q ? `browse:${lane}:${q}` : `browse:${lane}`;
+  }
   return `${id ?? ""}:${ver ?? ""}:${lane}`;
+}
+
+export function communityLocalQuery({ scoped, fetchQuery, typedQuery }) {
+  if (scoped) return String(typedQuery || "");
+  if (String(fetchQuery || "").trim()) return "";
+  return String(typedQuery || "");
 }
 
 export function communityShouldFetch({ key, cached }) {

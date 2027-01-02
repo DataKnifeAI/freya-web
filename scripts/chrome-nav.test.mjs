@@ -14,6 +14,7 @@ import {
   communityGalleryKey,
   communityShouldFetch,
   communityVisibleItems,
+  communityLocalQuery,
   applySessionSubjectSummary,
   sendForcesGenerate,
   sessionAttempts,
@@ -166,7 +167,13 @@ describe("search filters", () => {
   it("Community browse has a cache key without a pin", () => {
     assert.equal(communityGalleryKey(null, false), "browse:sfw");
     assert.equal(communityGalleryKey({}, true), "browse:nsfw");
-    assert.equal(communityGalleryKey({ modelId: 12, modelVersionId: 34 }, false), "12:34:sfw");
+    assert.equal(communityGalleryKey(null, false, "Frankie Foster"), "browse:sfw:frankie foster");
+    assert.equal(communityGalleryKey({ modelId: 12, modelVersionId: 34 }, false, "Frankie"), "12:34:sfw");
+  });
+
+  it("Community local query is off when browse already fetched that name", () => {
+    assert.equal(communityLocalQuery({ scoped: false, fetchQuery: "Frankie", typedQuery: "Frankie" }), "");
+    assert.equal(communityLocalQuery({ scoped: true, fetchQuery: "", typedQuery: "cafe" }), "cafe");
   });
 
   it("Community does not refetch a cached gallery key", () => {

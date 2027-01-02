@@ -98,6 +98,7 @@ import {
   communityGalleryKey,
   communityShouldFetch,
   communityVisibleItems,
+  communityLocalQuery,
   sessionTitleFromPins,
   resolveAgentFocus,
   resolveSettingsFocus,
@@ -4756,6 +4757,7 @@ export default function App() {
   const [installedSort, setInstalledSort] = useState("date");
   const [installedGroupBy, setInstalledGroupBy] = useState("type");
   const [galleryQuery, setGalleryQuery] = useState(() => bootUiPrefs.gallery.query || "");
+  const [galleryFetchQuery, setGalleryFetchQuery] = useState("");
   const [galleryAuthors, setGalleryAuthors] = useState(() => bootUiPrefs.gallery.authors);
   const [galleryTags, setGalleryTags] = useState(() => bootUiPrefs.gallery.tags);
   const [galleryTypesFilter, setGalleryTypesFilter] = useState(() => bootUiPrefs.gallery.types);
@@ -11145,7 +11147,11 @@ export default function App() {
     (detailModel && assetContext(detailModel, detailSelectedVersion?.id ?? detailModel.versionId)) ||
     agentAsset ||
     pinCtx;
-  const galleryKey = communityGalleryKey(galleryContext, Boolean(settings?.alignment?.allowNsfwLocal));
+  const galleryKey = communityGalleryKey(
+    galleryContext,
+    Boolean(settings?.alignment?.allowNsfwLocal),
+    galleryContext ? "" : galleryFetchQuery,
+  );
 
   const imageFavorited = (item) => imageFavorites.some((f) => communityItemsMatch(f, item));
 
@@ -11784,6 +11790,9 @@ export default function App() {
     const q = new URLSearchParams();
     if (ctx?.modelId) q.set("modelId", String(ctx.modelId));
     if (ctx?.modelVersionId) q.set("modelVersionId", String(ctx.modelVersionId));
+    if (!ctx?.modelId && !ctx?.modelVersionId && galleryFetchQuery) {
+      q.set("query", galleryFetchQuery);
+    }
     q.set("limit", String(COMMUNITY_PAGE_SIZE));
     if (cursor) q.set("cursor", cursor);
     else if (page) q.set("page", String(page));
@@ -11807,6 +11816,11 @@ export default function App() {
     });
     if (!append) setCommunityNote("");
   };
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setGalleryFetchQuery(String(galleryQuery || "").trim()), 400);
+    return () => window.clearTimeout(t);
+  }, [galleryQuery]);
 
   useEffect(() => {
     if (tab !== "agent" || agentFocus !== "gallery") {
@@ -13128,6 +13142,7 @@ export default function App() {
                 query={galleryQuery}
                 onQueryChange={setGalleryQuery}
                 queryPlaceholder="Search community images…"
+                onQuerySubmit={() => setGalleryFetchQuery(String(galleryQuery || "").trim())}
                 authors={opts.authors}
                 tags={opts.tags}
                 types={opts.types}
@@ -13146,6 +13161,17 @@ export default function App() {
                 onGroupByChange={setGalleryGroupBy}
                 favOn={galleryFavOnly}
                 onFavToggle={() => setGalleryFavOnly((v) => !v)}
+                trailing={
+                  <button
+                    type="button"
+                    className="primary icon-btn icon-btn-primary"
+                    title="Search"
+                    aria-label="Search"
+                    onClick={() => setGalleryFetchQuery(String(galleryQuery || "").trim())}
+                  >
+                    <IconSearch />
+                  </button>
+                }
               />
             );
           })()}
@@ -13157,7 +13183,11 @@ export default function App() {
             const local = (imageFavorites || []).map(communityLibraryItem);
             const source = communityVisibleItems({ remote, localFavorites: local });
             const filtered = filterSortLibraryItems(source, {
-              query: galleryQuery,
+              query: communityLocalQuery({
+                scoped: Boolean(galleryContext),
+                fetchQuery: galleryFetchQuery,
+                typedQuery: galleryQuery,
+              }),
               authors: galleryAuthors,
               tags: galleryTags,
               types: galleryTypesFilter,
