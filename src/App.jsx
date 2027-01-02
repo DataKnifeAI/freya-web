@@ -10242,9 +10242,22 @@ export default function App() {
     const immediate = Boolean(opts.immediate);
     const append = Boolean(opts.append);
     const cursor = opts.cursor || null;
-    const types = CIVITAI_SEARCH_TYPES;
-    const sort = "Most Reactions";
-    const baseModelList = [];
+    const types =
+      opts.types != null
+        ? civitaiApiTypesFromFilter(opts.types)
+        : civitaiApiTypesFromFilter(searchTypesFilter);
+    const sort = opts.sort ?? librarySortToCivitaiSort(searchSortLocal);
+    const baseModelList = (
+      Array.isArray(opts.baseModels)
+        ? opts.baseModels
+        : typeof opts.baseModels === "string" && opts.baseModels.trim()
+          ? opts.baseModels.split(",")
+          : Array.isArray(searchModels)
+            ? searchModels
+            : []
+    )
+      .map((s) => String(s || "").trim())
+      .filter(Boolean);
     const cap = clampCivitaiSearchLimit(opts.limit ?? civitaiSearchLimit);
     const key = opts.key || civitaiSearchKey;
 
