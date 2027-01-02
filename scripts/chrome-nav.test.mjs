@@ -10,6 +10,7 @@ import {
   resolveStudioDestination,
   resolveStudioTab,
   searchRowVisible,
+  applySessionSubjectSummary,
   sendForcesGenerate,
   sessionAttempts,
   sessionTitleFromPins,
@@ -184,5 +185,20 @@ describe("session titles", () => {
     const scene = deriveSessionSubjectSummary("rain on a neon street at night", []);
     assert.equal(scene.subject, "rain");
     assert.ok(scene.summary.includes("neon"));
+  });
+
+  it("keeps a stored subject unless pins override", () => {
+    const kept = applySessionSubjectSummary(
+      { subject: "city", summary: "rain neon street", goal: "1girl cafe" },
+      "1girl cafe",
+    );
+    assert.equal(kept.subject, "city");
+    assert.equal(kept.summary, "rain neon street");
+    const pinned = applySessionSubjectSummary(
+      { subject: "city", summary: "rain neon street", pinnedLoras: [{ name: "Ada Character" }] },
+      "1girl cafe",
+    );
+    assert.equal(pinned.subject, "Ada");
+    assert.equal(pinned.summary, "rain neon street");
   });
 });

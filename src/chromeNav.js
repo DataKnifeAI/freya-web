@@ -246,6 +246,19 @@ export function caveManAsk(text) {
   return keep.slice(0, 4).join(" ");
 }
 
+export function applySessionSubjectSummary(session, promptHint) {
+  const prev = session && typeof session === "object" ? session : {};
+  const derived = deriveSessionSubjectSummary(prev.goal || promptHint || "", prev.pinnedLoras);
+  const pinTitle = sessionTitleFromPins(prev.pinnedLoras);
+  const storedSubject = String(prev.subject || "").trim();
+  const storedSummary = String(prev.summary || "").trim();
+  const subject = pinTitle || storedSubject || derived.subject || "";
+  const summary = storedSummary || derived.summary || "";
+  if (!subject && !summary) return prev;
+  if (subject === storedSubject && summary === storedSummary) return prev;
+  return { ...prev, subject, summary };
+}
+
 export function deriveSessionSubjectSummary(text, pins) {
   const pinTitle = sessionTitleFromPins(pins);
   const summary = caveManAsk(text);

@@ -92,6 +92,7 @@ import {
   AGENT_SUBNAV_LABELS,
   clampSettingsFocus,
   deriveSessionSubjectSummary,
+  applySessionSubjectSummary,
   mergeSearchList,
   sessionTitleFromPins,
   resolveAgentFocus,
@@ -1546,8 +1547,9 @@ function sessionSubjectSummary(prompt, session) {
   );
   const pinTitle = sessionTitleFromPins(session?.pinnedLoras);
   const storedSubject = (session?.subject || "").trim();
+  const storedSummary = (session?.summary || "").trim();
   const subject = pinTitle || storedSubject || derived.subject;
-  const summary = derived.summary || (session?.summary || "").trim();
+  const summary = storedSummary || derived.summary;
   if (!subject) {
     return { subject: "Untitled session", summary: "", tooltip: "Untitled session" };
   }
@@ -1566,16 +1568,7 @@ function sessionTitleFrom(prompt, session) {
 /** Fill subject/summary once when goal lands or first assistant reply arrives. */
 function withSessionSubjectSummary(session, promptHint) {
   const prev = session && typeof session === "object" ? session : emptySession();
-  const derived = deriveSessionSubjectSummary(prev.goal || promptHint || "", prev.pinnedLoras);
-  const pinTitle = sessionTitleFromPins(prev.pinnedLoras);
-  if (pinTitle) {
-    return { ...prev, subject: pinTitle, summary: derived.summary || prev.summary || "" };
-  }
-  if ((prev.subject || "").trim()) {
-    return { ...prev, summary: derived.summary || prev.summary || "" };
-  }
-  if (!derived.subject) return prev;
-  return { ...prev, subject: derived.subject, summary: derived.summary };
+  return applySessionSubjectSummary(prev, promptHint);
 }
 
 function sessionImageCount(entry) {
@@ -13607,7 +13600,7 @@ export default function App() {
                   installed: installedAssets || [],
                 });
                 const list = filterSortLibraryItems(merged, {
-                  query: "",
+                  query: searchQueryLocal,
                   authors: searchAuthors,
                   tags: searchTags,
                   types: searchTypesFilter,
