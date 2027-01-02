@@ -1787,23 +1787,24 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
   box-sizing: border-box;
 }
 .library-filter-bar {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.25rem;
   margin-bottom: 0.65rem;
   align-items: center;
   min-width: 0;
 }
 .library-filter-bar input[type="search"] {
-  flex: 1 1 12rem;
+  flex: 1 1 8rem;
   min-width: 0;
   width: auto;
 }
 .library-filter-tools {
   display: flex;
   flex: none;
+  flex-wrap: nowrap;
   gap: 0.2rem;
   align-items: center;
-  margin-left: auto;
+  margin-left: 0;
 }
 .library-filter-tools .library-ms-menu,
 .library-filter-tools .chrome-menu-list,
@@ -2221,14 +2222,14 @@ a.civitai-open-link.civitai-link-sfw:hover {
   content: none;
 }
 .library-filter-bar {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
 }
 .library-find {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  flex: 1 1 100%;
+  flex: 1 1 8rem;
   order: 1;
   min-width: 0;
 }
@@ -2238,10 +2239,11 @@ a.civitai-open-link.civitai-link-sfw:hover {
 }
 .library-filter-tools {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.3rem;
-  width: 100%;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 0.2rem;
+  width: auto;
+  flex: none;
   order: 2;
 }
 .workspace-last {
@@ -2937,6 +2939,12 @@ button.help-q:hover,
     width: 100%;
     padding: 0.2rem 0.55rem 0.35rem;
     margin: 0;
+    flex-wrap: nowrap;
+  }
+  .shell.is-phone .agent-dock .library-filter-tools {
+    max-width: 58%;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .shell.is-phone .agent-dock .workspace-meta {
     margin: 0 0.55rem 0.25rem;
