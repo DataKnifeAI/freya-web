@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   api,
   AUTH_REQUIRED_EVENT,
@@ -3255,7 +3256,15 @@ function LibraryFilterBar({
   const groupLabel = LIBRARY_GROUP_OPTIONS.find((opt) => opt.id === groupBy)?.label || "Group";
   const kindLabel = CIVITAI_SEARCH_KIND_OPTIONS.find((opt) => opt.id === kindValue)?.label || "Type";
   const toolsVisible = !filterToggle || filtersOpen;
-  return (
+  const [dockSlot, setDockSlot] = useState(null);
+  useLayoutEffect(() => {
+    if (!filterToggle) {
+      setDockSlot(null);
+      return undefined;
+    }
+    setDockSlot(document.getElementById("agent-library-slot"));
+  }, [filterToggle]);
+  const bar = (
     <div className="row library-toolbar library-filter-bar">
       {leading}
       {toolsVisible ? (
@@ -3372,6 +3381,8 @@ function LibraryFilterBar({
       </div>
     </div>
   );
+  if (filterToggle && dockSlot) return createPortal(bar, dockSlot);
+  return bar;
 }
 
 function MultiSelectDropdown({ label, options, selected, onChange, ariaLabel, icon = null }) {
@@ -4608,6 +4619,7 @@ export default function App() {
   const [settingsFocus, setSettingsFocusState] = useState(readStoredSettingsFocus);
   const [helpFocus, setHelpFocus] = useState(() => readHelpHash());
   const [isPhone, setIsPhone] = useState(readIsPhoneViewport);
+  const [phoneMetaSlot, setPhoneMetaSlot] = useState(null);
   /** Phone: show chat (left) or studio (right) — one surface at a time. Default Chat. */
   const [phoneSurface, setPhoneSurface] = useState("chat");
   const [phoneMoreOpen, setPhoneMoreOpen] = useState(false);
@@ -5118,6 +5130,14 @@ export default function App() {
   useEffect(() => {
     isPhoneRef.current = isPhone;
   }, [isPhone]);
+
+  useLayoutEffect(() => {
+    if (!isPhone) {
+      setPhoneMetaSlot(null);
+      return undefined;
+    }
+    setPhoneMetaSlot(document.getElementById("agent-meta-slot"));
+  }, [isPhone, tab, agentFocus]);
 
   useEffect(() => {
     let mq;
@@ -13178,8 +13198,13 @@ export default function App() {
           </button>
         ))}
       </nav>
-      {renderAgentSubnav()}
-      {renderSettingsSubnav()}
+      <div className="agent-dock" hidden={tab !== "agent" && tab !== "settings"}>
+        <div id="agent-library-slot" />
+        <div id="agent-meta-slot" />
+        {renderAgentSubnav()}
+        {renderSettingsSubnav()}
+      </div>
+      <div className="agent-body">
 
       {tab === "agent" &&
         communityDetail &&
@@ -13259,7 +13284,8 @@ export default function App() {
         </div>
       )}
 
-      {tab === "agent" && agentFocus === "suggestions" && (
+      {tab === "agent" && agentFocus === "suggestions" && (() => {
+        const node = (
         <section className="panel gen-meta workspace-meta" aria-label="Generation meta">
           <details className="gen-meta-advanced">
             <summary>Meta</summary>
@@ -13410,7 +13436,9 @@ export default function App() {
             </details>
           )}
         </section>
-      )}
+        );
+        return isPhone && phoneMetaSlot ? createPortal(node, phoneMetaSlot) : node;
+      })()}
 
       {tab === "settings" && settingsPane === "log" && (
         <section className="panel gen-meta" aria-label="Log">
@@ -15494,6 +15522,7 @@ export default function App() {
           )}
         </section>
       )}
+      </div>
         </section>
       </div>
       </div>

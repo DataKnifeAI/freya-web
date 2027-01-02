@@ -628,7 +628,9 @@ button.linkish {
   color: var(--chrome-text);
   min-width: 0;
 }
-.pane-right > .panel {
+.agent-body { min-width: 0; }
+.pane-right > .panel,
+.pane-right .agent-body > .panel {
   min-width: 0;
   max-width: 100%;
 }
@@ -2878,15 +2880,33 @@ button.help-q:hover,
     padding: 0.65rem 0.7rem 0.85rem;
     padding-left: max(0.7rem, env(safe-area-inset-left, 0px));
     padding-right: max(0.7rem, env(safe-area-inset-right, 0px));
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
   }
-  .shell.is-phone .workspace-meta { order: 10; margin-top: auto; }
-  .shell.is-phone .civitai-subnav.agent-subnav {
-    order: 20;
-    margin: 0.35rem 0 0;
+  .shell.is-phone .agent-body {
+    flex: 1;
+    min-height: 0;
+    order: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .shell.is-phone .agent-dock {
+    flex: none;
+    order: 2;
+    display: flex;
+    flex-direction: column;
+    background: var(--chrome);
+    border-top: 1px solid var(--chrome-line);
+    padding: 0.15rem 0 0.2rem;
+  }
+  .shell.is-phone .agent-dock .library-filter-bar {
+    width: 100%;
+    padding: 0.2rem 0.55rem 0.35rem;
+    margin: 0;
+  }
+  .shell.is-phone .agent-dock .workspace-meta {
+    margin: 0 0.55rem 0.25rem;
   }
   .shell.is-phone .tabs[hidden] { display: none !important; }
 
@@ -2981,6 +3001,8 @@ button.help-q:hover,
     flex-wrap: nowrap;
     overflow: visible;
     gap: 0.35rem;
+    margin: 0;
+    padding: 0.25rem 0.45rem 0.15rem;
   }
   .shell.is-phone .civitai-subnav.agent-subnav > button {
     flex: 1;

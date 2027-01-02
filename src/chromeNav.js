@@ -91,6 +91,16 @@ export function resolveAgentFocus(id) {
   return "suggestions";
 }
 
+/** Search field + pills sit in a phone dock; Meta only with Workspace. */
+export function agentPhoneDock(agentFocus) {
+  const focus = resolveAgentFocus(agentFocus);
+  return {
+    showPills: true,
+    showLibrary: focus === "search" || focus === "assets",
+    showMeta: focus === "suggestions",
+  };
+}
+
 export function resolveStudioDestination(next) {
   const v = String(next || "").trim();
   if (LEGACY_TOP_TO_SETTINGS[v]) {

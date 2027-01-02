@@ -6,6 +6,7 @@ import {
   clampSettingsFocus,
   mergeSearchList,
   resolveAgentFocus,
+  agentPhoneDock,
   resolveSettingsFocus,
   resolveStudioDestination,
   resolveStudioTab,
@@ -106,6 +107,25 @@ describe("agent focus", () => {
     assert.equal(resolveAgentFocus("civitai"), "search");
     assert.equal(resolveAgentFocus("gallery"), "search");
     assert.equal(resolveAgentFocus("meta"), "suggestions");
+  });
+
+  it("phone dock: library with Search/Assets, Meta only on Workspace", () => {
+    assert.deepEqual(agentPhoneDock("suggestions"), {
+      showPills: true,
+      showLibrary: false,
+      showMeta: true,
+    });
+    assert.deepEqual(agentPhoneDock("search"), {
+      showPills: true,
+      showLibrary: true,
+      showMeta: false,
+    });
+    assert.deepEqual(agentPhoneDock("assets"), {
+      showPills: true,
+      showLibrary: true,
+      showMeta: false,
+    });
+    assert.equal(agentPhoneDock("meta").showMeta, true);
   });
 });
 
