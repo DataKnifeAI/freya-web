@@ -115,7 +115,9 @@ describe("send force", () => {
 });
 
 describe("search filters", () => {
-  it("★ and ▣ are OR; none shows every row", () => {
+  it("neither ★ nor ▣ shows every row; both is union", () => {
+    assert.equal(searchRowVisible({ favorite: false, installed: false }, { favorite: false, installed: false }), true);
+    assert.equal(searchRowVisible({ favorite: true, installed: false }, { favorite: false, installed: false }), true);
     assert.equal(searchRowVisible({ favorite: false, installed: false }, {}), true);
     assert.equal(searchRowVisible({ favorite: true, installed: false }, { favorite: true }), true);
     assert.equal(searchRowVisible({ favorite: false, installed: true }, { favorite: true }), false);

@@ -13169,13 +13169,15 @@ export default function App() {
               sort: gallerySort,
               mode: "favorites",
             }).filter((item) =>
-              searchRowVisible(
-                {
-                  favorite: Boolean((favorites || []).some((f) => favoriteAssetsMatch(f, item))),
-                  installed: Boolean(findInstalledMatch(item, installedAssets)),
-                },
-                { favorite: galleryFavOnly, installed: galleryInstOnly },
-              ),
+              !galleryFavOnly && !galleryInstOnly
+                ? true
+                : searchRowVisible(
+                    {
+                      favorite: Boolean((favorites || []).some((f) => favoriteAssetsMatch(f, item))),
+                      installed: Boolean(findInstalledMatch(item, installedAssets)),
+                    },
+                    { favorite: galleryFavOnly, installed: galleryInstOnly },
+                  ),
             );
             if (!communityBusy && galleryContext && communityImages.length > 0 && filtered.length === 0) {
               return <p className="hint">No community images match these filters.</p>;
@@ -13712,7 +13714,17 @@ export default function App() {
                   models: searchModels,
                   sort: searchSortLocal,
                   mode: "search",
-                });
+                }).filter((item) =>
+                  !searchFavOnly && !searchInstOnly
+                    ? true
+                    : searchRowVisible(
+                        {
+                          favorite: Boolean((favorites || []).some((f) => favoriteAssetsMatch(f, item))),
+                          installed: Boolean(findInstalledMatch(item, installedAssets)),
+                        },
+                        { favorite: searchFavOnly, installed: searchInstOnly },
+                      ),
+                );
                 return (
                   <div className="asset-match-table" role="list">
                     {list.map((item) => renderLoraCard(item, { layout: "row" }))}
@@ -13805,7 +13817,7 @@ export default function App() {
                         <div className="gallery-empty-art">
                           <img
                             src={assetsInstOnly && !assetsFavOnly ? "/empty-installed.png" : "/empty-favorites.png"}
-                            alt={assetsInstOnly && !assetsFavOnly ? "Nothing installed yet." : "No favorites yet."}
+                            alt=""
                             className="gallery-empty-img"
                             draggable={false}
                           />
