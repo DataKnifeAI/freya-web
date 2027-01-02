@@ -133,7 +133,7 @@ export function assetsFilterVisible(marks, filter) {
   if (f === "all" || !f) return true;
   if (f === "favorites") return Boolean(marks?.favorite);
   if (f === "installed") return Boolean(marks?.installed);
-  return true;
+  return false;
 }
 
 export function searchRowKey(item) {

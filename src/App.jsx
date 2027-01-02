@@ -13627,10 +13627,29 @@ export default function App() {
             <>
               {(() => {
                 const favModels = (favorites || []).filter((item) => item?.kind !== "community-image");
+                const enrichedInstalled = (installedAssets || []).map((asset) => {
+                  const fav = (favorites || []).find((f) => favoriteAssetsMatch(f, asset));
+                  return {
+                    ...asset,
+                    creator: asset.creator || fav?.creator || "",
+                    nsfw: asset.nsfw ?? fav?.nsfw,
+                    nsfwLevel: asset.nsfwLevel ?? fav?.nsfwLevel,
+                    civitaiUrl: asset.civitaiUrl || fav?.civitaiUrl || null,
+                    tags: assetTags(asset).length ? assetTags(asset) : assetTags(fav || {}),
+                    trainedWords: asset.trainedWords?.length ? asset.trainedWords : fav?.trainedWords || undefined,
+                    baseModel: asset.baseModel || fav?.baseModel || null,
+                    stats: { ...(fav?.stats || {}), ...(asset.stats || {}) },
+                    modelType: asset.modelType || asset.kind || "Asset",
+                    modelId: asset.modelId ?? fav?.modelId ?? null,
+                    versionId: asset.versionId ?? fav?.versionId ?? null,
+                    name: asset.name || asset.id,
+                    thumbnailUrl: pickCivitaiThumb({ ...asset, thumbnailUrl: asset.thumbnailUrl }, favorites),
+                  };
+                });
                 const source = mergeSearchList({
                   items: assetsFilter === "installed" ? [] : [...favModels, ...(imageFavorites || [])],
                   favorites: [],
-                  installed: assetsFilter === "favorites" ? [] : installedAssets || [],
+                  installed: assetsFilter === "favorites" ? [] : enrichedInstalled,
                 });
                 const opts = libraryOptionLists(source, favoritesQuery);
                 const filtered = filterSortLibraryItems(source, {
@@ -13640,7 +13659,7 @@ export default function App() {
                   types: favoritesTypesFilter,
                   models: favoritesModels,
                   sort: favoritesSort,
-                  mode: "favorites",
+                  mode: assetsFilter === "installed" ? "installed" : "favorites",
                 }).filter((item) =>
                   assetsFilterVisible(
                     {
@@ -13704,7 +13723,7 @@ export default function App() {
                         <div className="gallery-empty-art">
                           <img
                             src={assetsFilter === "installed" ? "/empty-installed.png" : "/empty-favorites.png"}
-                            alt=""
+                            alt={assetsFilter === "installed" ? "Nothing installed yet." : "No favorites yet."}
                             className="gallery-empty-img"
                             draggable={false}
                           />
@@ -13723,6 +13742,99 @@ export default function App() {
                   </>
                 );
               })()}
+            </>
+          )}
+          {tab === "settings" && settingsPane === "downloads" && (
+            <>
+              <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.5rem" }}>
+                <span className="label-with-help" style={{ flex: 1 }}>
+                  <strong>Queue</strong>
+                  <HelpQ topic="help-civitai-downloads" label="Downloads" onOpen={openHelp} />
+                </span>
+                {hasWorker() &&
+                downloadJobs.some((j) =>
+                  ["succeeded", "failed", "cancelled"].includes(
+                    String(j?.status || "").toLowerCase(),
+                  ),
+                ) ? (
+                  <button
+                    type="button"
+                    className="ghost icon-btn"
+                    title="Clear finished jobs from the list"
+                    aria-label="Clear finished jobs"
+                    onClick={clearFinishedDownloadJobs}
+                  >
+                    <IconClear />
+                  </button>
+                ) : null}
+              </div>
+              {!hasWorker() ? (
+                <p className="hint">Connect a worker to see the download queue.</p>
+              ) : downloadJobs.length === 0 ? (
+                <div className="gallery-empty">
+                  <div className="gallery-empty-art">
+                    <img
+                      src="/empty-downloads.png"
+                      alt="No recent jobs."
+                      className="gallery-empty-img"
+                      draggable={false}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="install-job-list">
+                  {downloadJobs.map((job) => {
+                    const pct =
+                      job.percent != null
+                        ? Math.min(100, Math.max(0, Number(job.percent)))
+                        : job.bytesTotal
+                          ? Math.min(
+                              100,
+                              (Number(job.bytesDone || 0) / Number(job.bytesTotal)) * 100,
+                            )
+                          : null;
+                    const canCancel = ["queued", "downloading"].includes(job.status);
+                    return (
+                      <article key={job.id} className="install-job-row">
+                        <div className="install-job-head">
+                          <strong>{job.name || job.destPath || job.id}</strong>
+                          <span className={`install-job-status status-${job.status}`}>
+                            {job.status}
+                          </span>
+                        </div>
+                        <p className="hint" style={{ margin: "0.25rem 0" }}>
+                          {job.destPath}
+                          {job.baseModel ? ` · ${job.baseModel}` : ""}
+                          {job.modelType ? ` · ${job.modelType}` : ""}
+                        </p>
+                        <div className="install-job-progress">
+                          <div
+                            className="install-job-bar"
+                            style={{ width: `${pct != null ? pct : job.status === "succeeded" ? 100 : 0}%` }}
+                          />
+                        </div>
+                        <div className="row install-job-meta">
+                          <span className="hint">
+                            {formatBytes(job.bytesDone)}
+                            {job.bytesTotal ? ` / ${formatBytes(job.bytesTotal)}` : ""}
+                            {pct != null ? ` (${pct.toFixed(0)}%)` : ""}
+                            {job.error ? ` — ${job.error}` : ""}
+                          </span>
+                          {canCancel ? (
+                            <button
+                              type="button"
+                              className="ghost"
+                              onClick={() => cancelDownloadJob(job.id)}
+                            >
+                              Cancel
+                            </button>
+                          ) : null}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </>
           )}
         </section>
