@@ -3267,8 +3267,35 @@ function LibraryFilterBar({
     setDockSlot(document.getElementById("agent-library-slot"));
   }, [dockOnPhone]);
   const bar = (
-    <div className="row library-toolbar library-filter-bar">
+    <div className="library-toolbar library-filter-bar">
       {leading}
+      <div className="library-find">
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => onQueryChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && onQuerySubmit) {
+            e.preventDefault();
+            onQuerySubmit();
+          }
+        }}
+        placeholder={queryPlaceholder}
+        aria-label={queryPlaceholder}
+      />
+      {filterToggle ? (
+        <button
+          type="button"
+          className="ghost icon-btn"
+          title="Filters"
+          aria-label="Filters"
+          aria-pressed={filtersOpen}
+          onClick={() => setFiltersOpen((v) => !v)}
+        >
+          <IconFilters />
+        </button>
+      ) : null}
+      </div>
       {toolsVisible ? (
       <div className="library-filter-tools">
         <MultiSelectDropdown
@@ -3354,33 +3381,6 @@ function LibraryFilterBar({
         {trailing}
       </div>
       ) : null}
-      <div className="library-find">
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => onQueryChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && onQuerySubmit) {
-            e.preventDefault();
-            onQuerySubmit();
-          }
-        }}
-        placeholder={queryPlaceholder}
-        aria-label={queryPlaceholder}
-      />
-      {filterToggle ? (
-        <button
-          type="button"
-          className="ghost icon-btn"
-          title="Filters"
-          aria-label="Filters"
-          aria-pressed={filtersOpen}
-          onClick={() => setFiltersOpen((v) => !v)}
-        >
-          <IconFilters />
-        </button>
-      ) : null}
-      </div>
     </div>
   );
   if (dockOnPhone && dockSlot) return createPortal(bar, dockSlot);
