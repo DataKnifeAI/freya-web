@@ -10592,7 +10592,6 @@ export default function App() {
   const renderInstallAction = (item) => {
     const installed = findInstalledForItem(item);
     if (installed) {
-      if (agentFocus === "assets") return null;
       return (
         <button
           type="button"
