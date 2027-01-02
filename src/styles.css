@@ -1737,12 +1737,17 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
 .pane-right .library-filter-bar .library-ms-trigger,
 .pane-right .library-filter-bar .library-filter-select,
 .pane-right .library-filter-bar input[type="search"],
-.pane-right .civitai-subnav > button,
-.pane-right .chrome-menu > .icon-btn {
-  height: 26px;
-  min-height: 26px;
-  max-height: 26px;
+.pane-right .library-filter-bar .chrome-menu > .icon-btn {
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
   box-sizing: border-box;
+}
+.pane-right .library-filter-bar .icon-btn,
+.pane-right .library-filter-bar .library-ms-trigger,
+.pane-right .library-filter-bar .chrome-menu > .icon-btn {
+  width: 40px;
+  min-width: 40px;
 }
 .library-filter-bar .library-filter-select {
   background-color: var(--menu-bg);
@@ -1777,6 +1782,7 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
 .library-filter-bar input[type="search"] {
   flex: 1 1 12rem;
   min-width: 0;
+  width: auto;
 }
 .library-filter-tools {
   display: flex;
@@ -1795,8 +1801,8 @@ html.chat-busy, html.chat-busy * { cursor: none !important; }
   color: var(--apricot);
 }
 .library-filter-tools .library-ms-trigger {
-  width: 26px;
-  min-width: 26px;
+  width: 40px;
+  min-width: 40px;
   padding: 0;
 }
 .library-ms {

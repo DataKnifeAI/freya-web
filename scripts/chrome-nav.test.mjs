@@ -144,6 +144,15 @@ describe("search filters", () => {
     assert.equal(disk[0].path, "loras/a.safetensors");
   });
 
+  it("Assets default list is the installed rows", () => {
+    const installed = [
+      { name: "A", path: "loras/a.safetensors" },
+      { name: "B", path: "loras/b.safetensors" },
+    ];
+    const rows = mergeSearchList({ items: installed, favorites: [], installed: [] });
+    assert.equal(rows.length, 2);
+  });
+
   it("mergeSearchList does not throw on null lists", () => {
     assert.deepEqual(mergeSearchList({ items: null, favorites: null, installed: undefined }), []);
   });
