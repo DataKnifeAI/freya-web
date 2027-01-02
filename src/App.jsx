@@ -12776,11 +12776,16 @@ export default function App() {
           ) : null}
 
           <div className="compose">
-            <p className="prompt-estimate-advice">{promptGuess.advice}</p>
             <div className="compose-head">
               <label className="compose-label" htmlFor="freya-prompt">
                 Message Freya
               </label>
+              {promptGuess.advice ? (
+                <p className="prompt-estimate-advice">
+                  {promptGuess.advice}
+                  <span className="prompt-estimate-hint">{" <- Hint"}</span>
+                </p>
+              ) : null}
             </div>
             <textarea
               id="freya-prompt"

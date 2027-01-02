@@ -647,8 +647,21 @@ button.linkish {
   background: var(--chrome); border-top: 1px solid var(--apricot-line);
   box-shadow: 0 -10px 28px rgba(6, 10, 12, 0.16); color: var(--chrome-text); animation: fade 300ms ease both;
 }
-.compose-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; }
-.compose-label { font-size: 0.92rem; font-weight: 600; font-style: italic; }
+.compose-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; flex-wrap: nowrap; }
+.compose-label { font-size: 0.92rem; font-weight: 600; font-style: italic; flex: none; }
+.prompt-estimate-advice {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  text-align: right;
+  color: var(--chrome-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-estimate-hint { opacity: 0.7; }
 .hint { font-size: 0.78rem; line-height: 1.4; opacity: 0.72; margin: 0; }
 .compose .hint { color: var(--chrome-muted); opacity: 1; font-size: 0.74rem; }
 textarea {
@@ -731,32 +744,6 @@ textarea:focus { background: var(--chrome-field); border-bottom-color: var(--apr
 .prompt-gauge.is-low .prompt-gauge-needle { left: 16.666%; }
 .prompt-gauge.is-balanced .prompt-gauge-needle { left: 50%; }
 .prompt-gauge.is-high .prompt-gauge-needle { left: 83.333%; color: var(--ember, #d46a6a); border-top-color: var(--ember, #d46a6a); }
-.prompt-estimate-advice {
-  position: relative;
-  margin: 0 auto 0.45rem;
-  max-width: 92%;
-  padding: 0.28rem 0.75rem;
-  background: var(--panel);
-  border: 1px solid var(--chrome-line);
-  border-radius: 12px;
-  font-size: 0.7rem;
-  line-height: 1.35;
-  text-align: center;
-  opacity: 0.9;
-}
-.prompt-estimate-advice::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -6px;
-  width: 0;
-  height: 0;
-  border-left: 6px solid transparent;
-  border-right: 6px solid transparent;
-  border-top: 6px solid var(--panel);
-  transform: translateX(-50%);
-  filter: drop-shadow(0 1px 0 var(--chrome-line));
-}
 .prompt-estimate-actions {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
